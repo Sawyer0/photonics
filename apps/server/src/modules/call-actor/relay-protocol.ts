@@ -1,0 +1,143 @@
+import { z } from 'zod';
+
+export const KNOWN_RELAY_ERROR_CODES = new Set<number>([64101, 64105, 64106, 64107]);
+
+export const RelaySetupFrameSchema = z.object({
+  type: z.literal('setup'),
+  sessionId: z.string().min(1),
+  callSid: z.string().min(1),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  direction: z.string().optional(),
+  connectionType: z.enum(['initial', 'reconnect']).optional(),
+  customParameters: z.record(z.string(), z.string()).optional(),
+});
+export type RelaySetupFrame = z.infer<typeof RelaySetupFrameSchema>;
+
+export const RelayPromptFrameSchema = z.object({
+  type: z.literal('prompt'),
+  voicePrompt: z.string(),
+  lang: z.string().optional(),
+  last: z.boolean().optional(),
+});
+export type RelayPromptFrame = z.infer<typeof RelayPromptFrameSchema>;
+
+export const RelayInterruptFrameSchema = z.object({
+  type: z.literal('interrupt'),
+  utteranceUntilInterrupt: z.string(),
+  durationUntilInterruptMs: z.number().nonnegative().optional(),
+});
+export type RelayInterruptFrame = z.infer<typeof RelayInterruptFrameSchema>;
+
+export const RelayDtmfFrameSchema = z.object({
+  type: z.literal('dtmf'),
+  digit: z.string().min(1),
+});
+export type RelayDtmfFrame = z.infer<typeof RelayDtmfFrameSchema>;
+
+export const RelaySpeakerEventsFrameSchema = z.object({
+  type: z.literal('speaker-events'),
+  event: z
+    .enum(['agentSpeaking', 'agentSpeechEnd', 'clientSpeaking', 'clientSpeechEnd'])
+    .optional(),
+  speaker: z.enum(['agent', 'client']).optional(),
+  status: z.enum(['started', 'ended']).optional(),
+});
+export type RelaySpeakerEventsFrame = z.infer<typeof RelaySpeakerEventsFrameSchema>;
+
+export const RelayInfoFrameSchema = z.object({
+  type: z.literal('info'),
+  name: z.string().min(1),
+  value: z.unknown().optional(),
+});
+export type RelayInfoFrame = z.infer<typeof RelayInfoFrameSchema>;
+
+export const RelayErrorFrameSchema = z.object({
+  type: z.literal('error'),
+  description: z.string(),
+  code: z.union([z.number().int(), z.string()]).optional(),
+});
+export type RelayErrorFrame = z.infer<typeof RelayErrorFrameSchema>;
+
+export const RelayIncomingFrameSchema = z.discriminatedUnion('type', [
+  RelaySetupFrameSchema,
+  RelayPromptFrameSchema,
+  RelayInterruptFrameSchema,
+  RelayDtmfFrameSchema,
+  RelaySpeakerEventsFrameSchema,
+  RelayInfoFrameSchema,
+  RelayErrorFrameSchema,
+]);
+export type RelayIncomingFrame = z.infer<typeof RelayIncomingFrameSchema>;
+
+export const RelayOutgoingTextFrameSchema = z
+  .object({
+    type: z.literal('text'),
+    token: z.string(),
+    last: z.boolean(),
+    interruptible: z.boolean(),
+    preemptible: z.boolean(),
+  })
+  .strict();
+export type RelayOutgoingTextFrame = z.infer<typeof RelayOutgoingTextFrameSchema>;
+
+export const RelayOutgoingPlayFrameSchema = z
+  .object({
+    type: z.literal('play'),
+    source: z.string().min(1),
+    loop: z.number().int().positive().optional(),
+    interruptible: z.boolean(),
+    preemptible: z.boolean(),
+  })
+  .strict();
+export type RelayOutgoingPlayFrame = z.infer<typeof RelayOutgoingPlayFrameSchema>;
+
+export const RelayOutgoingHintsFrameSchema = z
+  .object({
+    type: z.literal('hints'),
+    hints: z.array(z.string().min(1)),
+  })
+  .strict();
+export type RelayOutgoingHintsFrame = z.infer<typeof RelayOutgoingHintsFrameSchema>;
+
+export const RelayOutgoingSendDigitsFrameSchema = z
+  .object({
+    type: z.literal('sendDigits'),
+    digits: z.string().min(1),
+  })
+  .strict();
+export type RelayOutgoingSendDigitsFrame = z.infer<typeof RelayOutgoingSendDigitsFrameSchema>;
+
+export const RelayOutgoingEndFrameSchema = z
+  .object({
+    type: z.literal('end'),
+    handoffData: z.string().optional(),
+  })
+  .strict();
+export type RelayOutgoingEndFrame = z.infer<typeof RelayOutgoingEndFrameSchema>;
+
+export const RelayOutgoingFrameSchema = z.discriminatedUnion('type', [
+  RelayOutgoingTextFrameSchema,
+  RelayOutgoingPlayFrameSchema,
+  RelayOutgoingHintsFrameSchema,
+  RelayOutgoingSendDigitsFrameSchema,
+  RelayOutgoingEndFrameSchema,
+]);
+export type RelayOutgoingFrame = z.infer<typeof RelayOutgoingFrameSchema>;
+
+export function parseIncomingRelayFrame(raw: unknown): RelayIncomingFrame {
+  return RelayIncomingFrameSchema.parse(raw);
+}
+
+export function serializeOutgoingRelayFrame(frame: RelayOutgoingFrame): string {
+  const validated = RelayOutgoingFrameSchema.parse(frame);
+  return JSON.stringify(validated);
+}
+
+export function isKnownRelayErrorCode(code: number | string | undefined): boolean {
+  if (code === undefined) {
+    return false;
+  }
+  const numeric = typeof code === 'number' ? code : Number.parseInt(code, 10);
+  return Number.isInteger(numeric) && KNOWN_RELAY_ERROR_CODES.has(numeric);
+}

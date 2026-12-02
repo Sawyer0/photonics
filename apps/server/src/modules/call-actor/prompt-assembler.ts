@@ -1,0 +1,123 @@
+import type { SharedBlackboard } from '@swarm-voice/contracts';
+import type { LlmChatMessage } from '../../infra/llm/llm-gateway.js';
+
+export const MAX_LOCAL_TURNS = 8;
+
+export interface LocalTurn {
+  readonly role: 'user' | 'assistant';
+  readonly content: string;
+}
+
+export interface PromptAssemblyInput {
+  readonly goal: string;
+  readonly targetName: string;
+  readonly hardConstraints: readonly string[];
+  readonly turns: readonly LocalTurn[];
+  readonly rollingSummary?: string;
+  readonly blackboard: SharedBlackboard;
+}
+
+export interface AssembledPrompt {
+  readonly zone1System: string;
+  readonly zone2Summary: string | undefined;
+  readonly zone2Turns: readonly LocalTurn[];
+  readonly zone3BlackboardJson: string;
+  readonly messages: readonly LlmChatMessage[];
+}
+
+const PRIMACY_ANCHOR_RULES = [
+  'You are an AI phone agent calling on behalf of a user.',
+  'NEVER fabricate facts, prices, times, or confirmation codes.',
+  'If you lack a required user fact, call escalate_to_user instead of guessing.',
+  'TTS SPOKEN-FRIENDLY RULES:',
+  '- Output plain spoken words only; NEVER use raw markdown (*, **, #, backticks, bullet lists).',
+  '- Spell out symbols and abbreviations in full (say "dollars" not "$", "percent" not "%", "Street" not "St.").',
+  '- Space out acronyms letter by letter for clear pronunciation (e.g., "V I N", "E T A", "I D").',
+  '- Do NOT emit SSML tags (no <break>, <prosody>, or <say-as>) for ElevenLabs v3/v4 compatibility.',
+].join('\n');
+
+export function buildZone1SystemPrompt(
+  goal: string,
+  targetName: string,
+  hardConstraints: readonly string[],
+): string {
+  const constraintsBlock =
+    hardConstraints.length > 0
+      ? `HARD CONSTRAINTS:\n${hardConstraints.map((c) => `- ${c}`).join('\n')}`
+      : 'HARD CONSTRAINTS: None.';
+
+  return [
+    PRIMACY_ANCHOR_RULES,
+    `TARGET: ${targetName}`,
+    `GOAL: ${goal}`,
+    constraintsBlock,
+  ].join('\n\n');
+}
+
+export function buildCompactBlackboardJson(blackboard: SharedBlackboard): string {
+  const compact: Record<string, unknown> = {
+    v: blackboard.blackboard_version,
+    st: blackboard.status,
+    dir: blackboard.directive,
+    act: blackboard.active_call_count,
+  };
+  if (blackboard.lock_state.status === 'LOCKED') {
+    compact['lock'] = {
+      by: blackboard.lock_state.holder_call_id,
+      tok: blackboard.lock_state.lease_token,
+    };
+  }
+  if (blackboard.best_candidate !== null) {
+    compact['best'] = {
+      id: blackboard.best_candidate.target_call_id,
+      sc: blackboard.best_candidate.score,
+    };
+  }
+  if (Object.keys(blackboard.verified_user_facts).length > 0) {
+    compact['facts'] = blackboard.verified_user_facts;
+  }
+  return JSON.stringify(compact);
+}
+
+export function assemblePrompt(input: PromptAssemblyInput): AssembledPrompt {
+  const zone1System = buildZone1SystemPrompt(
+    input.goal,
+    input.targetName,
+    input.hardConstraints,
+  );
+
+  const zone2Turns =
+    input.turns.length > MAX_LOCAL_TURNS
+      ? input.turns.slice(input.turns.length - MAX_LOCAL_TURNS)
+      : [...input.turns];
+
+  const zone2Summary =
+    input.rollingSummary !== undefined && input.rollingSummary.trim().length > 0
+      ? input.rollingSummary.trim()
+      : undefined;
+
+  const zone3BlackboardJson = buildCompactBlackboardJson(input.blackboard);
+
+  const messages: LlmChatMessage[] = [{ role: 'system', content: zone1System }];
+  if (zone2Summary !== undefined) {
+    messages.push({
+      role: 'system',
+      content: `CONVERSATION SUMMARY: ${zone2Summary}`,
+    });
+  }
+  for (const turn of zone2Turns) {
+    messages.push({ role: turn.role, content: turn.content });
+  }
+  messages.push({
+    role: 'system',
+    content: `SHARED_BLACKBOARD: ${zone3BlackboardJson}`,
+  });
+
+  return {
+    zone1System,
+    zone2Summary,
+    zone2Turns,
+    zone3BlackboardJson,
+    messages,
+  };
+}
