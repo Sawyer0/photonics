@@ -1,81 +1,29 @@
 import { randomUUID } from 'node:crypto';
-import type { CoordinatorEvent } from '@swarm-voice/contracts';
-import type { Clock } from '../../infra/clock.js';
+import { toUtcIso, type Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
+import type { TimerRepo } from '../../infra/db/repositories/timer.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import {
+  ActiveHitlDials,
+  type ActiveCampaignDial,
+  type WaitingBusinessLeg,
+} from './active-hitl-dials.js';
+import type {
+  HitlCoordinatorPort,
+  HitlEscalationRequest,
+  HitlEscalationResult,
+  HitlEscalatorOptions,
+} from './hitl-escalator-contracts.js';
+import { buildHitlEscalatedEvent } from './hitl-escalation-events.js';
 import { hashFactKeys, normalizeFactKeys } from './fact-key-normalizer.js';
-
-export interface HitlCoordinatorPort {
-  emitEvent(event: CoordinatorEvent): Promise<void>;
-  applyVerifiedUserFacts(campaignId: string, facts: Record<string, unknown>): Promise<void>;
-  checkpointAwaitingUserInfo(params: {
-    readonly campaignId: string;
-    readonly targetCallId: string;
-    readonly missingFactKeys: readonly string[];
-  }): Promise<void>;
-}
-
-export interface HitlEscalationRequest {
-  readonly campaignId: string;
-  readonly targetCallId: string;
-  readonly conferenceSid: string;
-  readonly businessCallSid: string;
-  readonly missingFactKeys: readonly string[];
-  readonly questionForUser: string;
-  readonly userPhone: string | null;
-  readonly allowHoldAndCallUser: boolean;
-}
-
-export interface HitlEscalationResult {
-  readonly escalationId: string;
-  readonly factKeyHash: string;
-  readonly status: 'DIALING_USER' | 'COALESCED_TO_ACTIVE_DIAL' | 'AWAITING_USER_INFO';
-  readonly coalesced: boolean;
-  readonly dialInitiated: boolean;
-}
-
-interface WaitingBusinessLeg {
-  readonly targetCallId: string;
-  readonly conferenceSid: string;
-  readonly businessCallSid: string;
-}
-
-interface AttachedEscalation {
-  readonly escalationId: string;
-  readonly targetCallId: string;
-  readonly missingFactKeys: readonly string[];
-  readonly questionForUser: string;
-}
-
-interface ActiveCampaignDial {
-  readonly campaignId: string;
-  readonly userPhone: string;
-  readonly userCallSid: string;
-  readonly ringStartedAtMs: number;
-  readonly expiresAtMs: number;
-  readonly attachedEscalations: AttachedEscalation[];
-  readonly waitingLegs: WaitingBusinessLeg[];
-}
-
-export interface HitlEscalatorOptions {
-  readonly clock: Clock;
-  readonly db: DbClient;
-  readonly hitlRepo: HitlRepo;
-  readonly twilio: TwilioGateway;
-  readonly coordinator: HitlCoordinatorPort;
-  readonly logger: Logger;
-  readonly fromNumber: string;
-  readonly twimlBaseUrl: string;
-  readonly statusCallbackUrl: string;
-  readonly ringTimeoutSec?: number;
-}
 
 export class HitlEscalatorService {
   private readonly clock: Clock;
   private readonly db: DbClient;
   private readonly hitlRepo: HitlRepo;
+  private readonly timerRepo: TimerRepo;
   private readonly twilio: TwilioGateway;
   private readonly coordinator: HitlCoordinatorPort;
   private readonly logger: Logger;
@@ -83,13 +31,13 @@ export class HitlEscalatorService {
   private readonly twimlBaseUrl: string;
   private readonly statusCallbackUrl: string;
   private readonly ringTimeoutSec: number;
-  private readonly activeDials = new Map<string, ActiveCampaignDial>();
-  private readonly campaignLocks = new Map<string, Promise<void>>();
+  private readonly activeDials = new ActiveHitlDials();
 
   public constructor(options: HitlEscalatorOptions) {
     this.clock = options.clock;
     this.db = options.db;
     this.hitlRepo = options.hitlRepo;
+    this.timerRepo = options.timerRepo;
     this.twilio = options.twilio;
     this.coordinator = options.coordinator;
     this.logger = options.logger;
@@ -99,25 +47,11 @@ export class HitlEscalatorService {
     this.ringTimeoutSec = options.ringTimeoutSec ?? 14;
   }
 
-  private async withCampaignLock<T>(campaignId: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.campaignLocks.get(campaignId) ?? Promise.resolve();
-    const result = prev.then(fn, fn);
-    const settled = result.then(
-      (): void => undefined,
-      (): void => undefined,
-    );
-    this.campaignLocks.set(campaignId, settled);
-    try {
-      return await result;
-    } finally {
-      if (this.campaignLocks.get(campaignId) === settled) {
-        this.campaignLocks.delete(campaignId);
-      }
-    }
-  }
-
   public async escalate(request: HitlEscalationRequest): Promise<HitlEscalationResult> {
-    return this.withCampaignLock(request.campaignId, () => this.escalateLocked(request));
+    return this.activeDials.withCampaignLock(
+      request.campaignId,
+      () => this.escalateLocked(request),
+    );
   }
 
   private async escalateLocked(request: HitlEscalationRequest): Promise<HitlEscalationResult> {
@@ -149,15 +83,25 @@ export class HitlEscalatorService {
 
     const existingDial = this.activeDials.get(request.campaignId);
     if (existingDial) {
-      this.attachToActiveDial(existingDial, escalation.escalation_id, request, normalizedKeys, created);
-      await this.coordinator.emitEvent({
-        type: 'HITL_ESCALATED',
-        campaign_id: request.campaignId,
-        target_call_id: request.targetCallId,
-        missing_fact_keys: [...normalizedKeys],
-        fact_key_hash: factKeyHash,
-        occurred_at: nowIso,
-      });
+      this.activeDials.attach(
+        existingDial,
+        {
+          escalationId: escalation.escalation_id,
+          targetCallId: request.targetCallId,
+          conferenceSid: request.conferenceSid,
+          businessCallSid: request.businessCallSid,
+          missingFactKeys: normalizedKeys,
+          questionForUser: request.questionForUser,
+        },
+        created,
+      );
+      await this.coordinator.emitEvent(buildHitlEscalatedEvent({
+        campaignId: request.campaignId,
+        targetCallId: request.targetCallId,
+        missingFactKeys: normalizedKeys,
+        factKeyHash,
+        occurredAt: nowIso,
+      }));
       return {
         escalationId: escalation.escalation_id,
         factKeyHash,
@@ -177,13 +121,27 @@ export class HitlEscalatorService {
 
     const ringStartedAtMs = this.clock.nowMs();
     const expiresAtMs = ringStartedAtMs + this.ringTimeoutSec * 1000;
-    const expiresAt = this.clock.now();
-    expiresAt.setTime(expiresAtMs);
-    const expiresAtIso = expiresAt.toISOString();
+    const expiresAtIso = toUtcIso(expiresAtMs);
 
-    await this.db.transaction(async (tx) =>
-      this.hitlRepo.markRinging(tx, escalation.escalation_id, dialResult.callSid, nowIso),
-    );
+    await this.db.transaction(async (tx) => {
+      await this.hitlRepo.markRinging(
+        tx,
+        escalation.escalation_id,
+        dialResult.callSid,
+        nowIso,
+      );
+      await this.timerRepo.schedule(tx, {
+        timer_id: `${request.campaignId}:HITL_RING_TIMEOUT:${escalation.escalation_id}`,
+        campaign_id: request.campaignId,
+        target_call_id: request.targetCallId,
+        timer_type: 'HITL_RING_TIMEOUT',
+        payload_json: JSON.stringify({ escalation_id: escalation.escalation_id }),
+        fire_at: expiresAtIso,
+        status: 'PENDING',
+        claimed_at: null,
+        created_at: nowIso,
+      });
+    });
 
     this.activeDials.set(request.campaignId, {
       campaignId: request.campaignId,
@@ -208,14 +166,13 @@ export class HitlEscalatorService {
       ],
     });
 
-    await this.coordinator.emitEvent({
-      type: 'HITL_ESCALATED',
-      campaign_id: request.campaignId,
-      target_call_id: request.targetCallId,
-      missing_fact_keys: [...normalizedKeys],
-      fact_key_hash: factKeyHash,
-      occurred_at: nowIso,
-    });
+    await this.coordinator.emitEvent(buildHitlEscalatedEvent({
+      campaignId: request.campaignId,
+      targetCallId: request.targetCallId,
+      missingFactKeys: normalizedKeys,
+      factKeyHash,
+      occurredAt: nowIso,
+    }));
     await this.coordinator.emitEvent({
       type: 'HITL_RING_STARTED',
       campaign_id: request.campaignId,
@@ -300,11 +257,7 @@ export class HitlEscalatorService {
   }
 
   public getQueuedQuestions(campaignId: string): readonly string[] {
-    const activeDial = this.activeDials.get(campaignId);
-    if (!activeDial) {
-      return [];
-    }
-    return activeDial.attachedEscalations.map((item) => item.questionForUser);
+    return this.activeDials.getQueuedQuestions(campaignId);
   }
 
   private async handleOmittedPhoneFallback(
@@ -314,14 +267,13 @@ export class HitlEscalatorService {
     escalationId: string,
     nowIso: string,
   ): Promise<HitlEscalationResult> {
-    await this.coordinator.emitEvent({
-      type: 'HITL_ESCALATED',
-      campaign_id: request.campaignId,
-      target_call_id: request.targetCallId,
-      missing_fact_keys: [...normalizedKeys],
-      fact_key_hash: factKeyHash,
-      occurred_at: nowIso,
-    });
+    await this.coordinator.emitEvent(buildHitlEscalatedEvent({
+      campaignId: request.campaignId,
+      targetCallId: request.targetCallId,
+      missingFactKeys: normalizedKeys,
+      factKeyHash,
+      occurredAt: nowIso,
+    }));
     await this.coordinator.checkpointAwaitingUserInfo({
       campaignId: request.campaignId,
       targetCallId: request.targetCallId,
@@ -334,28 +286,6 @@ export class HitlEscalatorService {
       coalesced: false,
       dialInitiated: false,
     };
-  }
-
-  private attachToActiveDial(
-    activeDial: ActiveCampaignDial,
-    escalationId: string,
-    request: HitlEscalationRequest,
-    normalizedKeys: readonly string[],
-    created: boolean,
-  ): void {
-    activeDial.waitingLegs.push({
-      targetCallId: request.targetCallId,
-      conferenceSid: request.conferenceSid,
-      businessCallSid: request.businessCallSid,
-    });
-    if (created || !activeDial.attachedEscalations.some((e) => e.escalationId === escalationId)) {
-      activeDial.attachedEscalations.push({
-        escalationId,
-        targetCallId: request.targetCallId,
-        missingFactKeys: normalizedKeys,
-        questionForUser: request.questionForUser,
-      });
-    }
   }
 
   private async unholdWaitingLegs(legs: readonly WaitingBusinessLeg[]): Promise<void> {

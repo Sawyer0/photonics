@@ -1,5 +1,11 @@
 import twilio from 'twilio';
-import { executeWithRetry, type SleepFn } from '../retry-policy.js';
+import { ConfigError } from '../errors.js';
+import {
+  executeWithRetry,
+  resolveRetryPolicyOptions,
+  type RetryPolicyAdapterConfig,
+  type RetryPolicyOptions,
+} from '../retry-policy.js';
 import type {
   AttachAiParticipantOptions,
   BridgeUserTakeoverOptions,
@@ -56,51 +62,32 @@ export interface TwilioSdkClient {
   };
 }
 
-export interface TwilioClientConfig {
+export interface TwilioClientConfig extends RetryPolicyAdapterConfig {
   readonly accountSid: string;
   readonly authToken: string;
-  readonly apiKeySid: string;
-  readonly apiKeySecret: string;
-  readonly twimlAppSid: string;
-  readonly timeoutMs?: number;
-  readonly maxAttempts?: number;
-  readonly baseDelayMs?: number;
-  readonly maxDelayMs?: number;
+  readonly apiKeySid?: string;
+  readonly apiKeySecret?: string;
+  readonly twimlAppSid?: string;
   readonly sdkClient?: TwilioSdkClient;
-  readonly sleep?: SleepFn;
-  readonly random?: () => number;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-const DEFAULT_MAX_ATTEMPTS = 3;
-const DEFAULT_BASE_DELAY_MS = 200;
-const DEFAULT_MAX_DELAY_MS = 2_000;
 const VOICE_TOKEN_TTL_SECONDS = 3600;
 
 export class TwilioClient implements TwilioGateway {
   private readonly sdk: TwilioSdkClient;
   private readonly accountSid: string;
-  private readonly apiKeySid: string;
-  private readonly apiKeySecret: string;
-  private readonly twimlAppSid: string;
-  private readonly timeoutMs: number;
-  private readonly maxAttempts: number;
-  private readonly baseDelayMs: number;
-  private readonly maxDelayMs: number;
-  private readonly sleep: SleepFn | undefined;
-  private readonly random: (() => number) | undefined;
+  private readonly apiKeySid: string | undefined;
+  private readonly apiKeySecret: string | undefined;
+  private readonly twimlAppSid: string | undefined;
+  private readonly retryPolicy: RetryPolicyOptions;
 
   public constructor(config: TwilioClientConfig) {
     this.accountSid = config.accountSid;
     this.apiKeySid = config.apiKeySid;
     this.apiKeySecret = config.apiKeySecret;
     this.twimlAppSid = config.twimlAppSid;
-    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.maxAttempts = config.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
-    this.baseDelayMs = config.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
-    this.maxDelayMs = config.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-    this.sleep = config.sleep;
-    this.random = config.random;
+    this.retryPolicy = resolveRetryPolicyOptions(config, { timeoutMs: DEFAULT_TIMEOUT_MS });
     this.sdk = config.sdkClient ?? twilio(config.accountSid, config.authToken);
   }
 
@@ -206,6 +193,20 @@ export class TwilioClient implements TwilioGateway {
   }
 
   public async mintVoiceToken(identity: string): Promise<string> {
+    if (
+      this.apiKeySid === undefined ||
+      this.apiKeySid.length === 0 ||
+      this.apiKeySecret === undefined ||
+      this.apiKeySecret.length === 0 ||
+      this.twimlAppSid === undefined ||
+      this.twimlAppSid.length === 0
+    ) {
+      throw new ConfigError(
+        'TWILIO_API_KEY, TWILIO_API_SECRET, and TWILIO_TWIML_APP_SID are required ' +
+          'to mint a voice token',
+      );
+    }
+
     const AccessToken = twilio.jwt.AccessToken;
     const VoiceGrant = AccessToken.VoiceGrant;
     const token = new AccessToken(
@@ -226,13 +227,6 @@ export class TwilioClient implements TwilioGateway {
     operationName: string,
     fn: () => Promise<T>,
   ): Promise<T> {
-    return executeWithRetry(operationName, () => fn(), {
-      maxAttempts: this.maxAttempts,
-      baseDelayMs: this.baseDelayMs,
-      maxDelayMs: this.maxDelayMs,
-      timeoutMs: this.timeoutMs,
-      ...(this.sleep !== undefined ? { sleep: this.sleep } : {}),
-      ...(this.random !== undefined ? { random: this.random } : {}),
-    });
+    return executeWithRetry(operationName, () => fn(), this.retryPolicy);
   }
 }

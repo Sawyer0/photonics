@@ -1,23 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
-import { ExternalGatewayError } from '../../src/infra/errors.js';
-import {
-  GeminiProvider,
-  type GeminiSdkClient,
-} from '../../src/infra/llm/gemini-provider.js';
-import {
-  OpenAIProvider,
-  type OpenAiSdkClient,
-} from '../../src/infra/llm/openai-provider.js';
+import { ConfigError, ExternalGatewayError } from '../../src/infra/errors.js';
 import {
   TwilioClient,
   type TwilioSdkClient,
 } from '../../src/infra/twilio/twilio-client.js';
-
-function makeHttpError(status: number, message: string): Error & { status: number } {
-  const err = new Error(message);
-  return Object.assign(err, { status });
-}
+import { makeHttpError } from '../harness/gateway-http-error.js';
 
 describe('TwilioClient', () => {
   it('executes conference, participant, call, SMS, and voice token operations', async () => {
@@ -215,134 +202,13 @@ describe('TwilioClient', () => {
       ExternalGatewayError,
     );
   });
-});
 
-describe('GeminiProvider', () => {
-  it('validates structured JSON and streams chat chunks', async () => {
-    let attempts = 0;
-    const sdkClient: GeminiSdkClient = {
-      models: {
-        generateContent: async (params) => {
-          attempts += 1;
-          expect(params.config.maxOutputTokens).toBe(256);
-          if (attempts === 1) {
-            throw makeHttpError(503, 'Service Unavailable');
-          }
-          return { text: JSON.stringify({ answer: 'ok', count: 2 }) };
-        },
-        generateContentStream: async () => {
-          async function* gen(): AsyncIterable<{ readonly text: string }> {
-            yield { text: 'Hello ' };
-            yield { text: 'world' };
-          }
-          return gen();
-        },
-      },
-    };
-
-    const provider = new GeminiProvider({
-      apiKey: 'test-key',
-      sdkClient,
-      sleep: async () => {},
-      random: () => 0.5,
+  it('rejects voice-token minting without browser token credentials', async () => {
+    const client = new TwilioClient({
+      accountSid: 'AC000',
+      authToken: 'auth-token',
     });
 
-    const output = await provider.generateStructuredJson({
-      systemPrompt: 'Return JSON',
-      userPrompt: 'Say ok',
-      schema: z.object({ answer: z.string(), count: z.number() }),
-      maxOutputTokens: 256,
-    });
-    expect(output).toEqual({ answer: 'ok', count: 2 });
-    expect(attempts).toBe(2);
-
-    const chunks: string[] = [];
-    for await (const chunk of provider.streamChat({
-      messages: [
-        { role: 'system', content: 'Be brief' },
-        { role: 'user', content: 'Hi' },
-      ],
-    })) {
-      if (!chunk.done) {
-        chunks.push(chunk.text);
-      }
-    }
-    expect(chunks.join('')).toBe('Hello world');
-  });
-
-  it('aborts when AbortSignal is already aborted', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const provider = new GeminiProvider({
-      apiKey: 'test-key',
-      sdkClient: {
-        models: {
-          generateContent: async () => ({ text: '{}' }),
-          generateContentStream: async () => (async function* () {})(),
-        },
-      },
-    });
-
-    await expect(
-      provider.generateStructuredJson({
-        systemPrompt: 'sys',
-        userPrompt: 'usr',
-        schema: z.object({}),
-        signal: controller.signal,
-      }),
-    ).rejects.toThrow(ExternalGatewayError);
-  });
-});
-
-describe('OpenAIProvider', () => {
-  it('validates structured JSON and streams chat chunks', async () => {
-    let attempts = 0;
-    const sdkClient: OpenAiSdkClient = {
-      chat: {
-        completions: {
-          create: async (body) => {
-            if (body.stream) {
-              async function* gen(): AsyncIterable<{
-                readonly choices: ReadonlyArray<{ readonly delta: { readonly content: string } }>;
-              }> {
-                yield { choices: [{ delta: { content: 'Stream ' } }] };
-                yield { choices: [{ delta: { content: 'done' } }] };
-              }
-              return gen();
-            }
-            attempts += 1;
-            if (attempts === 1) {
-              throw makeHttpError(429, 'Rate limited');
-            }
-            return { choices: [{ message: { content: JSON.stringify({ ok: true }) } }] };
-          },
-        },
-      },
-    };
-
-    const provider = new OpenAIProvider({
-      apiKey: 'test-key',
-      sdkClient,
-      sleep: async () => {},
-      random: () => 0.5,
-    });
-
-    const parsed = await provider.generateStructuredJson({
-      systemPrompt: 'Return JSON',
-      userPrompt: 'Ping',
-      schema: z.object({ ok: z.boolean() }),
-    });
-    expect(parsed).toEqual({ ok: true });
-    expect(attempts).toBe(2);
-
-    const streamed: string[] = [];
-    for await (const chunk of provider.streamChat({
-      messages: [{ role: 'user', content: 'Hi' }],
-    })) {
-      if (!chunk.done) {
-        streamed.push(chunk.text);
-      }
-    }
-    expect(streamed.join('')).toBe('Stream done');
+    await expect(client.mintVoiceToken('browser-user')).rejects.toThrow(ConfigError);
   });
 });

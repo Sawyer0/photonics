@@ -13,6 +13,43 @@ export interface RetryPolicyOptions {
   readonly isRetryable?: (error: unknown) => boolean;
 }
 
+export interface RetryPolicyConfig {
+  readonly maxAttempts?: number;
+  readonly baseDelayMs?: number;
+  readonly maxDelayMs?: number;
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+  readonly sleep?: SleepFn;
+  readonly random?: () => number;
+  readonly isRetryable?: (error: unknown) => boolean;
+}
+
+export type RetryPolicyAdapterConfig = Omit<RetryPolicyConfig, 'signal' | 'isRetryable'>;
+
+export interface RetryPolicyDefaults {
+  readonly timeoutMs: number;
+}
+
+const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_BASE_DELAY_MS = 200;
+const DEFAULT_MAX_DELAY_MS = 2_000;
+
+export function resolveRetryPolicyOptions(
+  config: RetryPolicyConfig,
+  defaults: RetryPolicyDefaults,
+): RetryPolicyOptions {
+  return {
+    maxAttempts: config.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+    baseDelayMs: config.baseDelayMs ?? DEFAULT_BASE_DELAY_MS,
+    maxDelayMs: config.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
+    timeoutMs: config.timeoutMs ?? defaults.timeoutMs,
+    ...(config.signal !== undefined ? { signal: config.signal } : {}),
+    ...(config.sleep !== undefined ? { sleep: config.sleep } : {}),
+    ...(config.random !== undefined ? { random: config.random } : {}),
+    ...(config.isRetryable !== undefined ? { isRetryable: config.isRetryable } : {}),
+  };
+}
+
 export function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(new ExternalGatewayError('Operation aborted'));

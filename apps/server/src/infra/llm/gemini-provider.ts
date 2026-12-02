@@ -1,6 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
 import { ExternalGatewayError } from '../errors.js';
-import { executeWithRetry, type SleepFn } from '../retry-policy.js';
+import {
+  executeWithRetry,
+  resolveRetryPolicyOptions,
+  type RetryPolicyAdapterConfig,
+  type RetryPolicyOptions,
+} from '../retry-policy.js';
 import type {
   LlmChatMessage,
   LlmGateway,
@@ -36,25 +41,16 @@ export interface GeminiSdkClient {
   };
 }
 
-export interface GeminiProviderConfig {
+export interface GeminiProviderConfig extends RetryPolicyAdapterConfig {
   readonly apiKey: string;
   readonly defaultModel?: string;
   readonly defaultMaxOutputTokens?: number;
-  readonly timeoutMs?: number;
-  readonly maxAttempts?: number;
-  readonly baseDelayMs?: number;
-  readonly maxDelayMs?: number;
   readonly sdkClient?: GeminiSdkClient;
-  readonly sleep?: SleepFn;
-  readonly random?: () => number;
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
 const DEFAULT_TIMEOUT_MS = 15_000;
-const DEFAULT_MAX_ATTEMPTS = 3;
-const DEFAULT_BASE_DELAY_MS = 200;
-const DEFAULT_MAX_DELAY_MS = 2_000;
 
 function formatGeminiMessages(messages: readonly LlmChatMessage[]): {
   readonly systemInstruction: string | undefined;
@@ -90,22 +86,12 @@ export class GeminiProvider implements LlmGateway {
   private readonly sdk: GeminiSdkClient;
   private readonly defaultModel: string;
   private readonly defaultMaxOutputTokens: number;
-  private readonly timeoutMs: number;
-  private readonly maxAttempts: number;
-  private readonly baseDelayMs: number;
-  private readonly maxDelayMs: number;
-  private readonly sleep: SleepFn | undefined;
-  private readonly random: (() => number) | undefined;
+  private readonly retryPolicy: RetryPolicyOptions;
 
   public constructor(config: GeminiProviderConfig) {
     this.defaultModel = config.defaultModel ?? DEFAULT_GEMINI_MODEL;
     this.defaultMaxOutputTokens = config.defaultMaxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
-    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.maxAttempts = config.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
-    this.baseDelayMs = config.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
-    this.maxDelayMs = config.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-    this.sleep = config.sleep;
-    this.random = config.random;
+    this.retryPolicy = resolveRetryPolicyOptions(config, { timeoutMs: DEFAULT_TIMEOUT_MS });
     this.sdk = config.sdkClient ?? new GoogleGenAI({ apiKey: config.apiKey });
   }
 
@@ -130,15 +116,14 @@ export class GeminiProvider implements LlmGateway {
         }
         return response.text;
       },
-      {
-        maxAttempts: this.maxAttempts,
-        baseDelayMs: this.baseDelayMs,
-        maxDelayMs: this.maxDelayMs,
-        timeoutMs: request.timeoutMs ?? this.timeoutMs,
-        ...(request.signal !== undefined ? { signal: request.signal } : {}),
-        ...(this.sleep !== undefined ? { sleep: this.sleep } : {}),
-        ...(this.random !== undefined ? { random: this.random } : {}),
-      },
+      resolveRetryPolicyOptions(
+        {
+          ...this.retryPolicy,
+          ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
+          ...(request.signal !== undefined ? { signal: request.signal } : {}),
+        },
+        this.retryPolicy,
+      ),
     );
 
     let parsedJson: unknown;
@@ -175,15 +160,14 @@ export class GeminiProvider implements LlmGateway {
             abortSignal: attemptSignal,
           },
         }),
-      {
-        maxAttempts: this.maxAttempts,
-        baseDelayMs: this.baseDelayMs,
-        maxDelayMs: this.maxDelayMs,
-        timeoutMs: request.timeoutMs ?? this.timeoutMs,
-        ...(request.signal !== undefined ? { signal: request.signal } : {}),
-        ...(this.sleep !== undefined ? { sleep: this.sleep } : {}),
-        ...(this.random !== undefined ? { random: this.random } : {}),
-      },
+      resolveRetryPolicyOptions(
+        {
+          ...this.retryPolicy,
+          ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
+          ...(request.signal !== undefined ? { signal: request.signal } : {}),
+        },
+        this.retryPolicy,
+      ),
     );
 
     for await (const chunk of stream) {
