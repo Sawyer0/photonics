@@ -3,6 +3,7 @@ import {
   CallCheckpointSchema,
   CampaignSpecSchema,
   SharedBlackboardSchema,
+  type BestCandidate,
   type CallCheckpoint,
   type CampaignSpec,
   type CoordinatorEvent,
@@ -22,6 +23,8 @@ import {
   LockConflictError,
 } from "../../infra/errors.js";
 import type { Logger } from "../../infra/logger.js";
+import type { TwilioGateway } from "../../infra/twilio/twilio-gateway.js";
+import type { PolicyGateService } from "../policy-gate/policy-gate.service.js";
 import { buildSharedBlackboard } from "./blackboard-builder.js";
 import type { CampaignMailbox } from "./campaign-mailbox.js";
 import { evaluateConstraints, scoreCandidate } from "./constraint-evaluator.js";
@@ -41,6 +44,11 @@ export interface SwarmCoordinatorDeps {
   readonly replayer: StateReplayer;
   readonly lockLeaseSec: number;
   readonly campaignExpireSec?: number;
+  readonly twilioGateway?: TwilioGateway;
+  readonly publicBaseUrl?: string;
+  readonly twilioFromNumber?: string;
+  readonly policyGate?: PolicyGateService;
+  readonly rankCandidates?: (candidates: readonly BestCandidate[]) => readonly BestCandidate[];
 }
 
 export interface ReportFactParams {
@@ -122,6 +130,10 @@ export class SwarmCoordinator {
       };
 
       await this.deps.db.transaction(async (tx) => {
+        if (this.deps.policyGate !== undefined) {
+          await this.deps.policyGate.validateCampaign(tx, validatedSpec);
+        }
+
         await this.deps.campaignRepo.create(tx, {
           campaign_id: validatedSpec.campaign_id,
           status: "ACTIVE",
@@ -172,6 +184,31 @@ export class SwarmCoordinator {
         }
 
         await this.appendEvent(tx, validatedSpec.campaign_id, 1, createdEvent);
+        if (validatedSpec.commit_mode === "COLLECT_AND_RANK") {
+          const barrierSec = validatedSpec.fan_in_barrier_sec ?? 60;
+          const barrierFireAtIso = new Date(nowMs + barrierSec * 1000).toISOString();
+          const pendingCallIds = validatedSpec.targets.map(
+            (target) => `${validatedSpec.campaign_id}:${target.id}`,
+          );
+          await this.appendEvent(tx, validatedSpec.campaign_id, 2, {
+            type: "FAN_IN_BARRIER_SET",
+            campaign_id: validatedSpec.campaign_id,
+            expires_at: barrierFireAtIso,
+            pending_call_ids: pendingCallIds,
+            occurred_at: nowIso,
+          });
+          await this.deps.timerRepo.schedule(tx, {
+            timer_id: randomUUID(),
+            campaign_id: validatedSpec.campaign_id,
+            target_call_id: null,
+            timer_type: "FAN_IN_BARRIER",
+            payload_json: JSON.stringify({ campaign_id: validatedSpec.campaign_id }),
+            fire_at: barrierFireAtIso,
+            status: "PENDING",
+            claimed_at: null,
+            created_at: nowIso,
+          });
+        }
         await this.deps.timerRepo.schedule(tx, {
           timer_id: randomUUID(),
           campaign_id: validatedSpec.campaign_id,
@@ -186,6 +223,21 @@ export class SwarmCoordinator {
       });
 
       this.deps.eventBus.publish(createdEvent);
+      this.deps.eventBus.publishBlackboard(blackboard);
+      if (
+        this.deps.twilioGateway !== undefined &&
+        this.deps.publicBaseUrl !== undefined &&
+        this.deps.twilioFromNumber !== undefined
+      ) {
+        const targetsToDial = validatedSpec.targets.slice(0, validatedSpec.max_concurrency);
+        await this.dialTargetsInParallel(
+          validatedSpec.campaign_id,
+          targetsToDial,
+          this.deps.twilioGateway,
+          this.deps.publicBaseUrl,
+          this.deps.twilioFromNumber,
+        );
+      }
       this.deps.logger.info(
         { campaign_id: validatedSpec.campaign_id, event: "campaign_created" },
         "campaign_created",
@@ -308,6 +360,7 @@ export class SwarmCoordinator {
 
       for (const evt of publishedEvents) {
         this.deps.eventBus.publish(evt);
+        this.deps.eventBus.publishBlackboard(updatedBlackboard);
       }
       return updatedBlackboard;
     });
@@ -400,6 +453,7 @@ export class SwarmCoordinator {
 
       if (lockEvent !== null) {
         this.deps.eventBus.publish(lockEvent);
+        this.deps.eventBus.publishBlackboard(result.blackboard);
       }
       return result;
     });
@@ -469,6 +523,7 @@ export class SwarmCoordinator {
 
       if (completedEvent !== null) {
         this.deps.eventBus.publish(completedEvent);
+        this.deps.eventBus.publishBlackboard(blackboard);
       }
       return blackboard;
     });
@@ -547,6 +602,7 @@ export class SwarmCoordinator {
 
       for (const evt of publishedEvents) {
         this.deps.eventBus.publish(evt);
+        this.deps.eventBus.publishBlackboard(blackboard);
       }
       return blackboard;
     });
@@ -602,9 +658,274 @@ export class SwarmCoordinator {
 
       if (completedEvent !== null) {
         this.deps.eventBus.publish(completedEvent);
+        this.deps.eventBus.publishBlackboard(blackboard);
       }
       return blackboard;
     });
+  }
+
+  public async handleFanInBarrier(campaignId: string): Promise<SharedBlackboard> {
+    return this.deps.mailbox.enqueue(campaignId, async () => {
+      const nowIso = new Date(this.deps.clock.nowMs()).toISOString();
+      return this.deps.db.transaction(async (tx) => {
+        const row = await this.requireCampaignRow(tx, campaignId);
+        const currentBlackboard = SharedBlackboardSchema.parse(JSON.parse(row.blackboard_json));
+        if (row.status !== "ACTIVE") {
+          return currentBlackboard;
+        }
+        const spec = CampaignSpecSchema.parse(JSON.parse(row.spec_json));
+        const checkpoints = await this.deps.checkpointRepo.listByCampaign(tx, campaignId);
+        const candidates: BestCandidate[] = [];
+        for (const cpRow of checkpoints) {
+          const cp = CallCheckpointSchema.parse(JSON.parse(cpRow.checkpoint_json));
+          if (Object.keys(cp.facts).length === 0) {
+            continue;
+          }
+          const evalResult = evaluateConstraints(cp.facts, spec.hard_constraints);
+          if (!evalResult.satisfied) {
+            continue;
+          }
+          candidates.push({
+            target_call_id: cp.target_call_id,
+            target_name: cp.target_name,
+            score: scoreCandidate(cp.facts, spec.ranking_rules),
+            facts: cp.facts,
+            updated_at: cp.updated_at,
+          });
+        }
+        const ranked =
+          this.deps.rankCandidates !== undefined
+            ? this.deps.rankCandidates(candidates)
+            : [...candidates].sort((a, b) => b.score - a.score);
+        const winner = ranked[0] ?? null;
+        if (winner === null) {
+          const failedBlackboard = buildSharedBlackboard({
+            campaignId,
+            status: "FAILED",
+            blackboardVersion: row.blackboard_version + 1,
+            bestCandidate: null,
+            lockState: { status: "UNLOCKED" },
+            verifiedUserFacts: currentBlackboard.verified_user_facts,
+            activeCallCount: 0,
+            updatedAtIso: nowIso,
+          });
+          await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+            campaignId,
+            status: "FAILED",
+            blackboardVersion: failedBlackboard.blackboard_version,
+            blackboardJson: JSON.stringify(failedBlackboard),
+            updatedAtIso: nowIso,
+          });
+          const seq = await this.nextSeq(tx, campaignId);
+          const failedEvent: CoordinatorEvent = {
+            type: "CAMPAIGN_COMPLETED",
+            campaign_id: campaignId,
+            status: "FAILED",
+            winning_call_id: null,
+            reason: "NO_CONSTRAINT_SATISFYING_CANDIDATE",
+            occurred_at: nowIso,
+          };
+          await this.appendEvent(tx, campaignId, seq, failedEvent);
+          this.deps.eventBus.publish(failedEvent);
+          this.deps.eventBus.publishBlackboard(failedBlackboard);
+          return failedBlackboard;
+        }
+
+        const nextBlackboard = buildSharedBlackboard({
+          campaignId,
+          status: "ACTIVE",
+          blackboardVersion: row.blackboard_version + 1,
+          bestCandidate: winner,
+          lockState: { status: "UNLOCKED" },
+          verifiedUserFacts: currentBlackboard.verified_user_facts,
+          activeCallCount: currentBlackboard.active_call_count,
+          updatedAtIso: nowIso,
+        });
+        await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+          campaignId,
+          status: "ACTIVE",
+          blackboardVersion: nextBlackboard.blackboard_version,
+          blackboardJson: JSON.stringify(nextBlackboard),
+          updatedAtIso: nowIso,
+        });
+        const seq = await this.nextSeq(tx, campaignId);
+        const callbackEvent: CoordinatorEvent = {
+          type: "CALLBACK_SCHEDULED",
+          campaign_id: campaignId,
+          target_call_id: winner.target_call_id,
+          fire_at: nowIso,
+          reason:
+            spec.commit_mode === "REQUIRE_USER_APPROVAL"
+              ? "REQUIRE_USER_APPROVAL"
+              : "CONFIRM_COMMIT",
+          occurred_at: nowIso,
+        };
+        await this.appendEvent(tx, campaignId, seq, callbackEvent);
+        this.deps.eventBus.publish(callbackEvent);
+        this.deps.eventBus.publishBlackboard(nextBlackboard);
+        return nextBlackboard;
+      });
+    });
+  }
+
+  public async completeInfoOnly(campaignId: string): Promise<SharedBlackboard> {
+    return this.deps.mailbox.enqueue(campaignId, async () => {
+      const nowIso = new Date(this.deps.clock.nowMs()).toISOString();
+      return this.deps.db.transaction(async (tx) => {
+        const row = await this.requireCampaignRow(tx, campaignId);
+        const currentBlackboard = SharedBlackboardSchema.parse(JSON.parse(row.blackboard_json));
+        if (row.status !== "ACTIVE") {
+          return currentBlackboard;
+        }
+        const nextBlackboard = buildSharedBlackboard({
+          campaignId,
+          status: "BOOKED",
+          blackboardVersion: row.blackboard_version + 1,
+          bestCandidate: currentBlackboard.best_candidate,
+          lockState: { status: "UNLOCKED" },
+          verifiedUserFacts: currentBlackboard.verified_user_facts,
+          activeCallCount: 0,
+          updatedAtIso: nowIso,
+        });
+        await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+          campaignId,
+          status: "BOOKED",
+          blackboardVersion: nextBlackboard.blackboard_version,
+          blackboardJson: JSON.stringify(nextBlackboard),
+          updatedAtIso: nowIso,
+        });
+        const seq = await this.nextSeq(tx, campaignId);
+        const bookedEvent: CoordinatorEvent = {
+          type: "CAMPAIGN_COMPLETED",
+          campaign_id: campaignId,
+          status: "BOOKED",
+          winning_call_id: currentBlackboard.best_candidate?.target_call_id ?? null,
+          reason: "INFO_ONLY",
+          occurred_at: nowIso,
+        };
+        await this.appendEvent(tx, campaignId, seq, bookedEvent);
+        this.deps.eventBus.publish(bookedEvent);
+        this.deps.eventBus.publishBlackboard(nextBlackboard);
+        return nextBlackboard;
+      });
+    });
+  }
+
+  public async expireCommitLease(
+    campaignId: string,
+    targetCallId: string,
+    leaseToken: string,
+  ): Promise<SharedBlackboard> {
+    return this.deps.mailbox.enqueue(campaignId, async () => {
+      const nowIso = new Date(this.deps.clock.nowMs()).toISOString();
+      return this.deps.db.transaction(async (tx) => {
+        const row = await this.requireCampaignRow(tx, campaignId);
+        const currentBlackboard = SharedBlackboardSchema.parse(JSON.parse(row.blackboard_json));
+        if (row.status !== "LOCKED" || row.lock_lease_token !== leaseToken) {
+          return currentBlackboard;
+        }
+        const spec = CampaignSpecSchema.parse(JSON.parse(row.spec_json));
+        const checkpoints = await this.deps.checkpointRepo.listByCampaign(tx, campaignId);
+        const runnerUps: BestCandidate[] = [];
+        for (const cpRow of checkpoints) {
+          if (cpRow.target_call_id === targetCallId) {
+            continue;
+          }
+          const cp = CallCheckpointSchema.parse(JSON.parse(cpRow.checkpoint_json));
+          if (Object.keys(cp.facts).length === 0) {
+            continue;
+          }
+          const evalResult = evaluateConstraints(cp.facts, spec.hard_constraints);
+          if (!evalResult.satisfied) {
+            continue;
+          }
+          runnerUps.push({
+            target_call_id: cp.target_call_id,
+            target_name: cp.target_name,
+            score: scoreCandidate(cp.facts, spec.ranking_rules),
+            facts: cp.facts,
+            updated_at: cp.updated_at,
+          });
+        }
+        runnerUps.sort((a, b) => b.score - a.score);
+        const runnerUp = runnerUps[0] ?? null;
+
+        const nextBlackboard = buildSharedBlackboard({
+          campaignId,
+          status: "ACTIVE",
+          blackboardVersion: row.blackboard_version + 1,
+          bestCandidate: runnerUp,
+          lockState: { status: "UNLOCKED" },
+          verifiedUserFacts: currentBlackboard.verified_user_facts,
+          activeCallCount: currentBlackboard.active_call_count,
+          updatedAtIso: nowIso,
+        });
+        await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+          campaignId,
+          status: "ACTIVE",
+          blackboardVersion: nextBlackboard.blackboard_version,
+          blackboardJson: JSON.stringify(nextBlackboard),
+          updatedAtIso: nowIso,
+        });
+
+        let seq = await this.nextSeq(tx, campaignId);
+        const expiredEvent: CoordinatorEvent = {
+          type: "LOCK_EXPIRED",
+          campaign_id: campaignId,
+          target_call_id: targetCallId,
+          lease_token: leaseToken,
+          occurred_at: nowIso,
+        };
+        await this.appendEvent(tx, campaignId, seq, expiredEvent);
+        this.deps.eventBus.publish(expiredEvent);
+        seq += 1;
+
+        if (runnerUp !== null) {
+          const callbackEvent: CoordinatorEvent = {
+            type: "CALLBACK_SCHEDULED",
+            campaign_id: campaignId,
+            target_call_id: runnerUp.target_call_id,
+            fire_at: nowIso,
+            reason: "RUNNER_UP_PROMOTED",
+            occurred_at: nowIso,
+          };
+          await this.appendEvent(tx, campaignId, seq, callbackEvent);
+          this.deps.eventBus.publish(callbackEvent);
+        }
+        this.deps.eventBus.publishBlackboard(nextBlackboard);
+        return nextBlackboard;
+      });
+    });
+  }
+
+  private async dialTargetsInParallel(
+    campaignId: string,
+    targets: CampaignSpec["targets"],
+    twilioGateway: TwilioGateway,
+    publicBaseUrl: string,
+    fromNumber: string,
+  ): Promise<void> {
+    await Promise.all(
+      targets.map(async (target) => {
+        const targetCallId = `${campaignId}:${target.id}`;
+        const statusCallbackUrl = `${publicBaseUrl}/v1/twilio/status?campaignId=${encodeURIComponent(campaignId)}&targetCallId=${encodeURIComponent(targetCallId)}`;
+        const twimlUrl = `${publicBaseUrl}/v1/twilio/twiml/conference?conferenceName=${encodeURIComponent(targetCallId)}`;
+        const aiTwimlUrl = `${publicBaseUrl}/v1/twilio/twiml/ai-participant?campaignId=${encodeURIComponent(campaignId)}&targetCallId=${encodeURIComponent(targetCallId)}`;
+        await twilioGateway.dialConferenceTarget({
+          to: target.phone,
+          from: fromNumber,
+          conferenceName: targetCallId,
+          statusCallbackUrl,
+          twimlUrl,
+        });
+        await twilioGateway.attachAiParticipant({
+          conferenceName: targetCallId,
+          from: fromNumber,
+          twimlUrl: aiTwimlUrl,
+          statusCallbackUrl,
+        });
+      }),
+    );
   }
 
   public async getBlackboard(campaignId: string): Promise<SharedBlackboard> {

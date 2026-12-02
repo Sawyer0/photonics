@@ -2,6 +2,8 @@ import type { CallActorToolCall, SharedBlackboard } from '@swarm-voice/contracts
 import type { Clock } from '../../infra/clock.js';
 import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
 import type { Logger } from '../../infra/logger.js';
+import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
+import type { EventBus } from '../coordinator/event-bus.js';
 import { classifyOpener, type OpenerCategory } from './opener-classifier.js';
 import { assemblePrompt, type LocalTurn } from './prompt-assembler.js';
 import {
@@ -36,6 +38,7 @@ export interface CallActorOptions {
   readonly coordinator: CoordinatorPort;
   readonly sendFrame: (serializedFrame: string) => void;
   readonly silenceTimeoutMs?: number;
+  readonly eventBus?: EventBus;
 }
 
 export class CallActor {
@@ -43,6 +46,7 @@ export class CallActor {
   private readonly watchdog: SilenceWatchdog;
   private readonly toolExecutor: SequentialToolExecutor;
   private readonly turns: LocalTurn[] = [];
+  private readonly unsubscribeEventBus: (() => void) | undefined;
   private blackboard: SharedBlackboard;
   private relaySessionId: string | undefined;
   private disclosureSent = false;
@@ -59,6 +63,16 @@ export class CallActor {
       silenceTimeoutMs: options.silenceTimeoutMs ?? DEFAULT_SILENCE_TIMEOUT_MS,
     });
     this.toolExecutor = new SequentialToolExecutor(options.coordinator);
+    this.unsubscribeEventBus = options.eventBus?.subscribeBlackboard(
+      options.campaignId,
+      (nextBlackboard) => {
+        this.updateBlackboard(nextBlackboard);
+      },
+    );
+  }
+
+  public close(): void {
+    this.unsubscribeEventBus?.();
   }
 
   public getRelaySessionId(): string | undefined {
@@ -155,6 +169,42 @@ export class CallActor {
   public async executeTools(
     calls: readonly CallActorToolCall[],
   ): Promise<readonly ToolExecutionResult[]> {
+    const directive = deriveCallDirective(
+      this.blackboard.status,
+      this.blackboard.lock_state,
+      this.blackboard.best_candidate,
+      this.options.targetCallId,
+    );
+    if (directive === 'HOLD_OFF_PENDING_LOCK' || directive === 'WIND_DOWN') {
+      const blocked = calls.some((call) => call.tool === 'request_commit_lock');
+      if (blocked) {
+        const results: ToolExecutionResult[] = [];
+        for (const call of calls) {
+          if (call.tool === 'request_commit_lock') {
+            results.push({
+              tool: call.tool,
+              ok: false,
+              detail: `Refused locally under directive ${directive}`,
+            });
+          } else {
+            const single = await this.toolExecutor.executeTurnTools([call], {
+              campaignId: this.options.campaignId,
+              targetCallId: this.options.targetCallId,
+              getBlackboard: () => this.blackboard,
+              updateBlackboard: (next) => {
+                this.blackboard = next;
+              },
+              sendDtmf: (digits) => {
+                this.emit({ type: 'sendDigits', digits });
+              },
+            });
+            results.push(...single);
+          }
+        }
+        return results;
+      }
+    }
+
     return this.toolExecutor.executeTurnTools(calls, {
       campaignId: this.options.campaignId,
       targetCallId: this.options.targetCallId,
