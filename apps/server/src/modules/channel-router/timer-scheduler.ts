@@ -14,7 +14,7 @@ export interface TimerSchedulerOptions {
   readonly logger: Logger;
   readonly pollIntervalMs?: number;
   readonly batchLimit?: number;
-  readonly onCallbackDue?: (timer: ScheduledTimerRow) => Promise<void>;
+  readonly onCallbackDue: (timer: ScheduledTimerRow) => Promise<void>;
 }
 
 export class TimerScheduler {
@@ -26,7 +26,7 @@ export class TimerScheduler {
   private readonly logger: Logger;
   private readonly pollIntervalMs: number;
   private readonly batchLimit: number;
-  private readonly onCallbackDue: ((timer: ScheduledTimerRow) => Promise<void>) | undefined;
+  private readonly onCallbackDue: (timer: ScheduledTimerRow) => Promise<void>;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
 
@@ -47,7 +47,9 @@ export class TimerScheduler {
       return;
     }
     this.intervalHandle = setInterval(() => {
-      void this.tick();
+      void this.tick().catch((err: unknown) => {
+        this.logger.error({ err, event: 'timer_scheduler_tick_failed' }, 'Timer scheduler tick failed');
+      });
     }, this.pollIntervalMs);
   }
 
@@ -67,10 +69,21 @@ export class TimerScheduler {
       const nowIso = this.clock.now().toISOString();
       const claimed = await this.timerRepo.claimDueTimers(this.db, nowIso, this.batchLimit);
       for (const timer of claimed) {
-        await this.dispatchTimer(timer);
-        await this.db.transaction(async (tx) => {
-          await this.timerRepo.markFired(tx, timer.timer_id);
-        });
+        try {
+          await this.dispatchTimer(timer);
+          await this.db.transaction(async (tx) => {
+            await this.timerRepo.markFired(tx, timer.timer_id);
+          });
+        } catch (err: unknown) {
+          await this.db.transaction(async (tx) => {
+            await this.timerRepo.releaseClaim(tx, timer.timer_id);
+          });
+          this.logger.error(
+            { err, event: 'scheduled_timer_dispatch_failed', timer_id: timer.timer_id },
+            'Scheduled timer dispatch failed; timer returned to pending state',
+          );
+          throw err;
+        }
       }
       return claimed.length;
     } finally {
@@ -90,9 +103,7 @@ export class TimerScheduler {
         return;
       }
       case 'CALLBACK_DUE':
-        if (this.onCallbackDue !== undefined) {
-          await this.onCallbackDue(timer);
-        }
+        await this.onCallbackDue(timer);
         return;
       case 'FAN_IN_BARRIER':
         await this.coordinator.handleFanInBarrier(timer.campaign_id);

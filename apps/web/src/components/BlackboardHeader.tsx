@@ -1,19 +1,25 @@
-import type { SharedBlackboard } from '@swarm-voice/contracts';
+import type { CommitAuthority, SharedBlackboard } from '@swarm-voice/contracts';
 import { formatBlackboardVersion } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
 export interface BlackboardHeaderProps {
   readonly blackboard: SharedBlackboard | null;
+  readonly commitAuthority: CommitAuthority | null;
   readonly streamConnected: boolean;
   readonly cancelling: boolean;
+  readonly approving: boolean;
   readonly onCancelSwarm: () => void;
+  readonly onApproveCandidate: (targetCallId: string) => void;
 }
 
 export function BlackboardHeader({
   blackboard,
+  commitAuthority,
   streamConnected,
   cancelling,
+  approving,
   onCancelSwarm,
+  onApproveCandidate,
 }: BlackboardHeaderProps) {
   if (blackboard === null) {
     return (
@@ -25,6 +31,7 @@ export function BlackboardHeader({
 
   const isLocked = blackboard.lock_state.status === 'LOCKED';
   const verifiedEntries = Object.entries(blackboard.verified_user_facts);
+  const bestCandidate = blackboard.best_candidate;
 
   return (
     <section className="rounded-xl border border-surface-muted bg-surface-panel p-4">
@@ -77,10 +84,21 @@ export function BlackboardHeader({
         <div className="rounded-lg border border-surface-muted bg-surface-elevated p-3">
           <p className="text-xs text-ink-muted">{UI_STRINGS.bestCandidateLabel}</p>
           <p className="mt-1 text-sm font-semibold text-ink-primary">
-            {blackboard.best_candidate !== null
-              ? `${blackboard.best_candidate.target_name} (${blackboard.best_candidate.score})`
+            {bestCandidate !== null
+              ? `${bestCandidate.target_name} (${bestCandidate.score})`
               : UI_STRINGS.noBestCandidate}
           </p>
+          {commitAuthority === 'REQUIRE_USER_APPROVAL' &&
+          bestCandidate !== null ? (
+            <button
+              type="button"
+              disabled={approving}
+              onClick={() => onApproveCandidate(bestCandidate.target_call_id)}
+              className="mt-2 rounded-md bg-accent-primary px-2.5 py-1 text-xs font-semibold text-ink-primary hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-primary"
+            >
+              {approving ? UI_STRINGS.approvingCandidate : UI_STRINGS.approveCandidate}
+            </button>
+          ) : null}
         </div>
 
         <div className="rounded-lg border border-surface-muted bg-surface-elevated p-3">

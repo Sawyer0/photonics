@@ -16,6 +16,7 @@ describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
         coordinator: harness.coordinator,
         twilio: harness.twilio,
         hitlRepo: new HitlRepo(),
+        timerRepo: new TimerRepo(),
         fromNumber: "+15550001111",
         twimlBaseUrl: "https://example.ngrok.io",
         statusCallbackUrl: "https://example.ngrok.io/status",

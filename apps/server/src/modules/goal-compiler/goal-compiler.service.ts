@@ -1,9 +1,13 @@
 import {
   CampaignSpecSchema,
+  CommitAuthoritySchema,
+  FanInModeSchema,
   HardConstraintSchema,
   HitlPolicySchema,
   RankingRuleSchema,
   TargetSpecSchema,
+  type CommitAuthority,
+  type FanInMode,
   type CampaignSpec,
   type HitlPolicy,
   type TargetSpec,
@@ -27,6 +31,10 @@ export interface CompileGoalInput {
   readonly verified_user_facts?: Readonly<Record<string, unknown>>;
   readonly hitl_policy?: Partial<HitlPolicy>;
   readonly max_concurrency?: number;
+  readonly stt_hints?: readonly string[];
+  readonly fan_in_mode?: FanInMode;
+  readonly commit_authority?: CommitAuthority;
+  readonly fan_in_barrier_sec?: number;
 }
 
 export interface GoalCompilerOptions {
@@ -78,6 +86,7 @@ export class GoalCompilerService {
       new Set([
         ...(pluginDefaults.stt_hints ?? []),
         ...(llmResult.stt_hints ?? []),
+        ...(input.stt_hints ?? []),
       ]),
     ).slice(0, 10);
 
@@ -104,6 +113,15 @@ export class GoalCompilerService {
         : {}),
       ...(input.max_concurrency !== undefined
         ? { max_concurrency: input.max_concurrency }
+        : {}),
+      ...(input.fan_in_mode !== undefined
+        ? { fan_in_mode: FanInModeSchema.parse(input.fan_in_mode) }
+        : {}),
+      ...(input.commit_authority !== undefined
+        ? { commit_authority: CommitAuthoritySchema.parse(input.commit_authority) }
+        : {}),
+      ...(input.fan_in_barrier_sec !== undefined
+        ? { fan_in_barrier_sec: input.fan_in_barrier_sec }
         : {}),
     });
   }

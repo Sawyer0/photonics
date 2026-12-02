@@ -24,6 +24,7 @@ describe("Integration: Missed HITL callback flow", () => {
         coordinator: harness.coordinator,
         twilio: harness.twilio,
         hitlRepo: new HitlRepo(),
+        timerRepo,
         fromNumber: "+15550001111",
         twimlBaseUrl: "https://example.ngrok.io",
         statusCallbackUrl: "https://example.ngrok.io/status",

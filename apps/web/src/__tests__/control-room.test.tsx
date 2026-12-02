@@ -60,9 +60,12 @@ describe('BlackboardHeader', () => {
     render(
       <BlackboardHeader
         blackboard={blackboard}
+        commitAuthority="AUTO_COMMIT"
         streamConnected={true}
         cancelling={false}
+        approving={false}
         onCancelSwarm={vi.fn()}
+        onApproveCandidate={vi.fn()}
       />,
     );
 

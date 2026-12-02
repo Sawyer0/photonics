@@ -21,6 +21,7 @@ export function SwarmControlRoom() {
   const [campaignId, setCampaignId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [takingOverCallId, setTakingOverCallId] = useState<string | null>(null);
+  const [approvingCandidate, setApprovingCandidate] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const client = useMemo(
@@ -98,6 +99,28 @@ export function SwarmControlRoom() {
       }
       await client.injectFacts(campaignId, { facts, source: 'USER_UI' });
       await stream.refresh();
+    },
+    [client, campaignId, stream],
+  );
+
+  const handleApproveCandidate = useCallback(
+    (targetCallId: string) => {
+      if (client === null || campaignId === null) {
+        return;
+      }
+      setApprovingCandidate(true);
+      setActionError(null);
+      void client
+        .approveCandidate(campaignId, targetCallId)
+        .then(() => stream.refresh())
+        .catch((err: unknown) => {
+          setActionError(
+            err instanceof Error ? err.message : 'Failed to approve candidate',
+          );
+        })
+        .finally(() => {
+          setApprovingCandidate(false);
+        });
     },
     [client, campaignId, stream],
   );
@@ -184,9 +207,12 @@ export function SwarmControlRoom() {
 
         <BlackboardHeader
           blackboard={stream.blackboard}
+          commitAuthority={stream.spec?.commit_authority ?? null}
           streamConnected={stream.connected}
           cancelling={cancelling}
+          approving={approvingCandidate}
           onCancelSwarm={handleCancelSwarm}
+          onApproveCandidate={handleApproveCandidate}
         />
 
         <div className="grid gap-4 lg:grid-cols-12">

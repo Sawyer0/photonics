@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { CampaignStatusSchema, SharedBlackboardSchema } from './blackboard.js';
-import { CampaignSpecSchema, HitlPolicySchema, TargetSpecSchema } from './campaign-spec.js';
+import {
+  CampaignSpecSchema,
+  CommitAuthoritySchema,
+  FanInModeSchema,
+  HitlPolicySchema,
+  TargetSpecSchema,
+} from './campaign-spec.js';
 import { CallCheckpointSchema } from './checkpoint.js';
+import { CoordinatorEventSchema } from './events.js';
 
 export const CreateSwarmRequestSchema = z.object({
   plugin_id: z.string().min(1),
@@ -11,6 +18,9 @@ export const CreateSwarmRequestSchema = z.object({
   verified_user_facts: z.record(z.string(), z.unknown()).optional(),
   stt_hints: z.array(z.string().min(1)).max(10).optional(),
   max_concurrency: z.number().int().positive().max(20).optional(),
+  fan_in_mode: FanInModeSchema.optional(),
+  commit_authority: CommitAuthoritySchema.optional(),
+  fan_in_barrier_sec: z.number().int().positive().optional(),
 });
 export type CreateSwarmRequest = z.infer<typeof CreateSwarmRequestSchema>;
 
@@ -34,9 +44,16 @@ export const InjectFactsResponseSchema = z.object({
 });
 export type InjectFactsResponse = z.infer<typeof InjectFactsResponseSchema>;
 
+export const ApproveCandidateRequestSchema = z.object({
+  target_call_id: z.string().min(1),
+});
+export type ApproveCandidateRequest = z.infer<typeof ApproveCandidateRequestSchema>;
+
 export const SwarmStatusResponseSchema = z.object({
   blackboard: SharedBlackboardSchema,
+  spec: CampaignSpecSchema,
   calls: z.array(CallCheckpointSchema),
+  events: z.array(CoordinatorEventSchema).default([]),
 });
 export type SwarmStatusResponse = z.infer<typeof SwarmStatusResponseSchema>;
 

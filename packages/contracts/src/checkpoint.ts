@@ -41,6 +41,7 @@ export const CallCheckpointSchema = z.object({
   attempt_count: z.number().int().nonnegative(),
   last_blackboard_version: z.number().int().nonnegative(),
   facts: z.record(z.string(), z.unknown()),
+  missing_fact_keys: z.array(z.string().min(1)).optional(),
   resume_anchor: ResumeAnchorSchema.nullable(),
   callback_at: z.string().datetime({ offset: true }).nullable(),
   updated_at: z.string().datetime({ offset: true }),

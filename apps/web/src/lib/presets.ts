@@ -10,7 +10,7 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
   {
     id: 'quote-swarm',
     label: 'Quote Swarm',
-    pluginId: 'quote-negotiation',
+    pluginId: 'quote-swarm',
     goal: 'Find the lowest same-day windshield replacement quote under $400.',
     targetsText:
       'AutoGlass Pro, client:browser-line-1\nMetro Glass, client:browser-line-2\nBay Area Auto, client:browser-line-3',
@@ -18,7 +18,7 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
   {
     id: 'inventory-check',
     label: 'Inventory Check',
-    pluginId: 'inventory-check',
+    pluginId: 'quote-swarm',
     goal: 'Check which nearby pharmacy has 30mg Vyvanse in stock today.',
     targetsText:
       'CVS Market St, client:browser-line-1\nWalgreens Mission, client:browser-line-2',
@@ -26,7 +26,7 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
   {
     id: 'appointment-hunt',
     label: 'Appointment Hunt',
-    pluginId: 'appointment-hunt',
+    pluginId: 'slot-hunt',
     goal: 'Book the earliest dental cleaning slot this Thursday afternoon.',
     targetsText:
       'Smile Dental, client:browser-line-1\nHarbor Dentistry, client:browser-line-2',

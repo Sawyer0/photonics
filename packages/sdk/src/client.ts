@@ -1,11 +1,14 @@
 import {
   CreateSwarmRequestSchema,
   CreateSwarmResponseSchema,
+  ApproveCandidateRequestSchema,
   InjectFactsRequestSchema,
   InjectFactsResponseSchema,
+  SharedBlackboardSchema,
   SwarmStatusResponseSchema,
   type CreateSwarmRequest,
   type CreateSwarmResponse,
+  type ApproveCandidateRequest,
   type InjectFactsRequest,
   type InjectFactsResponse,
   type SwarmStatusResponse,
@@ -67,6 +70,17 @@ export class SwarmClient {
   async takeoverCall(campaignId: string, callId: string): Promise<void> {
     const path = `/v1/swarms/${encodeURIComponent(campaignId)}/calls/${encodeURIComponent(callId)}/takeover`;
     await this.requestJson('POST', path, {});
+  }
+
+  async approveCandidate(
+    campaignId: string,
+    targetCallId: string,
+  ): Promise<void> {
+    const body: ApproveCandidateRequest = { target_call_id: targetCallId };
+    const validated = ApproveCandidateRequestSchema.parse(body);
+    const path = `/v1/swarms/${encodeURIComponent(campaignId)}/approval`;
+    const data = await this.requestJson('POST', path, validated);
+    SharedBlackboardSchema.parse(data);
   }
 
   async cancelSwarm(campaignId: string): Promise<void> {

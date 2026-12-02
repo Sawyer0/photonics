@@ -1,4 +1,11 @@
-import type { CreateSwarmRequest, TargetSpec } from '@swarm-voice/contracts';
+import {
+  CommitAuthoritySchema,
+  FanInModeSchema,
+  type CommitAuthority,
+  type CreateSwarmRequest,
+  type FanInMode,
+  type TargetSpec,
+} from '@swarm-voice/contracts';
 import { useState, type FormEvent } from 'react';
 import { LAUNCH_PRESETS, type LaunchPreset } from '../lib/presets';
 import { UI_STRINGS } from '../strings';
@@ -48,7 +55,10 @@ function parseTargets(rawText: string): {
 }
 
 export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
-  const [pluginId, setPluginId] = useState('quote-negotiation');
+  const [pluginId, setPluginId] = useState('quote-swarm');
+  const [fanInMode, setFanInMode] = useState<FanInMode>('FIRST_MATCH');
+  const [commitAuthority, setCommitAuthority] =
+    useState<CommitAuthority>('AUTO_COMMIT');
   const [goal, setGoal] = useState('');
   const [targetsText, setTargetsText] = useState(
     'Line 1, client:browser-line-1\nLine 2, client:browser-line-2',
@@ -80,9 +90,11 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
     setValidationError(null);
     setSubmitting(true);
     void onLaunch({
-      plugin_id: pluginId.trim() || 'quote-negotiation',
+      plugin_id: pluginId.trim() || 'quote-swarm',
       goal: trimmedGoal,
       targets: parsed.targets,
+      fan_in_mode: fanInMode,
+      commit_authority: commitAuthority,
     })
       .catch((err: unknown) => {
         setValidationError(
@@ -164,6 +176,56 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
             placeholder={UI_STRINGS.targetsPlaceholder}
             className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-xs text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-primary"
           />
+        </div>
+
+        <div className="sm:col-span-4">
+          <label
+            htmlFor="launch-fan-in-mode"
+            className="mb-1 block text-xs font-medium text-ink-secondary"
+          >
+            {UI_STRINGS.fanInModeLabel}
+          </label>
+          <select
+            id="launch-fan-in-mode"
+            value={fanInMode}
+            onChange={(event) => {
+              const parsed = FanInModeSchema.safeParse(event.target.value);
+              if (parsed.success) {
+                setFanInMode(parsed.data);
+              }
+            }}
+            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-sm text-ink-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+          >
+            <option value="FIRST_MATCH">{UI_STRINGS.fanInFirstMatch}</option>
+            <option value="COLLECT_AND_RANK">{UI_STRINGS.fanInCollectAndRank}</option>
+            <option value="INFO_ONLY">{UI_STRINGS.fanInInfoOnly}</option>
+          </select>
+        </div>
+
+        <div className="sm:col-span-4">
+          <label
+            htmlFor="launch-commit-authority"
+            className="mb-1 block text-xs font-medium text-ink-secondary"
+          >
+            {UI_STRINGS.commitAuthorityLabel}
+          </label>
+          <select
+            id="launch-commit-authority"
+            value={commitAuthority}
+            onChange={(event) => {
+              const parsed = CommitAuthoritySchema.safeParse(event.target.value);
+              if (parsed.success) {
+                setCommitAuthority(parsed.data);
+              }
+            }}
+            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-sm text-ink-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+          >
+            <option value="AUTO_COMMIT">{UI_STRINGS.authorityAutoCommit}</option>
+            <option value="REQUIRE_USER_APPROVAL">
+              {UI_STRINGS.authorityRequireApproval}
+            </option>
+            <option value="READ_ONLY">{UI_STRINGS.authorityReadOnly}</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">

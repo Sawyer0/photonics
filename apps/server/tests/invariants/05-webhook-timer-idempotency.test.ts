@@ -22,6 +22,7 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
         coordinator: harness.coordinator,
         twilio: harness.twilio,
         hitlRepo: new HitlRepo(),
+        timerRepo,
         fromNumber: "+15550001111",
         twimlBaseUrl: "https://example.ngrok.io",
         statusCallbackUrl: "https://example.ngrok.io/status",
@@ -36,8 +37,11 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
         hard_constraints: [],
         ranking_rules: [],
         hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },
-        targets: [{ id: "t1", name: "Garage", phone: "+15550002221" }],
-        max_concurrency: 1,
+        targets: [
+          { id: "t1", name: "Garage", phone: "+15550002221" },
+          { id: "t2", name: "Tire Shop", phone: "+15550002222" },
+        ],
+        max_concurrency: 2,
       });
       const campaignId = bb.campaign_id;
 
@@ -48,6 +52,7 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
         idempotencyRepo,
         coordinator: harness.coordinator,
         logger: harness.logger,
+        random: () => 0,
       });
 
       const statusPayload = {
@@ -68,6 +73,16 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
 
       const secondStatus = await ingestor.ingestVoiceStatus(statusPayload, context);
       expect(secondStatus.duplicate).toBe(true);
+
+      const anotherStatus = await ingestor.ingestVoiceStatus(
+        {
+          CallSid: "CA_TEST_2",
+          CallStatus: "no-answer",
+          SequenceNumber: "1",
+        },
+        { ...context, targetCallId: "cmp_inv_05:t2" },
+      );
+      expect(anotherStatus.duplicate).toBe(false);
 
       const routingRepo = new RoutingRepo();
       await harness.db.transaction((tx) =>

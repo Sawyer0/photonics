@@ -3,6 +3,7 @@ import { toUtcIso, type Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { IdempotencyRepo } from '../../infra/db/repositories/idempotency.repo.js';
 import type { Logger } from '../../infra/logger.js';
+import type { CallStatus } from '@swarm-voice/contracts';
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
 
 export const twilioVoiceStatusSchema = z.object({
@@ -39,6 +40,7 @@ export interface WebhookIngestorOptions {
   readonly logger: Logger;
   readonly maxCallAttempts?: number;
   readonly baseBackoffMs?: number;
+  readonly random?: () => number;
 }
 
 export interface WebhookIngestResult {
@@ -58,6 +60,7 @@ export class WebhookIngestor {
   private readonly logger: Logger;
   private readonly maxCallAttempts: number;
   private readonly baseBackoffMs: number;
+  private readonly random: () => number;
 
   public constructor(options: WebhookIngestorOptions) {
     this.db = options.db;
@@ -67,6 +70,7 @@ export class WebhookIngestor {
     this.logger = options.logger;
     this.maxCallAttempts = options.maxCallAttempts ?? 3;
     this.baseBackoffMs = options.baseBackoffMs ?? 60_000;
+    this.random = options.random ?? Math.random;
   }
 
   public async ingestVoiceStatus(
@@ -91,6 +95,9 @@ export class WebhookIngestor {
 
     if (payload.AnsweredBy !== undefined && MACHINE_AMD_RESULTS.has(payload.AnsweredBy)) {
       const scheduled = await this.scheduleCappedRetry(context, 'VOICEMAIL_LEFT');
+      if (!scheduled) {
+        await this.updateCallStatus(context, 'FAILED', payload.CallSid);
+      }
       return {
         accepted: true,
         duplicate: false,
@@ -101,6 +108,9 @@ export class WebhookIngestor {
     const normalizedStatus = payload.CallStatus.toLowerCase();
     if (RETRYABLE_CALL_STATUSES.has(normalizedStatus)) {
       const scheduled = await this.scheduleCappedRetry(context, 'CALL_DROPPED');
+      if (!scheduled) {
+        await this.updateCallStatus(context, 'FAILED', payload.CallSid);
+      }
       return {
         accepted: true,
         duplicate: false,
@@ -108,6 +118,10 @@ export class WebhookIngestor {
       };
     }
 
+    const status = callStatusForTwilio(normalizedStatus);
+    if (status !== undefined) {
+      await this.updateCallStatus(context, status, payload.CallSid);
+    }
     return { accepted: true, duplicate: false, action: 'processed' };
   }
 
@@ -145,7 +159,14 @@ export class WebhookIngestor {
       return false;
     }
 
-    const delayMs = this.baseBackoffMs * Math.pow(2, Math.max(0, context.attemptCount - 1));
+    const jitter = this.random();
+    if (!Number.isFinite(jitter) || jitter < 0 || jitter >= 1) {
+      throw new Error('Retry random source must return a number in [0, 1)');
+    }
+    const delayMs =
+      this.baseBackoffMs *
+      Math.pow(2, Math.max(0, context.attemptCount - 1)) *
+      (0.5 + jitter);
     const fireAtMs = this.clock.nowMs() + delayMs;
     const expiresAtMs = Date.parse(context.expiresAtIso);
     if (Number.isFinite(expiresAtMs) && fireAtMs >= expiresAtMs) {
@@ -173,5 +194,42 @@ export class WebhookIngestor {
       reason,
     });
     return true;
+  }
+
+  private async updateCallStatus(
+    context: CallWebhookContext,
+    status: CallStatus,
+    callSid: string,
+  ): Promise<void> {
+    if (context.campaignId.length === 0 || context.targetCallId.length === 0) {
+      return;
+    }
+    await this.coordinator.updateCallCheckpointStatus(
+      context.campaignId,
+      context.targetCallId,
+      status,
+      callSid,
+    );
+  }
+}
+
+function callStatusForTwilio(status: string): CallStatus | undefined {
+  switch (status) {
+    case 'initiated':
+    case 'queued':
+      return 'DIALING';
+    case 'ringing':
+      return 'RINGING';
+    case 'in-progress':
+      return 'IN_PROGRESS';
+    case 'completed':
+      return 'COMPLETED';
+    case 'busy':
+    case 'no-answer':
+    case 'failed':
+    case 'canceled':
+      return 'FAILED';
+    default:
+      return undefined;
   }
 }

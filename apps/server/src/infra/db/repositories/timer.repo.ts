@@ -73,6 +73,15 @@ export class TimerRepo {
     );
   }
 
+  public async releaseClaim(tx: DbTransaction, timerId: string): Promise<void> {
+    await tx.execute(
+      `UPDATE scheduled_timers
+       SET status = 'PENDING', claimed_at = NULL
+       WHERE timer_id = $1 AND status = 'CLAIMED'`,
+      [timerId],
+    );
+  }
+
   public async cancelByCampaign(tx: DbTransaction, campaignId: string): Promise<void> {
     await tx.execute(
       `UPDATE scheduled_timers

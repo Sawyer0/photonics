@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
+  ApproveCandidateRequestSchema,
   CreateSwarmRequestSchema,
   InjectFactsRequestSchema,
 } from '@swarm-voice/contracts';
@@ -78,6 +79,18 @@ export function registerSwarmsRoutes(
       ...(parsed.data.max_concurrency !== undefined
         ? { max_concurrency: parsed.data.max_concurrency }
         : {}),
+      ...(parsed.data.stt_hints !== undefined
+        ? { stt_hints: parsed.data.stt_hints }
+        : {}),
+      ...(parsed.data.fan_in_mode !== undefined
+        ? { fan_in_mode: parsed.data.fan_in_mode }
+        : {}),
+      ...(parsed.data.commit_authority !== undefined
+        ? { commit_authority: parsed.data.commit_authority }
+        : {}),
+      ...(parsed.data.fan_in_barrier_sec !== undefined
+        ? { fan_in_barrier_sec: parsed.data.fan_in_barrier_sec }
+        : {}),
     });
     await options.db.transaction(async (tx) => {
       await options.policyGate.validateCampaign(tx, spec);
@@ -94,11 +107,14 @@ export function registerSwarmsRoutes(
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
     const { id } = SwarmIdParamsSchema.parse(request.params);
     const blackboard = await options.coordinator.getBlackboard(id);
-    const replayed = await options.coordinator.replayCampaign(id);
-    const calls = Array.from(replayed.calls.values());
+    const spec = await options.coordinator.getCampaignSpec(id);
+    const calls = await options.coordinator.listCallCheckpoints(id);
+    const events = await options.coordinator.listCampaignEvents(id);
     return reply.status(200).send({
       blackboard,
+      spec,
       calls,
+      events: [...events].reverse(),
     });
   });
 
@@ -131,6 +147,22 @@ export function registerSwarmsRoutes(
     });
   });
 
+  app.post('/v1/swarms/:id/approval', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const { id } = SwarmIdParamsSchema.parse(request.params);
+    const parsed = ApproveCandidateRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new PolicyViolationError('Invalid ApproveCandidateRequest payload', {
+        issues: parsed.error.issues,
+      });
+    }
+    const blackboard = await options.coordinator.approveCandidate(
+      id,
+      parsed.data.target_call_id,
+    );
+    return reply.status(200).send(blackboard);
+  });
+
   app.post('/v1/swarms/:id/calls/:callId/takeover', async (request, reply) => {
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
     const { id, callId } = TakeoverParamsSchema.parse(request.params);
@@ -146,7 +178,7 @@ export function registerSwarmsRoutes(
     if (!userPhone) {
       throw new PolicyViolationError('No user_endpoint or hitl_policy.user_phone available');
     }
-    const conferenceName = `swarm-${id}-${callId}`;
+    const conferenceName = `${id}:${callId}`;
     const bridged = await options.twilioGateway.bridgeUserTakeover({
       conferenceName,
       userPhone,

@@ -149,7 +149,11 @@ export class InboundRouter {
       };
     }
 
-    const facts = await this.smsFactParser.parseReply(payload.Body, []);
+    const checkpoint = await this.coordinator.getCallCheckpoint(route.target_call_id);
+    const facts = await this.smsFactParser.parseReply(
+      payload.Body,
+      checkpoint?.missing_fact_keys ?? [],
+    );
     if (Object.keys(facts).length > 0) {
       await this.coordinator.reportFact({
         campaignId: route.campaign_id,
@@ -157,17 +161,6 @@ export class InboundRouter {
         facts,
       });
       await this.coordinator.applyVerifiedUserFacts(route.campaign_id, facts);
-      await this.coordinator.scheduleCallback({
-        campaignId: route.campaign_id,
-        targetCallId: route.target_call_id,
-        fireAtIso: nowIso,
-        resumeAnchor: {
-          turn_index: 0,
-          summary: 'User replied via SMS',
-          captured_at: nowIso,
-        },
-        reason: 'USER_SMS_REPLY',
-      });
     }
 
     return {

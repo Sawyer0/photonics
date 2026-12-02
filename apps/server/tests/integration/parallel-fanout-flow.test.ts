@@ -1,17 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CampaignSpec } from "@swarm-voice/contracts";
 import { FakeClock } from "../../src/infra/clock.js";
-import { CampaignRepo } from "../../src/infra/db/repositories/campaign.repo.js";
-import { CheckpointRepo } from "../../src/infra/db/repositories/checkpoint.repo.js";
-import { EventLogRepo } from "../../src/infra/db/repositories/event-log.repo.js";
-import { TimerRepo } from "../../src/infra/db/repositories/timer.repo.js";
 import { createLogger } from "../../src/infra/logger.js";
 import type { TwilioGateway } from "../../src/infra/twilio/twilio-gateway.js";
+import { createCoordinatorRuntime } from "../../src/bootstrap/coordinator-runtime.js";
 import { CallActor } from "../../src/modules/call-actor/call-actor.js";
 import { deriveCallDirective } from "../../src/modules/coordinator/blackboard-builder.js";
-import { CampaignMailbox } from "../../src/modules/coordinator/campaign-mailbox.js";
-import { StateReplayer } from "../../src/modules/coordinator/state-replayer.js";
-import { SwarmCoordinator } from "../../src/modules/coordinator/swarm-coordinator.js";
 import { createTestHarness } from "../harness/test-harness.js";
 
 function makeCampaignSpec(): CampaignSpec {
@@ -60,17 +54,11 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
       mintVoiceToken: vi.fn(async () => "token"),
     };
 
-    const coordinator = new SwarmCoordinator({
+    const { coordinator } = createCoordinatorRuntime({
       db: harness.db,
       clock: harness.clock,
       logger: harness.logger,
-      mailbox: new CampaignMailbox(),
       eventBus: harness.eventBus,
-      campaignRepo: new CampaignRepo(harness.db.dialect),
-      eventLogRepo: new EventLogRepo(harness.db.dialect),
-      checkpointRepo: new CheckpointRepo(harness.db.dialect),
-      timerRepo: new TimerRepo(harness.db.dialect),
-      replayer: new StateReplayer(),
       lockLeaseSec: 45,
       twilioGateway,
       publicBaseUrl: "https://example.ngrok.io",
@@ -85,18 +73,24 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
     expect(attachAiParticipant).toHaveBeenCalledTimes(3);
     expect(dialConferenceTarget).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ to: "+15551110001", conferenceName: "camp_parallel_flow_1:t1" }),
+      expect.objectContaining({
+        to: "+15551110001",
+        conferenceName: "conf_camp_parallel_flow_1_t1",
+      }),
     );
     expect(dialConferenceTarget).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
         to: "client:browser-line-1",
-        conferenceName: "camp_parallel_flow_1:t2",
+        conferenceName: "conf_camp_parallel_flow_1_t2",
       }),
     );
     expect(dialConferenceTarget).toHaveBeenNthCalledWith(
       3,
-      expect.objectContaining({ to: "+15551110003", conferenceName: "camp_parallel_flow_1:t3" }),
+      expect.objectContaining({
+        to: "+15551110003",
+        conferenceName: "conf_camp_parallel_flow_1_t3",
+      }),
     );
 
     const buildActor = (targetId: string, targetName: string): CallActor =>
