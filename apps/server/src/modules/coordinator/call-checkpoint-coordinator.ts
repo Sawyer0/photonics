@@ -48,7 +48,10 @@ export class CallCheckpointCoordinator {
     this.deps = deps;
   }
 
-  public async activateQueuedTargets(campaignId: string): Promise<void> {
+  public async activateQueuedTargets(
+    campaignId: string,
+    prioritizedTargetCallIds: readonly string[] = [],
+  ): Promise<void> {
     await this.deps.mailbox.enqueue(campaignId, async () => {
       if (
         this.deps.twilioGateway === undefined ||
@@ -81,8 +84,14 @@ export class CallCheckpointCoordinator {
           checkpoint.status === "AWAITING_USER_INFO",
         ).length;
         const availableSlots = Math.max(0, spec.max_concurrency - activeCount);
+        const prioritySet = new Set(prioritizedTargetCallIds);
         const queuedTargets = checkpoints
           .filter((checkpoint) => checkpoint.status === "QUEUED")
+          .sort((a, b) => {
+            const aPri = prioritySet.has(a.target_call_id) ? 0 : 1;
+            const bPri = prioritySet.has(b.target_call_id) ? 0 : 1;
+            return aPri - bPri;
+          })
           .slice(0, availableSlots)
           .map((checkpoint) =>
             spec.targets.find((target) => target.id === checkpoint.target_id),
@@ -119,7 +128,7 @@ export class CallCheckpointCoordinator {
     targetCallId: string,
   ): Promise<void> {
     await this.updateCallCheckpointStatus(campaignId, targetCallId, "QUEUED");
-    await this.activateQueuedTargets(campaignId);
+    await this.activateQueuedTargets(campaignId, [targetCallId]);
   }
 
   public async updateCallCheckpointStatus(

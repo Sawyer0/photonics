@@ -21,29 +21,35 @@ export class CandidateEvaluator {
   }
 
   public evaluate(params: CandidateEvaluationParams): BestCandidate | null {
-    const plugin = this.pluginRegistry?.get(params.spec.plugin_id);
-    const evaluation =
-      plugin?.evaluateCandidate(
-        params.spec,
-        params.checkpoint,
-        params.blackboard,
-      );
     if (
-      evaluation !== undefined
-        ? !evaluation.eligible
-        : !evaluateConstraints(
-            params.checkpoint.facts,
-            params.spec.hard_constraints,
-          ).satisfied
+      !evaluateConstraints(
+        params.checkpoint.facts,
+        params.spec.hard_constraints,
+      ).satisfied
     ) {
       return null;
     }
+    const plugin = this.pluginRegistry?.get(params.spec.plugin_id);
+    const evaluation = plugin?.evaluateCandidate(
+      params.spec,
+      params.checkpoint,
+      params.blackboard,
+    );
+    if (evaluation !== undefined && !evaluation.eligible) {
+      return null;
+    }
+    const fallbackScore = scoreCandidate(
+      params.checkpoint.facts,
+      params.spec.ranking_rules,
+    );
+    const score =
+      evaluation !== undefined && evaluation.score > 0
+        ? evaluation.score
+        : fallbackScore;
     return {
       target_call_id: params.checkpoint.target_call_id,
       target_name: params.checkpoint.target_name,
-      score:
-        evaluation?.score ??
-        scoreCandidate(params.checkpoint.facts, params.spec.ranking_rules),
+      score,
       facts: params.checkpoint.facts,
       updated_at: params.checkpoint.updated_at,
     };

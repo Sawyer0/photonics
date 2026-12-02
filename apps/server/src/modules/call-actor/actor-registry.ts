@@ -38,4 +38,8 @@ export class ActorRegistry {
   public size(): number {
     return this.actorsByCallId.size;
   }
+
+  public listActors(): readonly CallActor[] {
+    return [...this.actorsByCallId.values()];
+  }
 }

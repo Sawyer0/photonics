@@ -44,6 +44,13 @@ export class CampaignCompletion {
         const currentBlackboard = SharedBlackboardSchema.parse(
           JSON.parse(campaignRow.blackboard_json),
         );
+        if (
+          campaignRow.status === "BOOKED" ||
+          campaignRow.status === "FAILED" ||
+          campaignRow.status === "CANCELLED"
+        ) {
+          return currentBlackboard;
+        }
         const authoritativeFacts =
           this.deps.campaignStateStore.authoritativeVerifiedFacts(
             campaignRow,
@@ -134,6 +141,11 @@ export class CampaignCompletion {
           verifiedUserFacts: authoritativeFacts,
           updatedAtIso: nowIso,
         });
+        await this.deps.timerRepo.cancelByType(
+          tx,
+          campaignId,
+          "CAMPAIGN_EXPIRE",
+        );
         const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
         const bookedEvent: CoordinatorEvent = {
           type: "CAMPAIGN_COMPLETED",

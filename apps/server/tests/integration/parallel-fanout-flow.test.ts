@@ -16,9 +16,10 @@ function makeCampaignSpec(): CampaignSpec {
     hard_constraints: [{ field: "price_per_person", operator: "lte", value: 40 }],
     ranking_rules: [{ field: "price_per_person", direction: "asc", weight: 1 }],
     hitl_policy: {
-      mode: "AUTONOMOUS_WITH_ESCALATION",
+      ring_timeout_ms: 14_000,
+      coalesce_window_ms: 300,
+      sms_fallback: true,
       user_phone: "+15550009999",
-      escalate_on_missing_facts: ["dietary"],
     },
     targets: [
       { id: "t1", name: "Bistro One", phone: "+15551110001" },
@@ -105,18 +106,57 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
         initialBlackboard: initialBb,
         clock: new FakeClock(1_700_000_000_000),
         llm: {
-          streamTurn: async function* () {
-            yield { type: "text_delta", text: "Thank you, goodbye." };
+          generateStructuredJson: async () => {
+            throw new Error("Unexpected generateStructuredJson call");
+          },
+          streamChat: async function* () {
+            yield { text: "Thank you, goodbye.", done: false };
+            yield { text: "", done: true };
           },
         },
         logger: createLogger("silent"),
         eventBus: harness.eventBus,
         coordinator: {
-          reportFact: (params) => coordinator.reportFact(params),
-          requestCommitLock: (params) => coordinator.requestCommitLock(params),
-          confirmCommit: (params) => coordinator.confirmCommit(params),
-          escalateMissingFact: async () => undefined,
-          scheduleCallback: (params) => coordinator.scheduleCallback(params),
+          reportFact: async (params) => ({
+            blackboard: await coordinator.reportFact({
+              campaignId: params.campaignId,
+              targetCallId: params.targetCallId,
+              facts: { [params.factKey]: params.factValue },
+              confidence: params.confidence,
+            }),
+          }),
+          requestCommitLock: (params) =>
+            coordinator.requestCommitLock({
+              campaignId: params.campaignId,
+              targetCallId: params.targetCallId,
+              expectedBlackboardVersion: params.blackboardVersion,
+            }),
+          confirmCommit: async (params) => {
+            const blackboard = await coordinator.confirmCommit({
+              campaignId: params.campaignId,
+              targetCallId: params.targetCallId,
+              leaseToken: params.leaseToken,
+              ...(params.confirmationCode !== undefined
+                ? { confirmationCode: params.confirmationCode }
+                : {}),
+            });
+            return { confirmed: blackboard.status === "BOOKED", blackboard };
+          },
+          escalateToUser: async () => undefined,
+          scheduleCallback: async (params) => {
+            await coordinator.scheduleCallback({
+              campaignId: params.campaignId,
+              targetCallId: params.targetCallId,
+              fireAtIso: params.fireAt,
+              resumeAnchor: {
+                turn_index: 0,
+                summary: params.reason,
+                captured_at: params.fireAt,
+              },
+              reason: params.reason,
+            });
+          },
+          endCall: async () => undefined,
         },
         sendFrame: () => undefined,
       });
@@ -192,7 +232,6 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
       campaignId: spec.campaign_id,
       targetCallId: "camp_parallel_flow_1:t2",
       leaseToken: lockResult.lease_token,
-      summary: "Booked Browser Bistro at $32/person",
     });
 
     expect(bookedBb.status).toBe("BOOKED");

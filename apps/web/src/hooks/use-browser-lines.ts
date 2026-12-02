@@ -1,6 +1,7 @@
 import { type Call, Device } from '@twilio/voice-sdk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchSandboxVoiceToken } from '../lib/voice-token';
+import { UI_STRINGS } from '../strings';
 
 export type BrowserLineStatus =
   | 'INITIALIZING'
@@ -36,6 +37,7 @@ export function useBrowserLines(): BrowserLinesController {
   const [adding, setAdding] = useState(false);
   const runtimeRef = useRef<Map<string, ManagedLineRuntime>>(new Map());
   const nextIndexRef = useRef(1);
+  const mountedRef = useRef(true);
 
   const updateLine = useCallback(
     (lineId: string, updater: (line: BrowserLine) => BrowserLine) => {
@@ -67,6 +69,9 @@ export function useBrowserLines(): BrowserLinesController {
 
       try {
         const { token } = await fetchSandboxVoiceToken(apiKey, lineId);
+        if (!mountedRef.current) {
+          return;
+        }
         const device = new Device(token, { logLevel: 1 });
         const runtime: ManagedLineRuntime = { device, activeCall: null };
         runtimeRef.current.set(lineId, runtime);
@@ -118,14 +123,18 @@ export function useBrowserLines(): BrowserLinesController {
 
         await device.register();
       } catch (err: unknown) {
-        updateLine(lineId, (line) => ({
-          ...line,
-          status: 'ERROR',
-          errorMessage:
-            err instanceof Error ? err.message : 'Failed to register browser line',
-        }));
+        if (mountedRef.current) {
+          updateLine(lineId, (line) => ({
+            ...line,
+            status: 'ERROR',
+            errorMessage:
+              err instanceof Error ? err.message : UI_STRINGS.registerBrowserLineFailedError,
+          }));
+        }
       } finally {
-        setAdding(false);
+        if (mountedRef.current) {
+          setAdding(false);
+        }
       }
     },
     [updateLine],
@@ -163,8 +172,10 @@ export function useBrowserLines(): BrowserLinesController {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     const runtimes = runtimeRef.current;
     return () => {
+      mountedRef.current = false;
       for (const runtime of runtimes.values()) {
         runtime.device.destroy();
       }

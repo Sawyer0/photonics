@@ -60,7 +60,9 @@ export class HitlEscalatorService {
     const candidateId = randomUUID();
 
     if (request.userPhone === null || !request.allowHoldAndCallUser) {
-      return this.handleOmittedPhoneFallback(request, normalizedKeys, factKeyHash, candidateId, nowIso);
+      return this.handleOmittedPhoneFallback(
+        request, normalizedKeys, factKeyHash, candidateId, nowIso,
+      );
     }
 
     await this.twilio.setParticipantHold({
@@ -244,7 +246,8 @@ export class HitlEscalatorService {
     });
 
     const questions = activeDial.attachedEscalations.map((item) => item.questionForUser);
-    const smsBody = `Swarm needs info to continue:\n${questions.map((q, i) => `${String(i + 1)}. ${q}`).join('\n')}`;
+    const numbered = questions.map((q, i) => `${String(i + 1)}. ${q}`).join('\n');
+    const smsBody = `Swarm needs info to continue:\n${numbered}`;
     await this.twilio.sendSms({
       to: activeDial.userPhone,
       from: this.fromNumber,
@@ -266,24 +269,27 @@ export class HitlEscalatorService {
     escalationId: string,
     nowIso: string,
   ): Promise<HitlEscalationResult> {
+    const { escalation } = await this.db.transaction(async (tx) =>
+      this.hitlRepo.findOrCreateOpen(tx, {
+        escalationId,
+        campaignId: request.campaignId,
+        factKeyHash,
+        missingFactKeysJson: JSON.stringify(normalizedKeys),
+        targetCallId: request.targetCallId,
+        nowIso,
+      }),
+    );
     await this.coordinator.emitEvent(buildHitlEscalatedEvent({
-      campaignId: request.campaignId,
-      targetCallId: request.targetCallId,
-      missingFactKeys: normalizedKeys,
-      factKeyHash,
-      occurredAt: nowIso,
+      campaignId: request.campaignId, targetCallId: request.targetCallId,
+      missingFactKeys: normalizedKeys, factKeyHash, occurredAt: nowIso,
     }));
     await this.coordinator.checkpointAwaitingUserInfo({
-      campaignId: request.campaignId,
-      targetCallId: request.targetCallId,
+      campaignId: request.campaignId, targetCallId: request.targetCallId,
       missingFactKeys: normalizedKeys,
     });
     return {
-      escalationId,
-      factKeyHash,
-      status: 'AWAITING_USER_INFO',
-      coalesced: false,
-      dialInitiated: false,
+      escalationId: escalation.escalation_id, factKeyHash,
+      status: 'AWAITING_USER_INFO', coalesced: false, dialInitiated: false,
     };
   }
 

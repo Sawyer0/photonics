@@ -37,8 +37,13 @@ export function applyCoordinatorEvent(
       if (previous.blackboard === null) {
         return previous;
       }
+      const answeredKeys = new Set(Object.keys(previous.blackboard.verified_user_facts));
+      const pendingHitl = previous.pendingHitl.filter((item) =>
+        item.missingFactKeys.some((key) => !answeredKeys.has(key)),
+      );
       return {
         ...previous,
+        pendingHitl,
         blackboard: {
           ...previous.blackboard,
           blackboard_version: event.blackboard_version,
@@ -162,6 +167,7 @@ export function applyCoordinatorEvent(
       }
       return {
         ...previous,
+        pendingHitl: [],
         blackboard: {
           ...previous.blackboard,
           status: event.status,

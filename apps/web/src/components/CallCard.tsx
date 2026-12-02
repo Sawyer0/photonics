@@ -77,7 +77,12 @@ export function CallCard({
 
       <button
         type="button"
-        disabled={takingOver}
+        disabled={
+          takingOver ||
+          call.status === 'COMPLETED' ||
+          call.status === 'FAILED' ||
+          call.status === 'ABORTED'
+        }
         onClick={() => onTakeover(call.target_call_id)}
         className="w-full rounded-lg border border-surface-muted bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-primary"
       >

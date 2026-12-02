@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer, type WebSocket as WsSocket } from 'ws';
 import {
   LockConflictError,
@@ -137,9 +137,18 @@ describe('SwarmClient & SwarmHandle', () => {
     expect(injected.blackboard_version).toBe(2);
 
     nextBody = { ok: true };
-    await client.takeoverCall('cmp_1', 'call_1');
+    await client.takeoverCall('cmp_1', 'call_1', {
+      user_endpoint: '+14155550199',
+      conference_sid: 'CF123',
+      ai_participant_call_sid: 'CA456',
+    });
     await client.cancelSwarm('cmp_1');
     expect(recorded.at(-2)?.url).toBe('/v1/swarms/cmp_1/calls/call_1/takeover');
+    expect(recorded.at(-2)?.body).toEqual({
+      user_endpoint: '+14155550199',
+      conference_sid: 'CF123',
+      ai_participant_call_sid: 'CA456',
+    });
     expect(recorded.at(-1)?.url).toBe('/v1/swarms/cmp_1/cancel');
   });
 
@@ -150,6 +159,18 @@ describe('SwarmClient & SwarmHandle', () => {
     nextBody = { code: 'POLICY_BLOCKED', message: 'Blocked by policy' };
     await expect(client.getSwarm('cmp_1')).rejects.toBeInstanceOf(PolicyBlockedError);
 
+    nextStatus = 400;
+    nextBody = {
+      error: {
+        code: 'POLICY_VIOLATION',
+        message: 'Disallowed goal',
+        details: { field: 'goal' },
+      },
+    };
+    await expect(client.getSwarm('cmp_1')).rejects.toThrow(
+      new PolicyBlockedError('Disallowed goal', 400, nextBody),
+    );
+
     nextStatus = 409;
     nextBody = { code: 'LOCK_CONFLICT', message: 'Lock conflict' };
     await expect(client.getSwarm('cmp_1')).rejects.toBeInstanceOf(LockConflictError);
@@ -159,7 +180,7 @@ describe('SwarmClient & SwarmHandle', () => {
     await expect(client.getSwarm('cmp_1')).rejects.toBeInstanceOf(SwarmApiError);
   });
 
-  it('subscribes via ws-ticket and emits typed hitl_required, completed, event, and error', async () => {
+  it('subscribes via ws-ticket and emits typed events including close', async () => {
     const client = new SwarmClient({ baseUrl, apiKey: 'sk-test-key' });
     const handle = client.subscribe('cmp_1');
 
@@ -167,6 +188,7 @@ describe('SwarmClient & SwarmHandle', () => {
     let hitlKeys: string[] = [];
     let completedReason = '';
     let errorCount = 0;
+    let closeCount = 0;
 
     handle
       .on('event', (ev) => events.push(ev.type))
@@ -178,6 +200,9 @@ describe('SwarmClient & SwarmHandle', () => {
       })
       .on('error', () => {
         errorCount += 1;
+      })
+      .on('close', () => {
+        closeCount += 1;
       });
 
     await handle.connect();
@@ -214,6 +239,29 @@ describe('SwarmClient & SwarmHandle', () => {
     expect(completedReason).toBe('Booked slot');
     expect(errorCount).toBe(1);
 
+    handle.close();
+    await vi.waitFor(() => {
+      expect(closeCount).toBe(1);
+    });
+  });
+
+  it('clears socket on pre-open error so connect can be retried', async () => {
+    let attempt = 0;
+    const client = new SwarmClient({
+      baseUrl,
+      apiKey: 'sk-test-key',
+      webSocketFactory: (url: string) => {
+        attempt += 1;
+        if (attempt === 1) {
+          return new WebSocket('ws://127.0.0.1:1/unreachable');
+        }
+        return new WebSocket(url);
+      },
+    });
+
+    const handle = client.subscribe('cmp_1');
+    await expect(handle.connect()).rejects.toThrow('WebSocket error on campaign cmp_1');
+    await expect(handle.connect()).resolves.toBeUndefined();
     handle.close();
   });
 });

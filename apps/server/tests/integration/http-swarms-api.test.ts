@@ -125,12 +125,12 @@ describe('HTTP and WebSocket swarm API integration', () => {
     });
 
     harness.eventBus.publish({
-      event_id: 'evt_test_1',
       campaign_id: created.campaign_id,
       type: 'BLACKBOARD_UPDATED',
       occurred_at: harness.clock.now().toISOString(),
       blackboard_version: factsBody.blackboard_version,
-      payload: { source: 'test' },
+      directive: 'CONTINUE',
+      best_candidate: null,
     });
 
     const receivedValue: unknown = JSON.parse(await receivedPromise);

@@ -10,6 +10,7 @@ export interface SwarmHandleEventMap {
   completed: Extract<CoordinatorEvent, { type: 'CAMPAIGN_COMPLETED' }>;
   event: CoordinatorEvent;
   error: Error;
+  close: undefined;
 }
 
 export type SwarmEventName = keyof SwarmHandleEventMap;
@@ -39,6 +40,7 @@ export class SwarmHandle {
     completed: new Set(),
     event: new Set(),
     error: new Set(),
+    close: new Set(),
   };
 
   constructor(options: SwarmHandleOptions) {
@@ -64,7 +66,8 @@ export class SwarmHandle {
       return;
     }
 
-    const ticketUrl = `${this.baseUrl}/v1/swarms/${encodeURIComponent(this.campaignId)}/ws-ticket`;
+    const encodedId = encodeURIComponent(this.campaignId);
+    const ticketUrl = `${this.baseUrl}/v1/swarms/${encodedId}/ws-ticket`;
     const response = await this.fetchFn(ticketUrl, {
       method: 'POST',
       headers: {
@@ -83,8 +86,11 @@ export class SwarmHandle {
     }
 
     const parsedTicket = WsTicketResponseSchema.parse(await response.json());
-    const wsBase = this.baseUrl.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
-    const wsUrl = `${wsBase}/v1/swarms/${encodeURIComponent(this.campaignId)}/events?ticket=${encodeURIComponent(parsedTicket.ticket)}`;
+    const wsBase = this.baseUrl
+      .replace(/^http:\/\//i, 'ws://')
+      .replace(/^https:\/\//i, 'wss://');
+    const encodedTicket = encodeURIComponent(parsedTicket.ticket);
+    const wsUrl = `${wsBase}/v1/swarms/${encodedId}/events?ticket=${encodedTicket}`;
 
     await new Promise<void>((resolve, reject) => {
       const ws = this.webSocketFactory(wsUrl);
@@ -102,6 +108,9 @@ export class SwarmHandle {
         const err = new Error(`WebSocket error on campaign ${this.campaignId}`);
         if (!settled) {
           settled = true;
+          if (this.socket === ws) {
+            this.socket = null;
+          }
           reject(err);
           return;
         }
@@ -116,6 +125,7 @@ export class SwarmHandle {
         if (this.socket === ws) {
           this.socket = null;
         }
+        this.emit('close', undefined);
       });
     });
   }

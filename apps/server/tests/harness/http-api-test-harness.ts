@@ -40,18 +40,11 @@ export async function setupServer(): Promise<HttpApiTestServer> {
   const pluginRegistry = new PluginRegistry();
   pluginRegistry.register({
     id: 'appointment_booking',
-    display_name: 'Appointment Booking',
-    default_mode: 'BOOKING',
-    default_constraints: [],
-    default_hitl_policy: {
-      mode: 'CALL_OR_SMS',
-      user_phone: '+15559998888',
-      ring_timeout_sec: 14,
-      allow_proactive_sms: true,
-    },
-    prompt_instructions: 'Book an appointment.',
-    stt_hints: [],
+    name: 'Appointment Booking',
+    description: 'Book an appointment.',
     compileGoal: () => ({ hard_constraints: [], ranking_rules: [] }),
+    evaluateCandidate: () => ({ eligible: true, score: 1, summary: '', failed_constraints: [] }),
+    selectBestCandidate: (_spec, candidates) => candidates[0] ?? null,
   });
   const goalCompiler = new GoalCompilerService(harness.llm, pluginRegistry);
   const policyGate = new PolicyGateService({

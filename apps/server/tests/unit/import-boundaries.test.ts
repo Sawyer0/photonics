@@ -126,7 +126,7 @@ describe("import boundaries & engineering guardrails", () => {
         content.split(/\r?\n/).length - (content.endsWith("\n") ? 1 : 0);
       expect(
         lineCount,
-        `Coordinator file exceeds 300 lines: ${file}`,
+        `Module file exceeds 300 lines: ${file}`,
       ).toBeLessThanOrEqual(300);
     }
   });

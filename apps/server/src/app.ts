@@ -5,20 +5,29 @@ import type { ServerConfig } from './config.js';
 import type { Clock } from './infra/clock.js';
 import type { DbClient } from './infra/db/client.js';
 import { SwarmEngineError } from './infra/errors.js';
+import type { LlmGateway } from './infra/llm/llm-gateway.js';
 import type { Logger } from './infra/logger.js';
 import type { TwilioSignatureVerifier } from './infra/twilio/signature.js';
 import type { TwilioGateway } from './infra/twilio/twilio-gateway.js';
+import type { ActorRegistry } from './modules/call-actor/actor-registry.js';
+import type { CoordinatorPort } from './modules/call-actor/tool-executor.js';
 import type { InboundRouter } from './modules/channel-router/inbound-router.js';
 import type { WebhookIngestor } from './modules/channel-router/webhook-ingestor.js';
 import type { EventBus } from './modules/coordinator/event-bus.js';
 import type { SwarmCoordinator } from './modules/coordinator/swarm-coordinator.js';
 import type { GoalCompilerService } from './modules/goal-compiler/goal-compiler.service.js';
+import type { HitlEscalatorService } from './modules/hitl-escalator/hitl-escalator.service.js';
 import type { PolicyGateService } from './modules/policy-gate/policy-gate.service.js';
 import { WsTicketStore } from './api/auth.js';
 import { registerBrowserTokenRoutes } from './api/http/browser-token.routes.js';
 import { registerHealthRoutes } from './api/http/health.routes.js';
 import { registerSwarmsRoutes } from './api/http/swarms.routes.js';
 import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.js';
+import {
+  attachConversationRelayWs,
+  buildWssSignedUrl,
+  type RelayRehydrationSource,
+} from './api/ws/conversation-relay.ws.js';
 import { registerSwarmEventsWs } from './api/ws/swarm-events.ws.js';
 
 export interface BuildAppOptions {
@@ -34,6 +43,12 @@ export interface BuildAppOptions {
   readonly twilioGateway: TwilioGateway;
   readonly signatureVerifier: TwilioSignatureVerifier;
   readonly eventBus: EventBus;
+  readonly actorRegistry?: ActorRegistry;
+  readonly coordinatorPort?: CoordinatorPort;
+  readonly rehydrationSource?: RelayRehydrationSource;
+  readonly llm?: LlmGateway;
+  readonly hitlEscalator?: HitlEscalatorService;
+  readonly disclosureText?: string;
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -97,6 +112,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     signatureVerifier: options.signatureVerifier,
     webhookIngestor: options.webhookIngestor,
     inboundRouter: options.inboundRouter,
+    ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
+    ...(options.hitlEscalator !== undefined ? { hitlEscalator: options.hitlEscalator } : {}),
   });
   registerBrowserTokenRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,
@@ -110,6 +127,47 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     wsTicketStore,
     eventBus: options.eventBus,
   });
+
+  if (
+    options.actorRegistry !== undefined &&
+    options.coordinatorPort !== undefined &&
+    options.rehydrationSource !== undefined &&
+    options.llm !== undefined
+  ) {
+    attachConversationRelayWs({
+      wss: app.websocketServer,
+      publicBaseUrl: options.config.PUBLIC_BASE_URL,
+      signatureVerifier: options.signatureVerifier,
+      actorRegistry: options.actorRegistry,
+      rehydrationSource: options.rehydrationSource,
+      clock: options.clock,
+      llm: options.llm,
+      coordinator: options.coordinatorPort,
+      disclosureText:
+        options.disclosureText ?? 'Hello, this is an automated assistant calling on behalf of a user.',
+      logger: options.logger,
+      eventBus: options.eventBus,
+    });
+    app.get('/v1/ws/conversation-relay', { websocket: true }, (socket, req) => {
+      const rawSig = req.headers['x-twilio-signature'];
+      const signature = typeof rawSig === 'string' ? rawSig : undefined;
+      const requestUrl = req.url ?? '/';
+      const signedBaseUrl = buildWssSignedUrl(options.config.PUBLIC_BASE_URL, requestUrl);
+      const valid =
+        signedBaseUrl !== undefined &&
+        options.signatureVerifier.verify({
+          publicBaseUrl: signedBaseUrl,
+          requestUrl,
+          params: {},
+          signature,
+        });
+      if (!valid) {
+        socket.close(1008, 'Forbidden');
+        return;
+      }
+      app.websocketServer.emit('connection', socket, req.raw);
+    });
+  }
 
   return app;
 }

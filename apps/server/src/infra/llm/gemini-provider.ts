@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { CallActorToolCallSchema, type CallActorToolCall } from '@swarm-voice/contracts';
 import { ExternalGatewayError } from '../errors.js';
 import {
   executeWithRetry,
@@ -27,7 +28,19 @@ export interface GeminiGenerateContentParams {
     readonly responseMimeType?: string;
     readonly maxOutputTokens?: number;
     readonly abortSignal?: AbortSignal;
+    readonly tools?: Array<{
+      readonly functionDeclarations: Array<{
+        readonly name: string;
+        readonly description: string;
+        readonly parametersJsonSchema: Record<string, unknown>;
+      }>;
+    }>;
   };
+}
+
+export interface GeminiFunctionCall {
+  readonly name?: string | undefined;
+  readonly args?: Record<string, unknown> | undefined;
 }
 
 export interface GeminiSdkClient {
@@ -37,7 +50,10 @@ export interface GeminiSdkClient {
     ): Promise<{ readonly text?: string | undefined }>;
     generateContentStream(
       params: GeminiGenerateContentParams,
-    ): Promise<AsyncIterable<{ readonly text?: string | undefined }>>;
+    ): Promise<AsyncIterable<{
+      readonly text?: string | undefined;
+      readonly functionCalls?: ReadonlyArray<GeminiFunctionCall> | undefined;
+    }>>;
   };
 }
 
@@ -148,6 +164,15 @@ export class GeminiProvider implements LlmGateway {
 
   public async *streamChat(request: LlmStreamChatRequest): AsyncIterable<LlmStreamChunk> {
     const { systemInstruction, contents } = formatGeminiMessages(request.messages);
+    const tools = request.tools && request.tools.length > 0
+      ? [{
+          functionDeclarations: request.tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            parametersJsonSchema: t.parameters,
+          })),
+        }]
+      : undefined;
     const stream = await executeWithRetry(
       'gemini.streamChat',
       async (attemptSignal) =>
@@ -156,6 +181,7 @@ export class GeminiProvider implements LlmGateway {
           contents,
           config: {
             ...(systemInstruction !== undefined ? { systemInstruction } : {}),
+            ...(tools !== undefined ? { tools } : {}),
             maxOutputTokens: request.maxOutputTokens ?? this.defaultMaxOutputTokens,
             abortSignal: attemptSignal,
           },
@@ -175,8 +201,20 @@ export class GeminiProvider implements LlmGateway {
         throw new ExternalGatewayError('Gemini stream aborted');
       }
       const text = chunk.text ?? '';
-      if (text.length > 0) {
-        yield { text, done: false };
+      const toolCalls: CallActorToolCall[] = [];
+      for (const fc of chunk.functionCalls ?? []) {
+        if (fc.name === undefined) { continue; }
+        const parsed = CallActorToolCallSchema.safeParse({ tool: fc.name, ...(fc.args ?? {}) });
+        if (parsed.success) {
+          toolCalls.push(parsed.data);
+        }
+      }
+      if (text.length > 0 || toolCalls.length > 0) {
+        yield {
+          text,
+          done: false,
+          ...(toolCalls.length > 0 ? { toolCalls } : {}),
+        };
       }
     }
     yield { text: '', done: true };

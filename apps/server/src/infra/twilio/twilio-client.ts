@@ -30,6 +30,7 @@ export interface TwilioSdkConferenceContext {
     create(params: {
       readonly from: string;
       readonly to: string;
+      readonly url?: string;
       readonly earlyMedia?: boolean;
       readonly endConferenceOnExit?: boolean;
       readonly statusCallback?: string;
@@ -112,10 +113,15 @@ export class TwilioClient implements TwilioGateway {
   public async attachAiParticipant(
     options: AttachAiParticipantOptions,
   ): Promise<ParticipantCallResult> {
+    if (this.twimlAppSid === undefined) {
+      throw new ConfigError('TWILIO_TWIML_APP_SID is required to attach AI participant');
+    }
+    const twimlAppSid = this.twimlAppSid;
     return this.runWithRetry('twilio.attachAiParticipant', async () => {
       const participant = await this.sdk.conferences(options.conferenceName).participants.create({
         from: options.from,
-        to: `app:${options.conferenceName}`,
+        to: `app:${twimlAppSid}`,
+        url: options.twimlUrl,
         earlyMedia: true,
         endConferenceOnExit: false,
         statusCallback: options.statusCallbackUrl,

@@ -92,7 +92,12 @@ export function BlackboardHeader({
           bestCandidate !== null ? (
             <button
               type="button"
-              disabled={approving}
+              disabled={
+                approving ||
+                blackboard.status === 'BOOKED' ||
+                blackboard.status === 'CANCELLED' ||
+                blackboard.status === 'FAILED'
+              }
               onClick={() => onApproveCandidate(bestCandidate.target_call_id)}
               className="mt-2 rounded-md bg-accent-primary px-2.5 py-1 text-xs font-semibold text-ink-primary hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-primary"
             >

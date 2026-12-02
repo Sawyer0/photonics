@@ -29,14 +29,24 @@ export function HitlInbox({ prompts, onSubmitFacts }: HitlInboxProps) {
       }
     }
     if (Object.keys(facts).length === 0) {
+      setError(UI_STRINGS.hitlEmptySubmitError);
       return;
     }
 
     setError(null);
     setSubmittingHash(prompt.factKeyHash);
     void onSubmitFacts(facts)
+      .then(() => {
+        setDrafts((prev) => {
+          const next = { ...prev };
+          for (const key of Object.keys(facts)) {
+            delete next[key];
+          }
+          return next;
+        });
+      })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'Failed to inject facts');
+        setError(err instanceof Error ? err.message : UI_STRINGS.hitlSubmitFailedError);
       })
       .finally(() => {
         setSubmittingHash(null);

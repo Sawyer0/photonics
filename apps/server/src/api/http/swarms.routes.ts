@@ -7,6 +7,8 @@ import {
 } from '@swarm-voice/contracts';
 import { z } from 'zod';
 import type { DbClient } from '../../infra/db/client.js';
+import { CheckpointRepo } from '../../infra/db/repositories/checkpoint.repo.js';
+import { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
 import {
   CampaignNotFoundError,
   PolicyViolationError,
@@ -110,11 +112,13 @@ export function registerSwarmsRoutes(
     const spec = await options.coordinator.getCampaignSpec(id);
     const calls = await options.coordinator.listCallCheckpoints(id);
     const events = await options.coordinator.listCampaignEvents(id);
+    const hitlEscalations = await new HitlRepo().listOpenByCampaign(options.db, id);
     return reply.status(200).send({
       blackboard,
       spec,
       calls,
       events: [...events].reverse(),
+      hitl_escalations: hitlEscalations,
     });
   });
 
@@ -178,17 +182,19 @@ export function registerSwarmsRoutes(
     if (!userPhone) {
       throw new PolicyViolationError('No user_endpoint or hitl_policy.user_phone available');
     }
-    const conferenceName = `${id}:${callId}`;
+    const checkpoint = await new CheckpointRepo().findById(options.db, callId);
+    const conferenceName = checkpoint?.conference_name ?? `${id}:${callId}`;
     const bridged = await options.twilioGateway.bridgeUserTakeover({
       conferenceName,
       userPhone,
       from: options.twilioFromNumber ?? '',
       statusCallbackUrl: `${options.publicBaseUrl}/v1/webhooks/twilio/status`,
     });
-    if (body?.conference_sid && body?.ai_participant_call_sid) {
+    const aiCallSid = body?.ai_participant_call_sid;
+    if (typeof aiCallSid === 'string' && aiCallSid.length > 0) {
       await options.twilioGateway.disconnectParticipant({
-        conferenceSid: body.conference_sid,
-        callSid: body.ai_participant_call_sid,
+        conferenceSid: body?.conference_sid ?? conferenceName,
+        callSid: aiCallSid,
       });
     }
     return reply.status(200).send({

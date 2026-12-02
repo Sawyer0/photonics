@@ -1,3 +1,4 @@
+import { CallCheckpointSchema } from '@swarm-voice/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { ServerConfig } from '../config.js';
 import { buildApp } from '../app.js';
@@ -6,6 +7,7 @@ import { runMigrations } from '../infra/db/migrator.js';
 import type { DbClient } from '../infra/db/client.js';
 import { ConfigError } from '../infra/errors.js';
 import { PostgresClient } from '../infra/db/postgres-client.js';
+import { CheckpointRepo } from '../infra/db/repositories/checkpoint.repo.js';
 import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
@@ -17,6 +19,9 @@ import { OpenAIProvider } from '../infra/llm/openai-provider.js';
 import { createLogger, type Logger } from '../infra/logger.js';
 import { createTwilioSignatureVerifier } from '../infra/twilio/signature.js';
 import { TwilioClient } from '../infra/twilio/twilio-client.js';
+import type { RelayRehydrationSource } from '../api/ws/conversation-relay.ws.js';
+import { ActorRegistry } from '../modules/call-actor/actor-registry.js';
+import type { CoordinatorPort } from '../modules/call-actor/tool-executor.js';
 import { InboundRouter } from '../modules/channel-router/inbound-router.js';
 import { SmsFactParser } from '../modules/channel-router/sms-fact-parser.js';
 import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
@@ -168,6 +173,78 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     statusCallbackUrl: `${config.PUBLIC_BASE_URL}/v1/webhooks/twilio/status`,
     ringTimeoutSec: config.HITL_RING_TIMEOUT_SEC,
   });
+  const actorRegistry = new ActorRegistry();
+  const checkpointRepo = new CheckpointRepo();
+  const rehydrationSource: RelayRehydrationSource = {
+    getCheckpoint: async (targetCallId) => {
+      const row = await checkpointRepo.findById(db, targetCallId);
+      return row !== null
+        ? CallCheckpointSchema.parse(JSON.parse(row.checkpoint_json))
+        : undefined;
+    },
+    getCampaignSpec: (campaignId) => coordinator.getCampaignSpec(campaignId),
+    getBlackboard: (campaignId) => coordinator.getBlackboard(campaignId),
+  };
+  const coordinatorPort: CoordinatorPort = {
+    reportFact: async (input) => ({
+      blackboard: await coordinator.reportFact({
+        campaignId: input.campaignId,
+        targetCallId: input.targetCallId,
+        facts: { [input.factKey]: input.factValue },
+        confidence: input.confidence,
+      }),
+    }),
+    requestCommitLock: (input) =>
+      coordinator.requestCommitLock({
+        campaignId: input.campaignId,
+        targetCallId: input.targetCallId,
+        expectedBlackboardVersion: input.blackboardVersion,
+      }),
+    confirmCommit: async (input) => {
+      try {
+        const blackboard = await coordinator.confirmCommit({
+          campaignId: input.campaignId,
+          targetCallId: input.targetCallId,
+          leaseToken: input.leaseToken,
+          ...(input.confirmationCode !== undefined
+            ? { confirmationCode: input.confirmationCode }
+            : {}),
+        });
+        return { confirmed: true, blackboard };
+      } catch {
+        return { confirmed: false, blackboard: await coordinator.getBlackboard(input.campaignId) };
+      }
+    },
+    escalateToUser: async (input) => {
+      await hitlEscalator.escalate({
+        campaignId: input.campaignId,
+        targetCallId: input.targetCallId,
+        missingFactKeys: [...input.missingFactKeys],
+        questionForUser: input.reason,
+        conferenceSid: '',
+        businessCallSid: '',
+        userPhone: null,
+        allowHoldAndCallUser: false,
+      });
+    },
+    scheduleCallback: async (input) => {
+      await coordinator.scheduleCallback({
+        campaignId: input.campaignId,
+        targetCallId: input.targetCallId,
+        fireAtIso: input.fireAt,
+        resumeAnchor: {
+          turn_index: 0,
+          summary: input.reason,
+          captured_at: clock.now().toISOString(),
+        },
+        reason: input.reason,
+      });
+    },
+    endCall: async (input) => {
+      await coordinator.getBlackboard(input.campaignId);
+    },
+  };
+
   const timerScheduler = new TimerScheduler({
     db,
     clock,
@@ -182,6 +259,12 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       await coordinator.dialScheduledCallback(timer.campaign_id, timer.target_call_id);
     },
   });
+  setInterval(() => {
+    for (const actor of actorRegistry.listActors()) {
+      actor.tickTimers();
+    }
+  }, 1000).unref();
+
   const app = await buildApp({
     config,
     clock,
@@ -195,6 +278,11 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     twilioGateway,
     signatureVerifier,
     eventBus,
+    actorRegistry,
+    coordinatorPort,
+    rehydrationSource,
+    llm,
+    hitlEscalator,
   });
 
   return { app, db, logger, timerScheduler };

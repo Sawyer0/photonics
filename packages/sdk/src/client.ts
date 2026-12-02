@@ -24,9 +24,23 @@ export interface SwarmClientOptions {
   webSocketFactory?: (url: string) => WebSocket;
 }
 
+export interface TakeoverCallOptions {
+  user_endpoint?: string;
+  conference_sid?: string;
+  ai_participant_call_sid?: string;
+}
+
+const NestedErrorSchema = z
+  .object({
+    code: z.string().optional(),
+    message: z.string().optional(),
+    details: z.unknown().optional(),
+  })
+  .passthrough();
+
 const ErrorBodySchema = z
   .object({
-    error: z.string().optional(),
+    error: z.union([z.string(), NestedErrorSchema]).optional(),
     code: z.string().optional(),
     message: z.string().optional(),
   })
@@ -67,9 +81,15 @@ export class SwarmClient {
     return InjectFactsResponseSchema.parse(data);
   }
 
-  async takeoverCall(campaignId: string, callId: string): Promise<void> {
-    const path = `/v1/swarms/${encodeURIComponent(campaignId)}/calls/${encodeURIComponent(callId)}/takeover`;
-    await this.requestJson('POST', path, {});
+  async takeoverCall(
+    campaignId: string,
+    callId: string,
+    options: TakeoverCallOptions = {},
+  ): Promise<void> {
+    const path =
+      `/v1/swarms/${encodeURIComponent(campaignId)}` +
+      `/calls/${encodeURIComponent(callId)}/takeover`;
+    await this.requestJson('POST', path, options);
   }
 
   async approveCandidate(
@@ -127,7 +147,7 @@ export class SwarmClient {
     if (text.length === 0) {
       return undefined;
     }
-    return JSON.parse(text) as unknown;
+    return z.unknown().parse(JSON.parse(text));
   }
 
   private async throwMappedError(response: Response): Promise<never> {
@@ -139,9 +159,18 @@ export class SwarmClient {
     }
 
     const parsed = ErrorBodySchema.safeParse(rawBody);
-    const code = parsed.success ? (parsed.data.code ?? 'API_ERROR') : 'API_ERROR';
+    const nestedError =
+      parsed.success && typeof parsed.data.error === 'object' ? parsed.data.error : undefined;
+    const flatError =
+      parsed.success && typeof parsed.data.error === 'string' ? parsed.data.error : undefined;
+    const code = parsed.success
+      ? (nestedError?.code ?? parsed.data.code ?? 'API_ERROR')
+      : 'API_ERROR';
     const message = parsed.success
-      ? (parsed.data.message ?? parsed.data.error ?? `HTTP ${response.status}`)
+      ? (nestedError?.message ??
+        parsed.data.message ??
+        flatError ??
+        `HTTP ${response.status}`)
       : `HTTP ${response.status}`;
 
     if (response.status === 409 || code === 'LOCK_CONFLICT') {

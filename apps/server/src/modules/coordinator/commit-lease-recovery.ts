@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   CallCheckpointSchema,
   CampaignSpecSchema,
@@ -20,6 +21,7 @@ type CommitLeaseRecoveryDeps = Pick<
   | "mailbox"
   | "campaignRepo"
   | "checkpointRepo"
+  | "timerRepo"
   | "eventBus"
   | "pluginRegistry"
 > & {
@@ -148,6 +150,19 @@ export class CommitLeaseRecovery {
             seq,
             callbackEvent,
           );
+          await this.deps.timerRepo.schedule(tx, {
+            timer_id: randomUUID(),
+            campaign_id: campaignId,
+            target_call_id: runnerUp.target_call_id,
+            timer_type: "CALLBACK_DUE",
+            payload_json: JSON.stringify({
+              target_call_id: runnerUp.target_call_id,
+            }),
+            fire_at: nowIso,
+            status: "PENDING",
+            claimed_at: null,
+            created_at: nowIso,
+          });
           this.deps.eventBus.publish(callbackEvent);
         }
         this.deps.eventBus.publishBlackboard(nextBlackboard);

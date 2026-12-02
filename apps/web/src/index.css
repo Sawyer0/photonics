@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-:root {
+@theme {
   --color-surface-canvas: #0b1020;
   --color-surface-panel: #131a2e;
   --color-surface-elevated: #1c2541;

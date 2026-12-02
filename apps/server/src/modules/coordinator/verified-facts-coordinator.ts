@@ -5,6 +5,8 @@ import {
   type SharedBlackboard,
 } from "@swarm-voice/contracts";
 import { toUtcIso } from "../../infra/clock.js";
+import { CheckpointRepo } from "../../infra/db/repositories/checkpoint.repo.js";
+import { HitlRepo } from "../../infra/db/repositories/hitl.repo.js";
 import { buildSharedBlackboard } from "./blackboard-builder.js";
 import { CampaignEventStore } from "./campaign-event-store.js";
 import { CampaignStateStore } from "./campaign-state-store.js";
@@ -74,6 +76,7 @@ export class VerifiedFactsCoordinator {
           blackboard_version: nextVersion,
           directive: nextBlackboard.directive,
           best_candidate: nextBlackboard.best_candidate,
+          verified_user_facts: mergedVerified,
           occurred_at: nowIso,
         };
         await this.deps.campaignEventStore.append(
@@ -90,6 +93,17 @@ export class VerifiedFactsCoordinator {
           verifiedUserFacts: mergedVerified,
           updatedAtIso: nowIso,
         });
+        const hitlRepo = new HitlRepo();
+        const openEscalations = await hitlRepo.listOpenByCampaign(tx, campaignId);
+        for (const esc of openEscalations) {
+          const keys: unknown = JSON.parse(esc.missing_fact_keys_json);
+          if (
+            Array.isArray(keys) &&
+            keys.every((k) => typeof k === "string" && Object.hasOwn(mergedVerified, k))
+          ) {
+            await hitlRepo.resolve(tx, esc.escalation_id, "RESOLVED", nowIso);
+          }
+        }
         return nextBlackboard;
       });
       if (bbEvent !== null) {
@@ -100,14 +114,49 @@ export class VerifiedFactsCoordinator {
 
     const blackboard = await this.deps.getBlackboard(campaignId);
     const nowIso = toUtcIso(this.deps.clock.nowMs());
+    const isClosed =
+      blackboard.status === "BOOKED" ||
+      blackboard.status === "FAILED" ||
+      blackboard.status === "CANCELLED";
     const waitingCalls = (await this.deps.listCallCheckpoints(campaignId)).filter(
       (checkpoint) =>
         checkpoint.status === "AWAITING_USER_INFO" &&
-        checkpoint.missing_fact_keys !== undefined &&
-        checkpoint.missing_fact_keys.every((key) =>
-          Object.hasOwn(blackboard.verified_user_facts, key),
-        ),
+        (isClosed ||
+          (checkpoint.missing_fact_keys !== undefined &&
+            checkpoint.missing_fact_keys.every((key) =>
+              Object.hasOwn(blackboard.verified_user_facts, key),
+            ))),
     );
+    if (isClosed) {
+      const checkpointRepo = new CheckpointRepo();
+      await this.deps.db.transaction(async (tx) => {
+        for (const checkpoint of waitingCalls) {
+          const existing = await checkpointRepo.findById(tx, checkpoint.target_call_id);
+          if (existing !== null) {
+            await checkpointRepo.upsert(tx, {
+              target_call_id: existing.target_call_id,
+              campaign_id: existing.campaign_id,
+              target_id: existing.target_id,
+              target_name: existing.target_name,
+              target_phone: existing.target_phone,
+              attempt_count: existing.attempt_count,
+              twilio_call_sid: existing.twilio_call_sid,
+              conference_name: existing.conference_name,
+              counterparty_type: existing.counterparty_type,
+              created_at: existing.created_at,
+              status: "SUPERSEDED",
+              checkpoint_json: JSON.stringify({
+                ...checkpoint,
+                status: "SUPERSEDED",
+                updated_at: nowIso,
+              }),
+              updated_at: nowIso,
+            });
+          }
+        }
+      });
+      return;
+    }
     for (const checkpoint of waitingCalls) {
       const resumeAnchor = checkpoint.resume_anchor ?? {
         turn_index: 0,

@@ -48,7 +48,10 @@ export class TimerScheduler {
     }
     this.intervalHandle = setInterval(() => {
       void this.tick().catch((err: unknown) => {
-        this.logger.error({ err, event: 'timer_scheduler_tick_failed' }, 'Timer scheduler tick failed');
+        this.logger.error(
+          { err, event: 'timer_scheduler_tick_failed' },
+          'Timer scheduler tick failed',
+        );
       });
     }, this.pollIntervalMs);
   }

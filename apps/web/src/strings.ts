@@ -22,8 +22,11 @@ export const UI_STRINGS = {
   authorityReadOnly: 'Read Only',
   targetsLabel: 'Targets (Name, Phone per line)',
   targetsPlaceholder: 'Line 1, client:browser-line-1\nLine 2, client:browser-line-2',
+  userPhoneLabel: 'User Phone (Optional)',
+  userPhonePlaceholder: '+15551234567',
   launchButton: 'Launch Swarm',
   launchingButton: 'Launching...',
+  launchFailedError: 'Failed to launch swarm',
   goalRequiredError: 'Campaign goal is required.',
   targetsRequiredError: 'Provide at least one target as "Name, Phone".',
   targetLineFormatError: 'Each target line must be formatted as "Name, Phone".',
@@ -70,10 +73,21 @@ export const UI_STRINGS = {
   hitlAnswerPlaceholder: 'Enter verified value...',
   hitlSubmit: 'Inject Fact',
   hitlSubmitting: 'Sending...',
+  hitlEmptySubmitError: 'Enter at least one fact value before submitting.',
+  hitlSubmitFailedError: 'Failed to inject facts',
   hitlUrgentBanner: 'Action required: call paused awaiting user info',
 
   timelineSectionTitle: 'Event Timeline',
   noEventsYet: 'No coordinator events received yet.',
   streamConnected: 'LIVE',
   streamDisconnected: 'OFFLINE',
+
+  registerBrowserLineFailedError: 'Failed to register browser line',
+  cancelSwarmFailedError: 'Failed to cancel swarm',
+  takeoverCallFailedError: 'Failed to take over call',
+  approveCandidateFailedError: 'Failed to approve candidate',
+  errors: {
+    loadSwarmStatus: 'Failed to load swarm status',
+    wsConnectionFailed: 'WebSocket connection failed',
+  },
 } as const;

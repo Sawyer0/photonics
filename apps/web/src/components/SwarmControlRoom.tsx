@@ -62,7 +62,7 @@ export function SwarmControlRoom() {
       .then(() => stream.refresh())
       .catch((err: unknown) => {
         setActionError(
-          err instanceof Error ? err.message : 'Failed to cancel swarm',
+          err instanceof Error ? err.message : UI_STRINGS.cancelSwarmFailedError,
         );
       })
       .finally(() => {
@@ -82,7 +82,7 @@ export function SwarmControlRoom() {
         .then(() => stream.refresh())
         .catch((err: unknown) => {
           setActionError(
-            err instanceof Error ? err.message : 'Failed to take over call',
+            err instanceof Error ? err.message : UI_STRINGS.takeoverCallFailedError,
           );
         })
         .finally(() => {
@@ -115,7 +115,7 @@ export function SwarmControlRoom() {
         .then(() => stream.refresh())
         .catch((err: unknown) => {
           setActionError(
-            err instanceof Error ? err.message : 'Failed to approve candidate',
+            err instanceof Error ? err.message : UI_STRINGS.approveCandidateFailedError,
           );
         })
         .finally(() => {

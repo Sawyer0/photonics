@@ -140,19 +140,56 @@ export class CampaignCreation {
           }
         }
 
+        if (
+          this.deps.routingRepo !== undefined &&
+          this.deps.twilioFromNumber !== undefined &&
+          validatedSpec.hitl_policy.user_phone !== undefined &&
+          validatedSpec.targets[0] !== undefined
+        ) {
+          await this.deps.routingRepo.upsertRoute(tx, {
+            twilio_number: this.deps.twilioFromNumber,
+            remote_endpoint: validatedSpec.hitl_policy.user_phone,
+            route_kind: "sms",
+            campaign_id: validatedSpec.campaign_id,
+            target_call_id: `${validatedSpec.campaign_id}:${validatedSpec.targets[0].id}`,
+            expires_at: expiresAtIso,
+            created_at: nowIso,
+          });
+        }
+
         await this.deps.campaignEventStore.append(
           tx,
           validatedSpec.campaign_id,
           1,
           createdEvent,
         );
-        if (validatedSpec.fan_in_mode === "COLLECT_AND_RANK") {
+        if (
+          validatedSpec.fan_in_mode === "COLLECT_AND_RANK" ||
+          validatedSpec.fan_in_mode === "INFO_ONLY"
+        ) {
           const barrierSec = validatedSpec.fan_in_barrier_sec ?? 60;
           const barrierFireAtIso = toUtcIso(nowMs + barrierSec * 1000);
           const pendingCallIds = validatedSpec.targets.map(
             (target) => `${validatedSpec.campaign_id}:${target.id}`,
           );
-          await this.deps.campaignEventStore.append(
+          if (
+          this.deps.routingRepo !== undefined &&
+          this.deps.twilioFromNumber !== undefined &&
+          validatedSpec.hitl_policy.user_phone !== undefined &&
+          validatedSpec.targets[0] !== undefined
+        ) {
+          await this.deps.routingRepo.upsertRoute(tx, {
+            twilio_number: this.deps.twilioFromNumber,
+            remote_endpoint: validatedSpec.hitl_policy.user_phone,
+            route_kind: "sms",
+            campaign_id: validatedSpec.campaign_id,
+            target_call_id: `${validatedSpec.campaign_id}:${validatedSpec.targets[0].id}`,
+            expires_at: expiresAtIso,
+            created_at: nowIso,
+          });
+        }
+
+        await this.deps.campaignEventStore.append(
             tx,
             validatedSpec.campaign_id,
             2,

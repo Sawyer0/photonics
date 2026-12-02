@@ -1,4 +1,5 @@
 import type { BrowserLine, BrowserLineStatus } from '../hooks/use-browser-lines';
+import { assertNever } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
 export interface BrowserLinePanelProps {
@@ -23,6 +24,8 @@ function getLineStatusLabel(status: BrowserLineStatus): string {
       return UI_STRINGS.lineStatusConnected;
     case 'ERROR':
       return UI_STRINGS.lineStatusError;
+    default:
+      return assertNever(status);
   }
 }
 
@@ -38,6 +41,8 @@ function getLineBadgeClasses(status: BrowserLineStatus): string {
       return 'bg-status-danger/20 text-status-danger';
     case 'INITIALIZING':
       return 'bg-surface-muted text-ink-secondary';
+    default:
+      return assertNever(status);
   }
 }
 

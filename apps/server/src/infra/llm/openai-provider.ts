@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { CallActorToolCallSchema, type CallActorToolCall } from '@swarm-voice/contracts';
 import { ExternalGatewayError } from '../errors.js';
 import {
   executeWithRetry,
@@ -25,10 +26,30 @@ export interface OpenAiSdkCompletionResponse {
   }>;
 }
 
+export interface OpenAiSdkToolCallDelta {
+  readonly index: number;
+  readonly function?: {
+    readonly name?: string | undefined;
+    readonly arguments?: string | undefined;
+  } | undefined;
+}
+
 export interface OpenAiSdkStreamChunk {
   readonly choices: ReadonlyArray<{
-    readonly delta?: { readonly content?: string | null | undefined } | undefined;
+    readonly delta?: {
+      readonly content?: string | null | undefined;
+      readonly tool_calls?: ReadonlyArray<OpenAiSdkToolCallDelta> | undefined;
+    } | undefined;
   }>;
+}
+
+export interface OpenAiToolDefinition {
+  readonly type: 'function';
+  readonly function: {
+    readonly name: string;
+    readonly description: string;
+    readonly parameters: Record<string, unknown>;
+  };
 }
 
 export interface OpenAiSdkClient {
@@ -48,6 +69,7 @@ export interface OpenAiSdkClient {
         body: {
           readonly model: string;
           readonly messages: OpenAiChatMessage[];
+          readonly tools?: OpenAiToolDefinition[];
           readonly max_completion_tokens?: number;
           readonly stream: true;
         },
@@ -150,6 +172,13 @@ export class OpenAIProvider implements LlmGateway {
   }
 
   public async *streamChat(request: LlmStreamChatRequest): AsyncIterable<LlmStreamChunk> {
+    const tools: OpenAiToolDefinition[] | undefined =
+      request.tools && request.tools.length > 0
+        ? request.tools.map((t) => ({
+            type: 'function',
+            function: { name: t.name, description: t.description, parameters: t.parameters },
+          }))
+        : undefined;
     const stream = await executeWithRetry(
       'openai.streamChat',
       async (attemptSignal) => {
@@ -157,6 +186,7 @@ export class OpenAIProvider implements LlmGateway {
           {
             model: request.model ?? this.defaultModel,
             messages: formatOpenAiMessages(request.messages),
+            ...(tools !== undefined ? { tools } : {}),
             max_completion_tokens: request.maxOutputTokens ?? this.defaultMaxOutputTokens,
             stream: true,
           },
@@ -177,15 +207,50 @@ export class OpenAIProvider implements LlmGateway {
       ),
     );
 
+    const pendingCalls = new Map<number, { name: string; args: string }>();
     for await (const chunk of stream) {
       if (request.signal?.aborted) {
         throw new ExternalGatewayError('OpenAI stream aborted');
       }
-      const delta = chunk.choices[0]?.delta?.content;
-      if (typeof delta === 'string' && delta.length > 0) {
-        yield { text: delta, done: false };
+      const delta = chunk.choices[0]?.delta;
+      if (typeof delta?.content === 'string' && delta.content.length > 0) {
+        yield { text: delta.content, done: false };
+      }
+      for (const tc of delta?.tool_calls ?? []) {
+        const entry = pendingCalls.get(tc.index) ?? { name: '', args: '' };
+        if (tc.function?.name !== undefined) {
+          entry.name += tc.function.name;
+        }
+        if (tc.function?.arguments !== undefined) {
+          entry.args += tc.function.arguments;
+        }
+        pendingCalls.set(tc.index, entry);
       }
     }
-    yield { text: '', done: true };
+    const toolCalls = parseOpenAiToolCalls(pendingCalls);
+    yield { text: '', done: true, ...(toolCalls.length > 0 ? { toolCalls } : {}) };
   }
+}
+
+function parseOpenAiToolCalls(
+  pendingCalls: ReadonlyMap<number, { readonly name: string; readonly args: string }>,
+): CallActorToolCall[] {
+  const result: CallActorToolCall[] = [];
+  for (const entry of pendingCalls.values()) {
+    if (entry.name.length === 0) { continue; }
+    let parsedArgs: unknown = {};
+    if (entry.args.trim().length > 0) {
+      try {
+        parsedArgs = JSON.parse(entry.args);
+      } catch {
+        continue;
+      }
+    }
+    const record = typeof parsedArgs === 'object' && parsedArgs !== null ? parsedArgs : {};
+    const validated = CallActorToolCallSchema.safeParse({ tool: entry.name, ...record });
+    if (validated.success) {
+      result.push(validated.data);
+    }
+  }
+  return result;
 }

@@ -89,7 +89,7 @@ describe('TwilioClient', () => {
       statusCallbackUrl: 'https://example.com/status',
     });
     expect(ai.callSid).toBe('CA_PARTICIPANT');
-    expect(participantsCreated[0]?.['to']).toBe('app:conf-1');
+    expect(participantsCreated[0]?.['to']).toBe('app:AP00000000000000000000000000000000');
 
     await client.setParticipantHold({
       conferenceSid: 'CF_1',

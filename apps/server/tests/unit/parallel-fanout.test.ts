@@ -16,9 +16,10 @@ function makeBaseSpec(overrides: Partial<CampaignSpec> = {}): CampaignSpec {
     hard_constraints: [{ field: "price_per_person", operator: "lte", value: 40 }],
     ranking_rules: [{ field: "price_per_person", direction: "asc", weight: 1 }],
     hitl_policy: {
-      mode: "AUTONOMOUS_WITH_ESCALATION",
+      ring_timeout_ms: 14_000,
+      coalesce_window_ms: 300,
+      sms_fallback: true,
       user_phone: "+15550009999",
-      escalate_on_missing_facts: ["dietary"],
     },
     targets: [
       { id: "t1", name: "Bistro One", phone: "+15551110001" },
@@ -100,18 +101,22 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
       initialBlackboard: initialBb,
       clock: new FakeClock(1_700_000_000_000),
       llm: {
-        streamTurn: async function* () {
-          yield { type: "text_delta", text: "" };
+        generateStructuredJson: async () => {
+          throw new Error("Unexpected generateStructuredJson call");
+        },
+        streamChat: async function* () {
+          yield { text: "", done: true };
         },
       },
       logger: createLogger("silent"),
       eventBus: harness.eventBus,
       coordinator: {
-        reportFact: async () => initialBb,
+        reportFact: async () => ({ blackboard: initialBb }),
         requestCommitLock,
-        confirmCommit: async () => initialBb,
-        escalateMissingFact: async () => undefined,
-        scheduleCallback: async () => initialBb,
+        confirmCommit: async () => ({ confirmed: true, blackboard: initialBb }),
+        escalateToUser: async () => undefined,
+        scheduleCallback: async () => undefined,
+        endCall: async () => undefined,
       },
       sendFrame: () => undefined,
     });

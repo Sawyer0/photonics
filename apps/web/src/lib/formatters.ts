@@ -1,17 +1,3 @@
-export function formatDurationSeconds(seconds: number): string {
-  const rounded = Math.max(0, Math.floor(seconds));
-  if (rounded < 60) {
-    return `${rounded}s`;
-  }
-  const mins = Math.floor(rounded / 60);
-  const rem = rounded % 60;
-  return rem === 0 ? `${mins}m` : `${mins}m ${rem}s`;
-}
-
-export function formatCurrencyUsd(amount: number): string {
-  return `$${Math.round(amount)}`;
-}
-
 export function formatBlackboardVersion(version: number): string {
   return `v${version}`;
 }

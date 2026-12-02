@@ -19,6 +19,7 @@ export const BlackboardUpdatedEventSchema = z.object({
   blackboard_version: z.number().int().nonnegative(),
   directive: DirectiveTypeSchema,
   best_candidate: BestCandidateSchema.nullable(),
+  verified_user_facts: z.record(z.string(), z.unknown()).optional(),
   occurred_at: UtcTimestamp,
 });
 

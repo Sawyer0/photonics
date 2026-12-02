@@ -83,6 +83,12 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
     case "BLACKBOARD_UPDATED": {
       state.blackboard_version = event.blackboard_version;
       state.best_candidate = event.best_candidate;
+      if (event.verified_user_facts !== undefined) {
+        state.verified_user_facts = {
+          ...state.verified_user_facts,
+          ...event.verified_user_facts,
+        };
+      }
       return;
     }
     case "FACT_REPORTED": {

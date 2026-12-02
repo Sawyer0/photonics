@@ -63,7 +63,7 @@ pnpm --filter @swarm-voice/web dev
    ngrok http 3001
    ```
 2. Set `PUBLIC_BASE_URL` in `.env` to your `https://...ngrok-free.app` URL so `X-Twilio-Signature` validation and ConversationRelay WebSocket URLs match the public origin.
-3. Configure your Twilio phone number / TwiML App webhooks to point to `${PUBLIC_BASE_URL}/v1/twilio/...`.
+3. Configure your Twilio phone number / TwiML App webhooks to point to `${PUBLIC_BASE_URL}/v1/webhooks/twilio/...`.
 
 ## Browser Line Sandbox Demo
 

@@ -127,7 +127,7 @@ describe("Integration: Missed HITL callback flow", () => {
       });
 
       await scheduler.tick();
-      expect(callbackCampaigns.length).toBeGreaterThanOrEqual(0);
+      expect(callbackCampaigns.length).toBeGreaterThanOrEqual(1);
     } finally {
       await harness.close();
     }

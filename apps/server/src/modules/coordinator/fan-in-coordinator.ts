@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   CallCheckpointSchema,
   CampaignSpecSchema,
@@ -20,6 +21,7 @@ type FanInCoordinatorDeps = Pick<
   | "mailbox"
   | "campaignRepo"
   | "checkpointRepo"
+  | "timerRepo"
   | "eventBus"
   | "pluginRegistry"
   | "rankCandidates"
@@ -103,6 +105,11 @@ export class FanInCoordinator {
             verifiedUserFacts: authoritativeFacts,
             updatedAtIso: nowIso,
           });
+          await this.deps.timerRepo.cancelByType(
+            tx,
+            campaignId,
+            "CAMPAIGN_EXPIRE",
+          );
           const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
           const failedEvent: CoordinatorEvent = {
             type: "CAMPAIGN_COMPLETED",
@@ -143,25 +150,53 @@ export class FanInCoordinator {
           updatedAtIso: nowIso,
         });
         const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
-        const callbackEvent: CoordinatorEvent = {
-          type: "CALLBACK_SCHEDULED",
-          campaign_id: campaignId,
-          target_call_id: winner.target_call_id,
-          fire_at: nowIso,
-          reason:
-            spec.commit_authority === "REQUIRE_USER_APPROVAL"
-              ? "REQUIRE_USER_APPROVAL"
-              : "CONFIRM_COMMIT",
-          blackboard_version: nextBlackboard.blackboard_version,
-          occurred_at: nowIso,
-        };
-        await this.deps.campaignEventStore.append(
-          tx,
-          campaignId,
-          seq,
-          callbackEvent,
-        );
-        this.deps.eventBus.publish(callbackEvent);
+        if (spec.commit_authority === "REQUIRE_USER_APPROVAL") {
+          const updatedEvent: CoordinatorEvent = {
+            type: "BLACKBOARD_UPDATED",
+            campaign_id: campaignId,
+            blackboard_version: nextBlackboard.blackboard_version,
+            directive: nextBlackboard.directive,
+            best_candidate: nextBlackboard.best_candidate,
+            occurred_at: nowIso,
+          };
+          await this.deps.campaignEventStore.append(
+            tx,
+            campaignId,
+            seq,
+            updatedEvent,
+          );
+          this.deps.eventBus.publish(updatedEvent);
+        } else {
+          const callbackEvent: CoordinatorEvent = {
+            type: "CALLBACK_SCHEDULED",
+            campaign_id: campaignId,
+            target_call_id: winner.target_call_id,
+            fire_at: nowIso,
+            reason: "CONFIRM_COMMIT",
+            blackboard_version: nextBlackboard.blackboard_version,
+            occurred_at: nowIso,
+          };
+          await this.deps.campaignEventStore.append(
+            tx,
+            campaignId,
+            seq,
+            callbackEvent,
+          );
+          await this.deps.timerRepo.schedule(tx, {
+            timer_id: randomUUID(),
+            campaign_id: campaignId,
+            target_call_id: winner.target_call_id,
+            timer_type: "CALLBACK_DUE",
+            payload_json: JSON.stringify({
+              target_call_id: winner.target_call_id,
+            }),
+            fire_at: nowIso,
+            status: "PENDING",
+            claimed_at: null,
+            created_at: nowIso,
+          });
+          this.deps.eventBus.publish(callbackEvent);
+        }
         this.deps.eventBus.publishBlackboard(nextBlackboard);
         return nextBlackboard;
       });

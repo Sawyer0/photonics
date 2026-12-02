@@ -6,6 +6,7 @@ import { BrowserLinePanel } from '../components/BrowserLinePanel';
 import { CallCard } from '../components/CallCard';
 import { HitlInbox } from '../components/HitlInbox';
 import { LaunchBar } from '../components/LaunchBar';
+import { SwarmControlRoom } from '../components/SwarmControlRoom';
 import { UI_STRINGS } from '../strings';
 
 describe('LaunchBar', () => {
@@ -185,5 +186,108 @@ describe('BrowserLinePanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: UI_STRINGS.lineHangup }));
     expect(onHangupLine).toHaveBeenCalledWith('browser-line-2');
+  });
+});
+
+describe('SwarmControlRoom', () => {
+  it('mounts end-to-end, launches a swarm, and projects live stream events', async () => {
+    const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+    const emit = (event: string, ...args: unknown[]) => {
+      for (const fn of listeners.get(event) ?? []) {
+        fn(...args);
+      }
+    };
+
+    const mockHandle = {
+      on: vi.fn((event: string, fn: (...args: unknown[]) => void) => {
+        const set = listeners.get(event) ?? new Set();
+        set.add(fn);
+        listeners.set(event, set);
+        return mockHandle;
+      }),
+      off: vi.fn((event: string, fn: (...args: unknown[]) => void) => {
+        listeners.get(event)?.delete(fn);
+        return mockHandle;
+      }),
+      connect: vi.fn(async () => {}),
+      close: vi.fn(),
+    };
+
+    const mockClient = {
+      createSwarm: vi.fn(async () => ({ campaign_id: 'camp-e2e' })),
+      getSwarm: vi.fn(async () => ({
+        spec: {
+          campaign_id: 'camp-e2e',
+          plugin_id: 'quote-swarm',
+          goal: 'Find quote',
+          targets: [{ id: 't1', name: 'Line 1', phone: 'client:browser-line-1', metadata: {} }],
+          fan_in_mode: 'FIRST_MATCH',
+          commit_authority: 'AUTO_COMMIT',
+        },
+        blackboard: {
+          campaign_id: 'camp-e2e',
+          blackboard_version: 1,
+          status: 'ACTIVE',
+          directive: 'Initial directive',
+          best_candidate: null,
+          verified_user_facts: {},
+          lock_state: { status: 'UNLOCKED' },
+          updated_at: '2026-12-02T12:00:00.000Z',
+        },
+        calls: [],
+        events: [],
+      })),
+      subscribe: vi.fn(() => mockHandle),
+      cancelSwarm: vi.fn(async () => {}),
+      takeoverCall: vi.fn(async () => {}),
+      submitFacts: vi.fn(async () => {}),
+      approveCandidate: vi.fn(async () => {}),
+    };
+
+    vi.stubGlobal('sessionStorage', {
+      getItem: vi.fn(() => 'test-api-key'),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+      key: vi.fn(),
+      length: 0,
+    });
+
+    const swarmClientModule = await import('../lib/swarm-client');
+    const createSpy = vi
+      .spyOn(swarmClientModule, 'createSwarmClient')
+      .mockReturnValue(mockClient as never);
+
+    render(<SwarmControlRoom />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quote Swarm' }));
+    fireEvent.click(screen.getByRole('button', { name: UI_STRINGS.launchButton }));
+
+    await waitFor(() => {
+      expect(mockClient.createSwarm).toHaveBeenCalledTimes(1);
+      expect(mockClient.getSwarm).toHaveBeenCalledWith('camp-e2e');
+      expect(screen.getByText(UI_STRINGS.streamConnected)).toBeInTheDocument();
+    });
+
+    emit('event', {
+      type: 'BLACKBOARD_UPDATED',
+      campaign_id: 'camp-e2e',
+      blackboard_version: 2,
+      directive: 'Live updated directive',
+      best_candidate: null,
+      occurred_at: '2026-12-02T12:01:00.000Z',
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('v2')).toBeInTheDocument();
+    });
+
+    emit('completed');
+    await waitFor(() => {
+      expect(screen.getByText(UI_STRINGS.streamDisconnected)).toBeInTheDocument();
+    });
+
+    createSpy.mockRestore();
+    vi.unstubAllGlobals();
   });
 });
