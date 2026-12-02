@@ -135,7 +135,7 @@ export class CampaignCompletion {
           );
         const nextBlackboard = buildSharedBlackboard({
           campaignId,
-          status: "BOOKED",
+          status: "COMPLETED",
           blackboardVersion: row.blackboard_version + 1,
           bestCandidate: currentBlackboard.best_candidate,
           lockState: { status: "UNLOCKED" },
@@ -145,7 +145,7 @@ export class CampaignCompletion {
         });
         await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
           campaignId,
-          status: "BOOKED",
+          status: "COMPLETED",
           blackboardVersion: nextBlackboard.blackboard_version,
           blackboardJson: JSON.stringify(nextBlackboard),
           verifiedUserFacts: authoritativeFacts,
@@ -157,10 +157,10 @@ export class CampaignCompletion {
           "CAMPAIGN_EXPIRE",
         );
         const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
-        const bookedEvent: CoordinatorEvent = {
+        const completedEvent: CoordinatorEvent = {
           type: "CAMPAIGN_COMPLETED",
           campaign_id: campaignId,
-          status: "BOOKED",
+          status: "COMPLETED",
           winning_call_id:
             currentBlackboard.best_candidate?.target_call_id ?? null,
           blackboard_version: nextBlackboard.blackboard_version,
@@ -171,9 +171,9 @@ export class CampaignCompletion {
           tx,
           campaignId,
           seq,
-          bookedEvent,
+          completedEvent,
         );
-        this.deps.eventBus.publish(bookedEvent);
+        this.deps.eventBus.publish(completedEvent);
         this.deps.eventBus.publishBlackboard(nextBlackboard);
         return nextBlackboard;
       });

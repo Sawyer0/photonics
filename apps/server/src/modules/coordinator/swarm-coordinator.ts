@@ -8,6 +8,16 @@ import { CampaignQueries } from "./campaign-queries.js";
 import { CampaignStateStore } from "./campaign-state-store.js";
 import { CandidateCoordinator } from "./candidate-coordinator.js";
 import { CandidateEvaluator } from "./candidate-evaluator.js";
+import {
+  CommitLeaseLifecycle,
+  type RenewCommitLockParams,
+  type RenewCommitLockResult,
+} from "./commit-lease-lifecycle.js";
+import {
+  CommitLeaseRelease,
+  type ReleaseCommitLockParams,
+  type ReleaseCommitLockResult,
+} from "./commit-lease-release.js";
 import { CommitLeaseRecovery } from "./commit-lease-recovery.js";
 import { CommitLockCoordinator } from "./commit-lock-coordinator.js";
 import { FanInCoordinator } from "./fan-in-coordinator.js";
@@ -37,6 +47,8 @@ export class SwarmCoordinator {
   private readonly targetDialer: TargetDialer;
   private readonly verifiedFactsCoordinator: VerifiedFactsCoordinator;
   private readonly commitLockCoordinator: CommitLockCoordinator;
+  private readonly commitLeaseLifecycle: CommitLeaseLifecycle;
+  private readonly commitLeaseRelease: CommitLeaseRelease;
 
   public constructor(deps: SwarmCoordinatorDeps) {
     this.deps = deps;
@@ -121,6 +133,17 @@ export class SwarmCoordinator {
       campaignEventStore: this.campaignEventStore,
       campaignStateStore: this.campaignStateStore,
     });
+    this.commitLeaseLifecycle = new CommitLeaseLifecycle({
+      ...deps,
+      campaignEventStore: this.campaignEventStore,
+      campaignStateStore: this.campaignStateStore,
+    });
+    this.commitLeaseRelease = new CommitLeaseRelease({
+      ...deps,
+      campaignEventStore: this.campaignEventStore,
+      campaignStateStore: this.campaignStateStore,
+      candidateEvaluator: this.candidateEvaluator,
+    });
   }
 
   public async createCampaign(
@@ -135,86 +158,51 @@ export class SwarmCoordinator {
     return this.candidateCoordinator.reportFact(params);
   }
 
-  public async requestCommitLock(
-    params: RequestCommitLockParams,
-  ): Promise<RequestCommitLockResult> {
+  public async requestCommitLock(params: RequestCommitLockParams): Promise<RequestCommitLockResult> {
     return this.commitLockCoordinator.requestCommitLock(params);
   }
-
   public async confirmCommit(params: ConfirmCommitParams): Promise<SharedBlackboard> {
     return this.commitLockCoordinator.confirmCommit(params);
   }
-
+  public async renewCommitLock(params: RenewCommitLockParams): Promise<RenewCommitLockResult> {
+    return this.commitLeaseLifecycle.renewCommitLock(params);
+  }
+  public async releaseCommitLock(params: ReleaseCommitLockParams): Promise<ReleaseCommitLockResult> {
+    return this.commitLeaseRelease.releaseCommitLock(params);
+  }
   public async scheduleCallback(params: ScheduleCallbackParams): Promise<SharedBlackboard> {
     return this.callbackCoordinator.scheduleCallback(params);
   }
 
-  public async cancelCampaign(
-    campaignId: string,
-    reason: string = "USER_CANCELLED",
-    idempotencyKey?: string,
-  ): Promise<SharedBlackboard> {
+  public async cancelCampaign(campaignId: string, reason: string = "USER_CANCELLED", idempotencyKey?: string): Promise<SharedBlackboard> {
     return this.campaignCompletion.cancelCampaign(campaignId, reason, idempotencyKey);
   }
-
   public async handleFanInBarrier(campaignId: string): Promise<SharedBlackboard> {
     return this.fanInCoordinator.handleFanInBarrier(campaignId);
   }
-
   public async completeInfoOnly(campaignId: string): Promise<SharedBlackboard> {
     return this.campaignCompletion.completeInfoOnly(campaignId);
   }
-
-  public async expireCommitLease(
-    campaignId: string,
-    targetCallId: string,
-    leaseToken: string,
-  ): Promise<SharedBlackboard> {
-    return this.commitLeaseRecovery.expireCommitLease(
-      campaignId,
-      targetCallId,
-      leaseToken,
-    );
+  public async expireCommitLease(campaignId: string, targetCallId: string, leaseToken: string): Promise<SharedBlackboard> {
+    return this.commitLeaseRecovery.expireCommitLease(campaignId, targetCallId, leaseToken);
   }
-
   public async emitEvent(event: CoordinatorEvent): Promise<void> {
     await this.deps.commandProcessor.execute(
-      {
-        campaignId: event.campaign_id,
-        commandType: "APPEND_COORDINATOR_EVENT",
-        input: event,
-      },
+      { campaignId: event.campaign_id, commandType: "APPEND_COORDINATOR_EVENT", input: event },
       async () => {
-      await this.deps.db.transaction(async (tx) => {
-        const seq = await this.campaignEventStore.nextSeq(tx, event.campaign_id);
-        await this.campaignEventStore.append(tx, event.campaign_id, seq, event);
-      });
-      this.deps.eventBus.publish(event);
-    });
-  }
-
-  public async applyVerifiedUserFacts(
-    campaignId: string,
-    facts: Record<string, unknown>,
-    idempotencyKey?: string,
-  ): Promise<void> {
-    return this.verifiedFactsCoordinator.applyVerifiedUserFacts(
-      campaignId,
-      facts,
-      idempotencyKey,
+        await this.deps.db.transaction(async (tx) => {
+          const seq = await this.campaignEventStore.nextSeq(tx, event.campaign_id);
+          await this.campaignEventStore.append(tx, event.campaign_id, seq, event);
+        });
+        this.deps.eventBus.publish(event);
+      },
     );
   }
-
-  public async approveCandidate(
-    campaignId: string,
-    targetCallId: string,
-    idempotencyKey?: string,
-  ): Promise<SharedBlackboard> {
-    return this.candidateCoordinator.approveCandidate(
-      campaignId,
-      targetCallId,
-      idempotencyKey,
-    );
+  public async applyVerifiedUserFacts(campaignId: string, facts: Record<string, unknown>, idempotencyKey?: string): Promise<void> {
+    return this.verifiedFactsCoordinator.applyVerifiedUserFacts(campaignId, facts, idempotencyKey);
+  }
+  public async approveCandidate(campaignId: string, targetCallId: string, idempotencyKey?: string): Promise<SharedBlackboard> {
+    return this.candidateCoordinator.approveCandidate(campaignId, targetCallId, idempotencyKey);
   }
 
   public async executeIdempotentAction<T>(

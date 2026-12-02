@@ -106,6 +106,7 @@ export class CampaignRepo {
            lock_holder_call_id = $1,
            lock_lease_token = $2,
            lock_expires_at = $3,
+           lock_acquired_at = $4,
            blackboard_version = blackboard_version + 1,
            updated_at = $4
        WHERE campaign_id = $5
@@ -136,6 +137,7 @@ export class CampaignRepo {
            lock_holder_call_id = NULL,
            lock_lease_token = NULL,
            lock_expires_at = NULL,
+           lock_acquired_at = NULL,
            blackboard_version = blackboard_version + 1,
            updated_at = $3
        WHERE campaign_id = $4
@@ -151,6 +153,71 @@ export class CampaignRepo {
         params.campaignId,
         params.leaseToken,
         params.holderCallId,
+      ],
+    );
+    return rows[0] ?? null;
+  }
+
+  public async renewCommitLock(
+    tx: DbTransaction,
+    params: {
+      readonly campaignId: string;
+      readonly holderCallId: string;
+      readonly leaseToken: string;
+      readonly lockExpiresAtIso: string;
+      readonly nowIso: string;
+    },
+  ): Promise<CampaignRow | null> {
+    const rows = await tx.query<CampaignRow>(
+      `UPDATE campaigns
+       SET lock_expires_at = $1,
+           blackboard_version = blackboard_version + 1,
+           updated_at = $2
+       WHERE campaign_id = $3
+         AND status = 'LOCKED'
+         AND lock_holder_call_id = $4
+         AND lock_lease_token = $5
+         AND lock_expires_at > $2
+       RETURNING *`,
+      [
+        params.lockExpiresAtIso,
+        params.nowIso,
+        params.campaignId,
+        params.holderCallId,
+        params.leaseToken,
+      ],
+    );
+    return rows[0] ?? null;
+  }
+
+  public async releaseCommitLock(
+    tx: DbTransaction,
+    params: {
+      readonly campaignId: string;
+      readonly holderCallId: string;
+      readonly leaseToken: string;
+      readonly nowIso: string;
+    },
+  ): Promise<CampaignRow | null> {
+    const rows = await tx.query<CampaignRow>(
+      `UPDATE campaigns
+       SET status = 'ACTIVE',
+           lock_holder_call_id = NULL,
+           lock_lease_token = NULL,
+           lock_expires_at = NULL,
+           lock_acquired_at = NULL,
+           blackboard_version = blackboard_version + 1,
+           updated_at = $1
+       WHERE campaign_id = $2
+         AND status = 'LOCKED'
+         AND lock_holder_call_id = $3
+         AND lock_lease_token = $4
+       RETURNING *`,
+      [
+        params.nowIso,
+        params.campaignId,
+        params.holderCallId,
+        params.leaseToken,
       ],
     );
     return rows[0] ?? null;

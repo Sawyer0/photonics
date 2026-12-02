@@ -133,6 +133,51 @@ export class FanInCoordinator {
           return failedBlackboard;
         }
 
+        if (spec.fan_in_mode === "INFO_ONLY") {
+          const completedBlackboard = buildSharedBlackboard({
+            campaignId,
+            status: "COMPLETED",
+            blackboardVersion: row.blackboard_version + 1,
+            bestCandidate: winner,
+            lockState: { status: "UNLOCKED" },
+            verifiedUserFacts: authoritativeFacts,
+            activeCallCount: 0,
+            updatedAtIso: nowIso,
+          });
+          await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+            campaignId,
+            status: "COMPLETED",
+            blackboardVersion: completedBlackboard.blackboard_version,
+            blackboardJson: JSON.stringify(completedBlackboard),
+            verifiedUserFacts: authoritativeFacts,
+            updatedAtIso: nowIso,
+          });
+          await this.deps.timerRepo.cancelByType(
+            tx,
+            campaignId,
+            "CAMPAIGN_EXPIRE",
+          );
+          const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
+          const completedEvent: CoordinatorEvent = {
+            type: "CAMPAIGN_COMPLETED",
+            campaign_id: campaignId,
+            status: "COMPLETED",
+            winning_call_id: winner.target_call_id,
+            blackboard_version: completedBlackboard.blackboard_version,
+            reason: "INFO_ONLY",
+            occurred_at: nowIso,
+          };
+          await this.deps.campaignEventStore.append(
+            tx,
+            campaignId,
+            seq,
+            completedEvent,
+          );
+          this.deps.eventBus.publish(completedEvent);
+          this.deps.eventBus.publishBlackboard(completedBlackboard);
+          return completedBlackboard;
+        }
+
         const nextBlackboard = buildSharedBlackboard({
           campaignId,
           status: "ACTIVE",
@@ -152,7 +197,10 @@ export class FanInCoordinator {
           updatedAtIso: nowIso,
         });
         const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
-        if (spec.commit_authority === "REQUIRE_USER_APPROVAL") {
+        if (
+          spec.commit_authority === "REQUIRE_USER_APPROVAL" ||
+          spec.commit_authority === "READ_ONLY"
+        ) {
           const updatedEvent: CoordinatorEvent = {
             type: "BLACKBOARD_UPDATED",
             campaign_id: campaignId,

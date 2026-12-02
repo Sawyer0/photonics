@@ -254,28 +254,26 @@ export class CandidateCoordinator {
         };
         let seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
         await this.deps.campaignEventStore.append(tx, campaignId, seq, updatedEvent);
-        seq += 1;
-        callbackEvent = {
-          type: "CALLBACK_SCHEDULED",
-          campaign_id: campaignId,
-          target_call_id: targetCallId,
-          fire_at: nowIso,
-          reason: "USER_APPROVED",
-          blackboard_version: nextBlackboard.blackboard_version,
-          occurred_at: nowIso,
-        };
-        await this.deps.campaignEventStore.append(tx, campaignId, seq, callbackEvent);
-        await this.deps.timerRepo.schedule(tx, {
-          timer_id: randomUUID(),
-          campaign_id: campaignId,
-          target_call_id: targetCallId,
-          timer_type: "CALLBACK_DUE",
-          payload_json: JSON.stringify({ target_call_id: targetCallId }),
-          fire_at: nowIso,
-          status: "PENDING",
-          claimed_at: null,
-          created_at: nowIso,
-        });
+        const cpRow = await this.deps.checkpointRepo.findById(tx, targetCallId);
+        const isLiveHeld = cpRow !== null && CallCheckpointSchema.parse(JSON.parse(cpRow.checkpoint_json)).status === "ON_HOLD";
+        if (!isLiveHeld) {
+          seq += 1;
+          callbackEvent = {
+            type: "CALLBACK_SCHEDULED",
+            campaign_id: campaignId,
+            target_call_id: targetCallId,
+            fire_at: nowIso,
+            reason: "USER_APPROVED",
+            blackboard_version: nextBlackboard.blackboard_version,
+            occurred_at: nowIso,
+          };
+          await this.deps.campaignEventStore.append(tx, campaignId, seq, callbackEvent);
+          await this.deps.timerRepo.schedule(tx, {
+            timer_id: randomUUID(), campaign_id: campaignId, target_call_id: targetCallId,
+            timer_type: "CALLBACK_DUE", payload_json: JSON.stringify({ target_call_id: targetCallId }),
+            fire_at: nowIso, status: "PENDING", claimed_at: null, created_at: nowIso,
+          });
+        }
         await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
           campaignId,
           status: nextBlackboard.status,
