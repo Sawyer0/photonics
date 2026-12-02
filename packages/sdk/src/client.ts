@@ -1,0 +1,141 @@
+import {
+  CreateSwarmRequestSchema,
+  CreateSwarmResponseSchema,
+  InjectFactsRequestSchema,
+  InjectFactsResponseSchema,
+  SwarmStatusResponseSchema,
+  type CreateSwarmRequest,
+  type CreateSwarmResponse,
+  type InjectFactsRequest,
+  type InjectFactsResponse,
+  type SwarmStatusResponse,
+} from '@swarm-voice/contracts';
+import { z } from 'zod';
+import { LockConflictError, PolicyBlockedError, SwarmApiError } from './errors.js';
+import { SwarmHandle } from './swarm-handle.js';
+
+export interface SwarmClientOptions {
+  baseUrl: string;
+  apiKey: string;
+  fetchFn?: typeof fetch;
+  webSocketFactory?: (url: string) => WebSocket;
+}
+
+const ErrorBodySchema = z
+  .object({
+    error: z.string().optional(),
+    code: z.string().optional(),
+    message: z.string().optional(),
+  })
+  .passthrough();
+
+export class SwarmClient {
+  private readonly baseUrl: string;
+  private readonly apiKey: string;
+  private readonly fetchFn: typeof fetch;
+  private readonly webSocketFactory: ((url: string) => WebSocket) | undefined;
+
+  constructor(options: SwarmClientOptions) {
+    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.apiKey = options.apiKey;
+    this.fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.webSocketFactory = options.webSocketFactory;
+  }
+
+  async createSwarm(input: CreateSwarmRequest): Promise<CreateSwarmResponse> {
+    const validated = CreateSwarmRequestSchema.parse(input);
+    const data = await this.requestJson('POST', '/v1/swarms', validated);
+    return CreateSwarmResponseSchema.parse(data);
+  }
+
+  async getSwarm(campaignId: string): Promise<SwarmStatusResponse> {
+    const path = `/v1/swarms/${encodeURIComponent(campaignId)}`;
+    const data = await this.requestJson('GET', path);
+    return SwarmStatusResponseSchema.parse(data);
+  }
+
+  async injectFacts(
+    campaignId: string,
+    input: InjectFactsRequest,
+  ): Promise<InjectFactsResponse> {
+    const validated = InjectFactsRequestSchema.parse(input);
+    const path = `/v1/swarms/${encodeURIComponent(campaignId)}/facts`;
+    const data = await this.requestJson('POST', path, validated);
+    return InjectFactsResponseSchema.parse(data);
+  }
+
+  async takeoverCall(campaignId: string, callId: string): Promise<void> {
+    const path = `/v1/swarms/${encodeURIComponent(campaignId)}/calls/${encodeURIComponent(callId)}/takeover`;
+    await this.requestJson('POST', path, {});
+  }
+
+  async cancelSwarm(campaignId: string): Promise<void> {
+    const path = `/v1/swarms/${encodeURIComponent(campaignId)}/cancel`;
+    await this.requestJson('POST', path, {});
+  }
+
+  subscribe(campaignId: string): SwarmHandle {
+    return new SwarmHandle({
+      campaignId,
+      baseUrl: this.baseUrl,
+      apiKey: this.apiKey,
+      fetchFn: this.fetchFn,
+      ...(this.webSocketFactory !== undefined
+        ? { webSocketFactory: this.webSocketFactory }
+        : {}),
+    });
+  }
+
+  private async requestJson(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.apiKey}`,
+    };
+    const init: RequestInit = {
+      method,
+      headers,
+    };
+
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}${path}`, init);
+    if (!response.ok) {
+      await this.throwMappedError(response);
+    }
+
+    const text = await response.text();
+    if (text.length === 0) {
+      return undefined;
+    }
+    return JSON.parse(text) as unknown;
+  }
+
+  private async throwMappedError(response: Response): Promise<never> {
+    let rawBody: unknown;
+    try {
+      rawBody = await response.json();
+    } catch {
+      rawBody = undefined;
+    }
+
+    const parsed = ErrorBodySchema.safeParse(rawBody);
+    const code = parsed.success ? (parsed.data.code ?? 'API_ERROR') : 'API_ERROR';
+    const message = parsed.success
+      ? (parsed.data.message ?? parsed.data.error ?? `HTTP ${response.status}`)
+      : `HTTP ${response.status}`;
+
+    if (response.status === 409 || code === 'LOCK_CONFLICT') {
+      throw new LockConflictError(message, rawBody);
+    }
+    if (response.status === 422 || code === 'POLICY_BLOCKED' || code === 'POLICY_VIOLATION') {
+      throw new PolicyBlockedError(message, response.status, rawBody);
+    }
+    throw new SwarmApiError(message, response.status, code, rawBody);
+  }
+}
