@@ -7,6 +7,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "../../../..");
 const CONTRACTS_SRC = join(REPO_ROOT, "packages/contracts/src");
 const SERVER_SRC = join(REPO_ROOT, "apps/server/src");
+const COORDINATOR_SRC = join(SERVER_SRC, "modules/coordinator");
 
 const BANNED_FILENAME_TOKENS = [
   "util",
@@ -113,6 +114,20 @@ describe("import boundaries & engineering guardrails", () => {
       for (const token of BANNED_FILENAME_TOKENS) {
         expect(parts, `Banned token "${token}" in filename ${file}`).not.toContain(token);
       }
+    }
+  });
+
+  it("coordinator source files stay within the 300-line hard limit", () => {
+    const files = listTsFiles(COORDINATOR_SRC);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      const lineCount =
+        content.split(/\r?\n/).length - (content.endsWith("\n") ? 1 : 0);
+      expect(
+        lineCount,
+        `Coordinator file exceeds 300 lines: ${file}`,
+      ).toBeLessThanOrEqual(300);
     }
   });
 });

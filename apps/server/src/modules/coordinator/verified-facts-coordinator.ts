@@ -1,0 +1,126 @@
+import {
+  SharedBlackboardSchema,
+  type CallCheckpoint,
+  type CoordinatorEvent,
+  type SharedBlackboard,
+} from "@swarm-voice/contracts";
+import { toUtcIso } from "../../infra/clock.js";
+import { buildSharedBlackboard } from "./blackboard-builder.js";
+import { CampaignEventStore } from "./campaign-event-store.js";
+import { CampaignStateStore } from "./campaign-state-store.js";
+import type {
+  ScheduleCallbackParams,
+  SwarmCoordinatorDeps,
+} from "./coordinator-types.js";
+
+type VerifiedFactsCoordinatorDeps = Pick<
+  SwarmCoordinatorDeps,
+  "db" | "clock" | "mailbox" | "campaignRepo" | "eventBus"
+> & {
+  readonly campaignEventStore: CampaignEventStore;
+  readonly campaignStateStore: CampaignStateStore;
+  readonly getBlackboard: (campaignId: string) => Promise<SharedBlackboard>;
+  readonly listCallCheckpoints: (
+    campaignId: string,
+  ) => Promise<readonly CallCheckpoint[]>;
+  readonly scheduleCallback: (
+    params: ScheduleCallbackParams,
+  ) => Promise<SharedBlackboard>;
+};
+
+export class VerifiedFactsCoordinator {
+  private readonly deps: VerifiedFactsCoordinatorDeps;
+
+  public constructor(deps: VerifiedFactsCoordinatorDeps) {
+    this.deps = deps;
+  }
+
+  public async applyVerifiedUserFacts(
+    campaignId: string,
+    facts: Record<string, unknown>,
+  ): Promise<void> {
+    await this.deps.mailbox.enqueue(campaignId, async () => {
+      const nowIso = this.deps.clock.now().toISOString();
+      let bbEvent: CoordinatorEvent | null = null;
+      const updatedBlackboard = await this.deps.db.transaction(async (tx) => {
+        const existingRow = await this.deps.campaignStateStore.requireCampaignRow(
+          tx,
+          campaignId,
+        );
+        const currentBlackboard = SharedBlackboardSchema.parse(
+          JSON.parse(existingRow.blackboard_json),
+        );
+        const existingVerified =
+          this.deps.campaignStateStore.authoritativeVerifiedFacts(
+            existingRow,
+            currentBlackboard,
+          );
+        const mergedVerified = { ...existingVerified, ...facts };
+        const nextVersion = existingRow.blackboard_version + 1;
+        const nextBlackboard = buildSharedBlackboard({
+          campaignId,
+          status: currentBlackboard.status,
+          blackboardVersion: nextVersion,
+          bestCandidate: currentBlackboard.best_candidate,
+          lockState: currentBlackboard.lock_state,
+          verifiedUserFacts: mergedVerified,
+          activeCallCount: currentBlackboard.active_call_count,
+          updatedAtIso: nowIso,
+        });
+        const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
+        bbEvent = {
+          type: "BLACKBOARD_UPDATED",
+          campaign_id: campaignId,
+          blackboard_version: nextVersion,
+          directive: nextBlackboard.directive,
+          best_candidate: nextBlackboard.best_candidate,
+          occurred_at: nowIso,
+        };
+        await this.deps.campaignEventStore.append(
+          tx,
+          campaignId,
+          seq,
+          bbEvent,
+        );
+        await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+          campaignId,
+          status: nextBlackboard.status,
+          blackboardVersion: nextVersion,
+          blackboardJson: JSON.stringify(nextBlackboard),
+          verifiedUserFacts: mergedVerified,
+          updatedAtIso: nowIso,
+        });
+        return nextBlackboard;
+      });
+      if (bbEvent !== null) {
+        this.deps.eventBus.publish(bbEvent);
+      }
+      this.deps.eventBus.publishBlackboard(updatedBlackboard);
+    });
+
+    const blackboard = await this.deps.getBlackboard(campaignId);
+    const nowIso = toUtcIso(this.deps.clock.nowMs());
+    const waitingCalls = (await this.deps.listCallCheckpoints(campaignId)).filter(
+      (checkpoint) =>
+        checkpoint.status === "AWAITING_USER_INFO" &&
+        checkpoint.missing_fact_keys !== undefined &&
+        checkpoint.missing_fact_keys.every((key) =>
+          Object.hasOwn(blackboard.verified_user_facts, key),
+        ),
+    );
+    for (const checkpoint of waitingCalls) {
+      const resumeAnchor = checkpoint.resume_anchor ?? {
+        turn_index: 0,
+        summary: "Resuming after user supplied requested facts",
+        captured_at: nowIso,
+      };
+      await this.deps.scheduleCallback({
+        campaignId,
+        targetCallId: checkpoint.target_call_id,
+        fireAtIso: nowIso,
+        resumeAnchor,
+        reason: "USER_FACTS_PROVIDED",
+      });
+    }
+  }
+}

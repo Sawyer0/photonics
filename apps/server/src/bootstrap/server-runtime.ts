@@ -1,0 +1,201 @@
+import type { FastifyInstance } from 'fastify';
+import type { ServerConfig } from '../config.js';
+import { buildApp } from '../app.js';
+import { SystemClock } from '../infra/clock.js';
+import { runMigrations } from '../infra/db/migrator.js';
+import type { DbClient } from '../infra/db/client.js';
+import { ConfigError } from '../infra/errors.js';
+import { PostgresClient } from '../infra/db/postgres-client.js';
+import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
+import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
+import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
+import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
+import { SqliteClient } from '../infra/db/sqlite-client.js';
+import { GeminiProvider } from '../infra/llm/gemini-provider.js';
+import type { LlmGateway } from '../infra/llm/llm-gateway.js';
+import { OpenAIProvider } from '../infra/llm/openai-provider.js';
+import { createLogger, type Logger } from '../infra/logger.js';
+import { createTwilioSignatureVerifier } from '../infra/twilio/signature.js';
+import { TwilioClient } from '../infra/twilio/twilio-client.js';
+import { InboundRouter } from '../modules/channel-router/inbound-router.js';
+import { SmsFactParser } from '../modules/channel-router/sms-fact-parser.js';
+import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
+import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
+import { EventBus } from '../modules/coordinator/event-bus.js';
+import { GoalCompilerService } from '../modules/goal-compiler/goal-compiler.service.js';
+import { HitlEscalatorService } from '../modules/hitl-escalator/hitl-escalator.service.js';
+import { PluginRegistry } from '../modules/plugins/plugin-registry.js';
+import { QuoteSwarmPlugin } from '../modules/plugins/presets/quote-swarm.plugin.js';
+import { SlotHuntPlugin } from '../modules/plugins/presets/slot-hunt.plugin.js';
+import { PolicyGateService } from '../modules/policy-gate/policy-gate.service.js';
+import { createCoordinatorRuntime } from './coordinator-runtime.js';
+
+export interface ServerRuntime {
+  readonly app: FastifyInstance;
+  readonly db: DbClient;
+  readonly logger: Logger;
+  readonly timerScheduler: TimerScheduler;
+}
+
+interface RequiredTwilioConfig {
+  readonly accountSid: string;
+  readonly authToken: string;
+  readonly fromNumber: string;
+}
+
+function requireTwilioConfig(config: ServerConfig): RequiredTwilioConfig {
+  if (!config.TWILIO_ACCOUNT_SID) {
+    throw new ConfigError('TWILIO_ACCOUNT_SID is required to start the server');
+  }
+  if (!config.TWILIO_AUTH_TOKEN) {
+    throw new ConfigError('TWILIO_AUTH_TOKEN is required to start the server');
+  }
+  if (!config.TWILIO_FROM_NUMBER) {
+    throw new ConfigError('TWILIO_FROM_NUMBER is required to start the server');
+  }
+  return {
+    accountSid: config.TWILIO_ACCOUNT_SID,
+    authToken: config.TWILIO_AUTH_TOKEN,
+    fromNumber: config.TWILIO_FROM_NUMBER,
+  };
+}
+
+function createLlmGateway(config: ServerConfig): LlmGateway {
+  if (config.LLM_PROVIDER === 'gemini') {
+    if (config.GEMINI_API_KEY === undefined) {
+      throw new ConfigError('GEMINI_API_KEY is required when LLM_PROVIDER=gemini');
+    }
+    return new GeminiProvider({ apiKey: config.GEMINI_API_KEY });
+  }
+  if (config.LLM_PROVIDER === 'openai') {
+    if (config.OPENAI_API_KEY === undefined) {
+      throw new ConfigError('OPENAI_API_KEY is required when LLM_PROVIDER=openai');
+    }
+    return new OpenAIProvider({ apiKey: config.OPENAI_API_KEY });
+  }
+  throw new ConfigError(
+    'LLM_PROVIDER=mock is test-only; configure a live LLM provider before starting the server',
+  );
+}
+
+function createDatabase(config: ServerConfig): DbClient {
+  if (config.DB_DIALECT === 'postgres') {
+    if (config.DATABASE_URL === undefined) {
+      throw new ConfigError('DATABASE_URL is required when DB_DIALECT=postgres');
+    }
+    return new PostgresClient(config.DATABASE_URL);
+  }
+  return new SqliteClient(config.SQLITE_PATH);
+}
+
+export async function createServerRuntime(config: ServerConfig): Promise<ServerRuntime> {
+  const twilioConfig = requireTwilioConfig(config);
+  const llm = createLlmGateway(config);
+  const logger = createLogger(config.LOG_LEVEL);
+  const clock = new SystemClock();
+  const db = createDatabase(config);
+  await runMigrations(db);
+
+  const eventBus = new EventBus();
+  const twilioGateway = new TwilioClient({
+    accountSid: twilioConfig.accountSid,
+    authToken: twilioConfig.authToken,
+    ...(config.TWILIO_API_KEY !== undefined
+      ? { apiKeySid: config.TWILIO_API_KEY }
+      : {}),
+    ...(config.TWILIO_API_SECRET !== undefined
+      ? { apiKeySecret: config.TWILIO_API_SECRET }
+      : {}),
+    ...(config.TWILIO_TWIML_APP_SID !== undefined
+      ? { twimlAppSid: config.TWILIO_TWIML_APP_SID }
+      : {}),
+  });
+  const pluginRegistry = new PluginRegistry([
+    new QuoteSwarmPlugin(),
+    new SlotHuntPlugin(),
+  ]);
+  const goalCompiler = new GoalCompilerService(llm, pluginRegistry);
+  const policyGate = new PolicyGateService({
+    suppressionRepo: new SuppressionRepo(),
+    clock,
+    callingWindowStartHour: config.CALLING_WINDOW_START_HOUR,
+    callingWindowEndHour: config.CALLING_WINDOW_END_HOUR,
+  });
+  const { coordinator, timerRepo } = createCoordinatorRuntime({
+    db,
+    clock,
+    logger,
+    eventBus,
+    lockLeaseSec: config.LOCK_LEASE_SEC,
+    twilioGateway,
+    publicBaseUrl: config.PUBLIC_BASE_URL,
+    twilioFromNumber: twilioConfig.fromNumber,
+    policyGate,
+    pluginRegistry,
+  });
+  const signatureVerifier = createTwilioSignatureVerifier(twilioConfig.authToken);
+  const webhookIngestor = new WebhookIngestor({
+    db,
+    clock,
+    idempotencyRepo: new IdempotencyRepo(),
+    coordinator,
+    logger,
+    maxCallAttempts: config.MAX_CALL_ATTEMPTS,
+    baseBackoffMs: config.RETRY_BASE_SEC * 1000,
+  });
+  const conversationRelayWsUrl =
+    `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;
+  const inboundRouter = new InboundRouter({
+    db,
+    clock,
+    routingRepo: new RoutingRepo(),
+    coordinator,
+    webhookIngestor,
+    smsFactParser: new SmsFactParser({ llmGateway: llm, logger }),
+    conversationRelayWsUrl,
+    logger,
+  });
+  const hitlEscalator = new HitlEscalatorService({
+    clock,
+    db,
+    hitlRepo: new HitlRepo(),
+    timerRepo,
+    twilio: twilioGateway,
+    coordinator,
+    logger,
+    fromNumber: twilioConfig.fromNumber,
+    twimlBaseUrl: config.PUBLIC_BASE_URL,
+    statusCallbackUrl: `${config.PUBLIC_BASE_URL}/v1/webhooks/twilio/status`,
+    ringTimeoutSec: config.HITL_RING_TIMEOUT_SEC,
+  });
+  const timerScheduler = new TimerScheduler({
+    db,
+    clock,
+    timerRepo,
+    coordinator,
+    hitlEscalator,
+    logger,
+    onCallbackDue: async (timer) => {
+      if (timer.target_call_id === null) {
+        throw new Error(`CALLBACK_DUE timer ${timer.timer_id} has no target_call_id`);
+      }
+      await coordinator.dialScheduledCallback(timer.campaign_id, timer.target_call_id);
+    },
+  });
+  const app = await buildApp({
+    config,
+    clock,
+    db,
+    logger,
+    coordinator,
+    goalCompiler,
+    policyGate,
+    webhookIngestor,
+    inboundRouter,
+    twilioGateway,
+    signatureVerifier,
+    eventBus,
+  });
+
+  return { app, db, logger, timerScheduler };
+}

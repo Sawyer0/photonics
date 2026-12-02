@@ -1,0 +1,170 @@
+import {
+  CallCheckpointSchema,
+  CampaignSpecSchema,
+  SharedBlackboardSchema,
+  type BestCandidate,
+  type CoordinatorEvent,
+  type SharedBlackboard,
+} from "@swarm-voice/contracts";
+import { toUtcIso } from "../../infra/clock.js";
+import { buildSharedBlackboard } from "./blackboard-builder.js";
+import { CampaignEventStore } from "./campaign-event-store.js";
+import { CampaignStateStore } from "./campaign-state-store.js";
+import { CandidateEvaluator } from "./candidate-evaluator.js";
+import type { SwarmCoordinatorDeps } from "./coordinator-types.js";
+
+type FanInCoordinatorDeps = Pick<
+  SwarmCoordinatorDeps,
+  | "db"
+  | "clock"
+  | "mailbox"
+  | "campaignRepo"
+  | "checkpointRepo"
+  | "eventBus"
+  | "pluginRegistry"
+  | "rankCandidates"
+> & {
+  readonly campaignEventStore: CampaignEventStore;
+  readonly campaignStateStore: CampaignStateStore;
+  readonly candidateEvaluator: CandidateEvaluator;
+};
+
+export class FanInCoordinator {
+  private readonly deps: FanInCoordinatorDeps;
+
+  public constructor(deps: FanInCoordinatorDeps) {
+    this.deps = deps;
+  }
+
+  public async handleFanInBarrier(campaignId: string): Promise<SharedBlackboard> {
+    return this.deps.mailbox.enqueue(campaignId, async () => {
+      const nowIso = toUtcIso(this.deps.clock.nowMs());
+      return this.deps.db.transaction(async (tx) => {
+        const row = await this.deps.campaignStateStore.requireCampaignRow(
+          tx,
+          campaignId,
+        );
+        const currentBlackboard = SharedBlackboardSchema.parse(
+          JSON.parse(row.blackboard_json),
+        );
+        if (row.status !== "ACTIVE") {
+          return currentBlackboard;
+        }
+        const authoritativeFacts =
+          this.deps.campaignStateStore.authoritativeVerifiedFacts(
+            row,
+            currentBlackboard,
+          );
+        const spec = CampaignSpecSchema.parse(JSON.parse(row.spec_json));
+        const checkpoints = await this.deps.checkpointRepo.listByCampaign(
+          tx,
+          campaignId,
+        );
+        const candidates: BestCandidate[] = [];
+        for (const cpRow of checkpoints) {
+          const checkpoint = CallCheckpointSchema.parse(
+            JSON.parse(cpRow.checkpoint_json),
+          );
+          if (Object.keys(checkpoint.facts).length === 0) {
+            continue;
+          }
+          const candidate = this.deps.candidateEvaluator.evaluate({
+            spec,
+            checkpoint,
+            blackboard: currentBlackboard,
+          });
+          if (candidate !== null) {
+            candidates.push(candidate);
+          }
+        }
+        const plugin = this.deps.pluginRegistry?.get(spec.plugin_id);
+        const winner =
+          plugin !== undefined
+            ? plugin.selectBestCandidate(spec, candidates)
+            : (this.deps.rankCandidates !== undefined
+                ? this.deps.rankCandidates(candidates)
+                : [...candidates].sort((a, b) => b.score - a.score))[0] ?? null;
+        if (winner === null) {
+          const failedBlackboard = buildSharedBlackboard({
+            campaignId,
+            status: "FAILED",
+            blackboardVersion: row.blackboard_version + 1,
+            bestCandidate: null,
+            lockState: { status: "UNLOCKED" },
+            verifiedUserFacts: authoritativeFacts,
+            activeCallCount: 0,
+            updatedAtIso: nowIso,
+          });
+          await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+            campaignId,
+            status: "FAILED",
+            blackboardVersion: failedBlackboard.blackboard_version,
+            blackboardJson: JSON.stringify(failedBlackboard),
+            verifiedUserFacts: authoritativeFacts,
+            updatedAtIso: nowIso,
+          });
+          const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
+          const failedEvent: CoordinatorEvent = {
+            type: "CAMPAIGN_COMPLETED",
+            campaign_id: campaignId,
+            status: "FAILED",
+            winning_call_id: null,
+            blackboard_version: failedBlackboard.blackboard_version,
+            reason: "NO_CONSTRAINT_SATISFYING_CANDIDATE",
+            occurred_at: nowIso,
+          };
+          await this.deps.campaignEventStore.append(
+            tx,
+            campaignId,
+            seq,
+            failedEvent,
+          );
+          this.deps.eventBus.publish(failedEvent);
+          this.deps.eventBus.publishBlackboard(failedBlackboard);
+          return failedBlackboard;
+        }
+
+        const nextBlackboard = buildSharedBlackboard({
+          campaignId,
+          status: "ACTIVE",
+          blackboardVersion: row.blackboard_version + 1,
+          bestCandidate: winner,
+          lockState: { status: "UNLOCKED" },
+          verifiedUserFacts: authoritativeFacts,
+          activeCallCount: currentBlackboard.active_call_count,
+          updatedAtIso: nowIso,
+        });
+        await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
+          campaignId,
+          status: "ACTIVE",
+          blackboardVersion: nextBlackboard.blackboard_version,
+          blackboardJson: JSON.stringify(nextBlackboard),
+          verifiedUserFacts: authoritativeFacts,
+          updatedAtIso: nowIso,
+        });
+        const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
+        const callbackEvent: CoordinatorEvent = {
+          type: "CALLBACK_SCHEDULED",
+          campaign_id: campaignId,
+          target_call_id: winner.target_call_id,
+          fire_at: nowIso,
+          reason:
+            spec.commit_authority === "REQUIRE_USER_APPROVAL"
+              ? "REQUIRE_USER_APPROVAL"
+              : "CONFIRM_COMMIT",
+          blackboard_version: nextBlackboard.blackboard_version,
+          occurred_at: nowIso,
+        };
+        await this.deps.campaignEventStore.append(
+          tx,
+          campaignId,
+          seq,
+          callbackEvent,
+        );
+        this.deps.eventBus.publish(callbackEvent);
+        this.deps.eventBus.publishBlackboard(nextBlackboard);
+        return nextBlackboard;
+      });
+    });
+  }
+}
