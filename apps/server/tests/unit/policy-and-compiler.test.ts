@@ -22,6 +22,7 @@ function makeValidSpec(overrides: Partial<CampaignSpec> = {}): CampaignSpec {
     campaign_id: 'cmp_test_001',
     plugin_id: 'quote-swarm',
     goal: 'Get brake pad replacement quotes under $400',
+    commit_mode: 'FIRST_MATCH',
     hard_constraints: [{ field: 'price_cents', operator: 'lte', value: 40_000 }],
     ranking_rules: [{ field: 'price_cents', direction: 'asc', weight: 1 }],
     hitl_policy: {

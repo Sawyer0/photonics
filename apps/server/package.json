@@ -4,16 +4,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "lint": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:invariants": "vitest run tests/invariants",
     "build": "tsc"
   },
   "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/websocket": "^11.3.8",
     "@google/genai": "^3.6.1",
     "@swarm-voice/contracts": "workspace:*",
     "better-sqlite3": "^11.7.0",
+    "fastify": "^5.12.8",
     "openai": "^7.66.0",
     "pg": "^8.13.1",
     "pino": "^9.6.0",

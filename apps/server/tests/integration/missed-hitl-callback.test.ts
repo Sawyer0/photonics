@@ -83,12 +83,7 @@ describe("Integration: Missed HITL callback flow", () => {
           created_at: harness.clock.now().toISOString(),
         }),
       );
-      const smsParser = new SmsFactParser({
-        llmGateway: {
-          generateStructured: async () => ({ vehicle_vin: "1HGCM82633A004352" }),
-        },
-        logger: harness.logger,
-      });
+      const smsParser = new SmsFactParser({ logger: harness.logger });
       const webhookIngestor = new WebhookIngestor({
         db: harness.db,
         clock: harness.clock,

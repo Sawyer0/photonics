@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import {
+  CreateSwarmRequestSchema,
+  InjectFactsRequestSchema,
+} from '@swarm-voice/contracts';
+import { z } from 'zod';
+import type { DbClient } from '../../infra/db/client.js';
+import {
+  CampaignNotFoundError,
+  PolicyViolationError,
+} from '../../infra/errors.js';
+import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import type { SwarmCoordinator } from '../../modules/coordinator/swarm-coordinator.js';
+import type { GoalCompilerService } from '../../modules/goal-compiler/goal-compiler.service.js';
+import type { PolicyGateService } from '../../modules/policy-gate/policy-gate.service.js';
+import { requireApiKeyAuth, type WsTicketStore } from '../auth.js';
+
+const SwarmIdParamsSchema = z.object({
+  id: z.string().min(1),
+});
+
+const TakeoverParamsSchema = z.object({
+  id: z.string().min(1),
+  callId: z.string().min(1),
+});
+
+const TakeoverBodySchema = z
+  .object({
+    user_endpoint: z.string().min(1).optional(),
+    conference_sid: z.string().min(1).optional(),
+    ai_participant_call_sid: z.string().min(1).optional(),
+  })
+  .optional();
+
+const CancelBodySchema = z
+  .object({
+    reason: z.string().min(1).optional(),
+  })
+  .optional();
+
+export interface SwarmsRoutesOptions {
+  readonly swarmApiKey: string;
+  readonly db: DbClient;
+  readonly coordinator: SwarmCoordinator;
+  readonly goalCompiler: GoalCompilerService;
+  readonly policyGate: PolicyGateService;
+  readonly wsTicketStore: WsTicketStore;
+  readonly twilioGateway: TwilioGateway;
+  readonly twilioFromNumber: string | undefined;
+  readonly publicBaseUrl: string;
+}
+
+export function registerSwarmsRoutes(
+  app: FastifyInstance,
+  options: SwarmsRoutesOptions,
+): void {
+  app.post('/v1/swarms', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const parsed = CreateSwarmRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new PolicyViolationError('Invalid CreateSwarmRequest payload', {
+        issues: parsed.error.issues,
+      });
+    }
+    const campaignId = `cmp_${randomUUID()}`;
+    const spec = await options.goalCompiler.compile({
+      campaign_id: campaignId,
+      plugin_id: parsed.data.plugin_id,
+      raw_goal: parsed.data.goal,
+      targets: parsed.data.targets,
+      ...(parsed.data.verified_user_facts !== undefined
+        ? { verified_user_facts: parsed.data.verified_user_facts }
+        : {}),
+      ...(parsed.data.hitl_policy !== undefined
+        ? { hitl_policy: parsed.data.hitl_policy }
+        : {}),
+      ...(parsed.data.max_concurrency !== undefined
+        ? { max_concurrency: parsed.data.max_concurrency }
+        : {}),
+    });
+    await options.db.transaction(async (tx) => {
+      await options.policyGate.validateCampaign(tx, spec);
+    });
+    const blackboard = await options.coordinator.createCampaign(spec);
+    return reply.status(201).send({
+      campaign_id: blackboard.campaign_id,
+      status: blackboard.status,
+      spec,
+    });
+  });
+
+  app.get('/v1/swarms/:id', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const { id } = SwarmIdParamsSchema.parse(request.params);
+    const blackboard = await options.coordinator.getBlackboard(id);
+    const replayed = await options.coordinator.replayCampaign(id);
+    const calls = Array.from(replayed.calls.values());
+    return reply.status(200).send({
+      blackboard,
+      calls,
+    });
+  });
+
+  app.post('/v1/swarms/:id/ws-ticket', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const { id } = SwarmIdParamsSchema.parse(request.params);
+    await options.coordinator.getBlackboard(id);
+    const issued = options.wsTicketStore.issue(id);
+    return reply.status(200).send({
+      ticket: issued.ticket,
+      expires_at: issued.expiresAt,
+    });
+  });
+
+  app.post('/v1/swarms/:id/facts', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const { id } = SwarmIdParamsSchema.parse(request.params);
+    const parsed = InjectFactsRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new PolicyViolationError('Invalid InjectFactsRequest payload', {
+        issues: parsed.error.issues,
+      });
+    }
+    await options.coordinator.applyVerifiedUserFacts(id, parsed.data.facts);
+    const blackboard = await options.coordinator.getBlackboard(id);
+    return reply.status(200).send({
+      campaign_id: blackboard.campaign_id,
+      blackboard_version: blackboard.blackboard_version,
+      verified_user_facts: blackboard.verified_user_facts,
+    });
+  });
+
+  app.post('/v1/swarms/:id/calls/:callId/takeover', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const { id, callId } = TakeoverParamsSchema.parse(request.params);
+    const body = TakeoverBodySchema.parse(request.body);
+    const replayed = await options.coordinator.replayCampaign(id);
+    const call =
+      replayed.calls.get(callId) ??
+      replayed.spec.targets.find((target) => target.id === callId);
+    if (!call) {
+      throw new CampaignNotFoundError(id);
+    }
+    const userPhone = body?.user_endpoint ?? replayed.spec.hitl_policy.user_phone;
+    if (!userPhone) {
+      throw new PolicyViolationError('No user_endpoint or hitl_policy.user_phone available');
+    }
+    const conferenceName = `swarm-${id}-${callId}`;
+    const bridged = await options.twilioGateway.bridgeUserTakeover({
+      conferenceName,
+      userPhone,
+      from: options.twilioFromNumber ?? '',
+      statusCallbackUrl: `${options.publicBaseUrl}/v1/webhooks/twilio/status`,
+    });
+    if (body?.conference_sid && body?.ai_participant_call_sid) {
+      await options.twilioGateway.disconnectParticipant({
+        conferenceSid: body.conference_sid,
+        callSid: body.ai_participant_call_sid,
+      });
+    }
+    return reply.status(200).send({
+      campaign_id: id,
+      target_call_id: callId,
+      conference_name: conferenceName,
+      user_participant_call_sid: bridged.callSid,
+    });
+  });
+
+  app.post('/v1/swarms/:id/cancel', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const { id } = SwarmIdParamsSchema.parse(request.params);
+    const body = CancelBodySchema.parse(request.body);
+    const blackboard = await options.coordinator.cancelCampaign(
+      id,
+      body?.reason ?? 'Cancelled by developer API',
+    );
+    return reply.status(200).send({
+      campaign_id: blackboard.campaign_id,
+      status: blackboard.status,
+    });
+  });
+}

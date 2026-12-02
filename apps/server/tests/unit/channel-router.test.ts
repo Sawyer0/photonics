@@ -11,6 +11,7 @@ import { SmsFactParser } from '../../src/modules/channel-router/sms-fact-parser.
 import { TimerScheduler } from '../../src/modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import type { SwarmCoordinator } from '../../src/modules/coordinator/swarm-coordinator.js';
+import type { HitlEscalatorService } from '../../src/modules/hitl-escalator/hitl-escalator.service.js';
 
 function createMockLogger(): Logger {
   return {
@@ -34,17 +35,12 @@ function createBlackboard(status: SharedBlackboard['status']): SharedBlackboard 
   return {
     campaign_id: 'cmp_1',
     status,
-    goal_summary: 'Book oil change',
     blackboard_version: 1,
+    directive: 'CONTINUE',
     verified_user_facts: {},
     best_candidate: null,
-    lock_state: {
-      locked: false,
-      holder_call_id: null,
-      lease_token: null,
-      lock_expires_at: null,
-    },
-    active_calls_count: 1,
+    lock_state: { status: 'UNLOCKED' },
+    active_call_count: 1,
     updated_at: '2026-12-02T12:00:00.000Z',
   };
 }
@@ -189,7 +185,7 @@ describe('channel-router', () => {
       .fn()
       .mockResolvedValueOnce(createBlackboard('ACTIVE'))
       .mockResolvedValueOnce(createBlackboard('BOOKED'))
-      .mockResolvedValueOnce(createBlackboard('AWAITING_CALLBACKS'));
+      .mockResolvedValueOnce(createBlackboard('ACTIVE'));
     const reportFact = vi.fn().mockResolvedValue(createBlackboard('ACTIVE'));
     const applyVerifiedUserFacts = vi.fn().mockResolvedValue(undefined);
     const scheduleCallback = vi.fn().mockResolvedValue(createBlackboard('ACTIVE'));
@@ -277,7 +273,7 @@ describe('channel-router', () => {
     } as unknown as TimerRepo;
 
     const checkRingTimeout = vi.fn().mockResolvedValue(true);
-    const hitlEscalator = { checkRingTimeout } as unknown as HitlEscalator;
+    const hitlEscalator = { checkRingTimeout } as unknown as HitlEscalatorService;
     const coordinator = {} as unknown as SwarmCoordinator;
 
     const scheduler = new TimerScheduler({

@@ -114,6 +114,7 @@ describe('CallActor & ConversationRelay protocol', () => {
     const assembled = assemblePrompt({
       goal: 'Book an oil change',
       targetName: 'Acme Auto',
+      targetCallId: 'call-1',
       hardConstraints: ['Max price 120 dollars'],
       turns,
       rollingSummary: 'Caller confirmed Tuesday availability. Pricing is under review.',

@@ -6,6 +6,7 @@ const SPEC: CampaignSpec = {
   campaign_id: "cmp_inv_02",
   plugin_id: "quote-swarm",
   goal: "Book cheapest tire rotation",
+  commit_mode: "FIRST_MATCH",
   hard_constraints: [{ field: "price", operator: "lte", value: 100 }],
   ranking_rules: [{ field: "price", direction: "asc", weight: 1 }],
   hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },

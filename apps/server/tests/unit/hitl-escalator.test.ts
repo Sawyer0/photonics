@@ -79,6 +79,7 @@ function createInMemoryHitlDeps(): {
     query: vi.fn(),
     execute: vi.fn(),
     transaction: async <T>(fn: (tx: never) => Promise<T>): Promise<T> => fn({} as never),
+    execRaw: vi.fn(),
     close: vi.fn(),
   };
 
