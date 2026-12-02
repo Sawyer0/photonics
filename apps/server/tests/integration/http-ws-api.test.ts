@@ -1,9 +1,13 @@
+import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { IdempotencyRepo } from '../../src/infra/db/repositories/idempotency.repo.js';
+import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
 import { createTwilioSignatureVerifier } from '../../src/infra/twilio/signature.js';
+import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
+import { SmsFactParser } from '../../src/modules/channel-router/sms-fact-parser.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import { GoalCompilerService } from '../../src/modules/goal-compiler/goal-compiler.service.js';
 import { PluginRegistry } from '../../src/modules/plugins/plugin-registry.js';
@@ -56,6 +60,16 @@ async function setupServer() {
     coordinator: harness.coordinator,
     logger: harness.logger,
   });
+  const inboundRouter = new InboundRouter({
+    db: harness.db,
+    clock: harness.clock,
+    routingRepo: new RoutingRepo(),
+    coordinator: harness.coordinator,
+    webhookIngestor,
+    smsFactParser: new SmsFactParser({ llmGateway: harness.llm, logger: harness.logger }),
+    conversationRelayWsUrl: 'wss://example.ngrok.io/v1/twilio/conversation-relay',
+    logger: harness.logger,
+  });
   const signatureVerifier = createTwilioSignatureVerifier('test-twilio-auth-token');
 
   const app = await buildApp({
@@ -67,6 +81,7 @@ async function setupServer() {
     goalCompiler,
     policyGate,
     webhookIngestor,
+    inboundRouter,
     twilioGateway: harness.twilio,
     signatureVerifier,
     eventBus: harness.eventBus,
@@ -239,5 +254,80 @@ describe('HTTP & WebSocket API integration', () => {
     });
     expect(takeoverRes.statusCode).toBe(200);
     expect(harness.twilio.outboundCalls.length).toBe(1);
+  });
+
+  it('wires /v1/webhooks/twilio/status, amd, and sms to WebhookIngestor and InboundRouter', async () => {
+    const { app } = await setupServer();
+
+    const sign = (path: string, params: Record<string, string>): string => {
+      const sorted = Object.keys(params).sort();
+      let data = `https://example.ngrok.io${path}`;
+      for (const k of sorted) {
+        data += `${k}${params[k]}`;
+      }
+      return createHmac('sha1', 'test-twilio-auth-token').update(data).digest('base64');
+    };
+
+    const statusParams = {
+      CallSid: 'CA_STATUS_1',
+      CallStatus: 'completed',
+      SequenceNumber: '1',
+    };
+    const statusRes1 = await app.inject({
+      method: 'POST',
+      url: '/v1/webhooks/twilio/status',
+      headers: {
+        'x-twilio-signature': sign('/v1/webhooks/twilio/status', statusParams),
+      },
+      payload: statusParams,
+    });
+    expect(statusRes1.statusCode).toBe(200);
+    expect(statusRes1.json()).toEqual({ accepted: true, duplicate: false });
+
+    const statusRes2 = await app.inject({
+      method: 'POST',
+      url: '/v1/webhooks/twilio/status',
+      headers: {
+        'x-twilio-signature': sign('/v1/webhooks/twilio/status', statusParams),
+      },
+      payload: statusParams,
+    });
+    expect(statusRes2.statusCode).toBe(200);
+    expect(statusRes2.json()).toEqual({ accepted: true, duplicate: true });
+
+    const amdParams = {
+      CallSid: 'CA_AMD_1',
+      CallStatus: 'in-progress',
+      AnsweredBy: 'human',
+      SequenceNumber: '1',
+    };
+    const amdRes = await app.inject({
+      method: 'POST',
+      url: '/v1/webhooks/twilio/amd',
+      headers: {
+        'x-twilio-signature': sign('/v1/webhooks/twilio/amd', amdParams),
+      },
+      payload: amdParams,
+    });
+    expect(amdRes.statusCode).toBe(200);
+    expect(amdRes.json()).toEqual({ accepted: true, duplicate: false });
+
+    const smsParams = {
+      MessageSid: 'SM_TEST_1',
+      From: '+15559998888',
+      To: '+15550000001',
+      Body: 'My DOB is 1990-01-01',
+    };
+    const smsRes = await app.inject({
+      method: 'POST',
+      url: '/v1/webhooks/twilio/sms',
+      headers: {
+        'x-twilio-signature': sign('/v1/webhooks/twilio/sms', smsParams),
+      },
+      payload: smsParams,
+    });
+    expect(smsRes.statusCode).toBe(200);
+    expect(smsRes.headers['content-type']).toContain('application/xml');
+    expect(smsRes.body).toContain('<Response></Response>');
   });
 });

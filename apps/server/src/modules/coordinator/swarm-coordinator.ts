@@ -194,7 +194,7 @@ export class SwarmCoordinator {
         }
 
         await this.appendEvent(tx, validatedSpec.campaign_id, 1, createdEvent);
-        if (validatedSpec.commit_mode === "COLLECT_AND_RANK") {
+        if (validatedSpec.fan_in_mode === "COLLECT_AND_RANK") {
           const barrierSec = validatedSpec.fan_in_barrier_sec ?? 60;
           const barrierFireAtIso = toUtcIso(nowMs + barrierSec * 1000);
           const pendingCallIds = validatedSpec.targets.map(
@@ -405,6 +405,10 @@ export class SwarmCoordinator {
         const currentBlackboard = SharedBlackboardSchema.parse(
           JSON.parse(existingRow.blackboard_json),
         );
+        const spec = CampaignSpecSchema.parse(JSON.parse(existingRow.spec_json));
+        if (spec.commit_authority === "READ_ONLY") {
+          return { granted: false, blackboard: currentBlackboard };
+        }
         const authoritativeFacts = authoritativeVerifiedFacts(existingRow, currentBlackboard);
 
         const lockedRow = await this.deps.campaignRepo.acquireCommitLock(tx, {
@@ -501,6 +505,10 @@ export class SwarmCoordinator {
         const currentBlackboard = SharedBlackboardSchema.parse(
           JSON.parse(existingRow.blackboard_json),
         );
+        const spec = CampaignSpecSchema.parse(JSON.parse(existingRow.spec_json));
+        if (spec.commit_authority === "READ_ONLY") {
+          return currentBlackboard;
+        }
         const authoritativeFacts = authoritativeVerifiedFacts(existingRow, currentBlackboard);
 
         const confirmedRow = await this.deps.campaignRepo.confirmCommit(tx, {
@@ -797,7 +805,7 @@ export class SwarmCoordinator {
           target_call_id: winner.target_call_id,
           fire_at: nowIso,
           reason:
-            spec.commit_mode === "REQUIRE_USER_APPROVAL"
+            spec.commit_authority === "REQUIRE_USER_APPROVAL"
               ? "REQUIRE_USER_APPROVAL"
               : "CONFIRM_COMMIT",
           blackboard_version: nextBlackboard.blackboard_version,

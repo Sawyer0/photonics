@@ -25,7 +25,8 @@ function makeBaseSpec(overrides: Partial<CampaignSpec> = {}): CampaignSpec {
       { id: "t3", name: "Bistro Three", phone: "+15551110003" },
     ],
     max_concurrency: 2,
-    commit_mode: "FIRST_MATCH",
+    fan_in_mode: "FIRST_MATCH",
+    commit_authority: "AUTO_COMMIT",
     ...overrides,
   };
 }
@@ -186,7 +187,7 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
     const harness = await createTestHarness();
     const rankSpec = makeBaseSpec({
       campaign_id: "camp_rank",
-      commit_mode: "COLLECT_AND_RANK",
+      fan_in_mode: "COLLECT_AND_RANK",
       fan_in_barrier_sec: 30,
     });
     await harness.coordinator.createCampaign(rankSpec);
@@ -206,7 +207,7 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
 
     const infoSpec = makeBaseSpec({
       campaign_id: "camp_info",
-      commit_mode: "INFO_ONLY",
+      fan_in_mode: "INFO_ONLY",
     });
     await harness.coordinator.createCampaign(infoSpec);
     const infoBb = await harness.coordinator.completeInfoOnly("camp_info");
@@ -214,7 +215,8 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
 
     const leaseSpec = makeBaseSpec({
       campaign_id: "camp_lease",
-      commit_mode: "FIRST_MATCH",
+      fan_in_mode: "FIRST_MATCH",
+    commit_authority: "AUTO_COMMIT",
     });
     await harness.coordinator.createCampaign(leaseSpec);
     await harness.coordinator.reportFact({

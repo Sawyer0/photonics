@@ -8,6 +8,7 @@ import { SwarmEngineError } from './infra/errors.js';
 import type { Logger } from './infra/logger.js';
 import type { TwilioSignatureVerifier } from './infra/twilio/signature.js';
 import type { TwilioGateway } from './infra/twilio/twilio-gateway.js';
+import type { InboundRouter } from './modules/channel-router/inbound-router.js';
 import type { WebhookIngestor } from './modules/channel-router/webhook-ingestor.js';
 import type { EventBus } from './modules/coordinator/event-bus.js';
 import type { SwarmCoordinator } from './modules/coordinator/swarm-coordinator.js';
@@ -29,6 +30,7 @@ export interface BuildAppOptions {
   readonly goalCompiler: GoalCompilerService;
   readonly policyGate: PolicyGateService;
   readonly webhookIngestor: WebhookIngestor;
+  readonly inboundRouter: InboundRouter;
   readonly twilioGateway: TwilioGateway;
   readonly signatureVerifier: TwilioSignatureVerifier;
   readonly eventBus: EventBus;
@@ -94,6 +96,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     publicBaseUrl: options.config.PUBLIC_BASE_URL,
     signatureVerifier: options.signatureVerifier,
     webhookIngestor: options.webhookIngestor,
+    inboundRouter: options.inboundRouter,
   });
   registerBrowserTokenRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,

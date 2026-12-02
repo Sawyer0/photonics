@@ -32,7 +32,8 @@ function makeCampaignSpec(): CampaignSpec {
       { id: "t3", name: "Bistro Three", phone: "+15551110003" },
     ],
     max_concurrency: 3,
-    commit_mode: "FIRST_MATCH",
+    fan_in_mode: "FIRST_MATCH",
+    commit_authority: "AUTO_COMMIT",
   };
 }
 

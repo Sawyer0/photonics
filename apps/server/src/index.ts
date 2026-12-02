@@ -7,6 +7,7 @@ import { CampaignRepo } from './infra/db/repositories/campaign.repo.js';
 import { CheckpointRepo } from './infra/db/repositories/checkpoint.repo.js';
 import { EventLogRepo } from './infra/db/repositories/event-log.repo.js';
 import { IdempotencyRepo } from './infra/db/repositories/idempotency.repo.js';
+import { RoutingRepo } from './infra/db/repositories/routing.repo.js';
 import { SuppressionRepo } from './infra/db/repositories/suppression.repo.js';
 import { TimerRepo } from './infra/db/repositories/timer.repo.js';
 import { SqliteClient } from './infra/db/sqlite-client.js';
@@ -16,6 +17,8 @@ import { OpenAIProvider } from './infra/llm/openai-provider.js';
 import { createLogger } from './infra/logger.js';
 import { createTwilioSignatureVerifier } from './infra/twilio/signature.js';
 import { TwilioClient } from './infra/twilio/twilio-client.js';
+import { InboundRouter } from './modules/channel-router/inbound-router.js';
+import { SmsFactParser } from './modules/channel-router/sms-fact-parser.js';
 import { WebhookIngestor } from './modules/channel-router/webhook-ingestor.js';
 import { CampaignMailbox } from './modules/coordinator/campaign-mailbox.js';
 import { EventBus } from './modules/coordinator/event-bus.js';
@@ -99,6 +102,16 @@ async function main(): Promise<void> {
     maxCallAttempts: config.MAX_CALL_ATTEMPTS,
     baseBackoffMs: config.RETRY_BASE_SEC * 1000,
   });
+  const inboundRouter = new InboundRouter({
+    db,
+    clock,
+    routingRepo: new RoutingRepo(),
+    coordinator,
+    webhookIngestor,
+    smsFactParser: new SmsFactParser({ llmGateway: llm, logger }),
+    conversationRelayWsUrl: `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/twilio/conversation-relay`,
+    logger,
+  });
 
   const app = await buildApp({
     config,
@@ -109,6 +122,7 @@ async function main(): Promise<void> {
     goalCompiler,
     policyGate,
     webhookIngestor,
+    inboundRouter,
     twilioGateway,
     signatureVerifier,
     eventBus,

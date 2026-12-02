@@ -55,13 +55,19 @@ export const TargetSpecSchema = z.object({
 });
 export type TargetSpec = z.infer<typeof TargetSpecSchema>;
 
-export const CommitModeSchema = z.enum([
+export const FanInModeSchema = z.enum([
   'FIRST_MATCH',
   'COLLECT_AND_RANK',
   'INFO_ONLY',
-  'REQUIRE_USER_APPROVAL',
 ]);
-export type CommitMode = z.infer<typeof CommitModeSchema>;
+export type FanInMode = z.infer<typeof FanInModeSchema>;
+
+export const CommitAuthoritySchema = z.enum([
+  'AUTO_COMMIT',
+  'REQUIRE_USER_APPROVAL',
+  'READ_ONLY',
+]);
+export type CommitAuthority = z.infer<typeof CommitAuthoritySchema>;
 
 export const CampaignSpecSchema = z.object({
   campaign_id: z.string().min(1),
@@ -74,7 +80,8 @@ export const CampaignSpecSchema = z.object({
   targets: z.array(TargetSpecSchema).min(1),
   verified_user_facts: z.record(z.string(), z.unknown()).optional(),
   max_concurrency: z.number().int().positive().max(20).default(5),
-  commit_mode: CommitModeSchema.default('FIRST_MATCH'),
+  fan_in_mode: FanInModeSchema.default('FIRST_MATCH'),
+  commit_authority: CommitAuthoritySchema.default('AUTO_COMMIT'),
   fan_in_barrier_sec: z.number().int().positive().optional(),
 });
 export type CampaignSpec = z.infer<typeof CampaignSpecSchema>;

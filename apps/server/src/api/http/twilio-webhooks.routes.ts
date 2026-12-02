@@ -2,10 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AuthError } from '../../infra/errors.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
-import {
-  twilioVoiceStatusSchema,
-  type WebhookIngestor,
-} from '../../modules/channel-router/webhook-ingestor.js';
+import type { InboundRouter } from '../../modules/channel-router/inbound-router.js';
+import type { WebhookIngestor } from '../../modules/channel-router/webhook-ingestor.js';
 
 const EmptyTwiml = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 
@@ -51,6 +49,19 @@ export interface TwilioWebhookRoutesOptions {
   readonly publicBaseUrl: string;
   readonly signatureVerifier: TwilioSignatureVerifier;
   readonly webhookIngestor: WebhookIngestor;
+  readonly inboundRouter: InboundRouter;
+}
+
+function extractContext(request: FastifyRequest, params: Record<string, string>) {
+  const query = (request.query ?? {}) as Record<string, string | undefined>;
+  const attemptRaw = query.attemptCount ?? query.attempt_count ?? params.attemptCount;
+  const attemptCount = attemptRaw !== undefined && Number.isFinite(Number(attemptRaw)) ? Number(attemptRaw) : 1;
+  return {
+    campaignId: query.campaignId ?? query.campaign_id ?? params.campaignId ?? '',
+    targetCallId: query.targetCallId ?? query.target_call_id ?? params.targetCallId ?? '',
+    attemptCount,
+    expiresAtIso: query.expiresAtIso ?? params.expiresAtIso ?? new Date(0).toISOString(),
+  };
 }
 
 export function registerTwilioWebhookRoutes(
@@ -58,8 +69,16 @@ export function registerTwilioWebhookRoutes(
   options: TwilioWebhookRoutesOptions,
 ): void {
   app.post('/v1/webhooks/twilio/voice', async (request, reply) => {
-    verifySignatureOrThrow(request, options.publicBaseUrl, options.signatureVerifier);
-    return reply.status(200).type('application/xml').send(EmptyTwiml);
+    const params = verifySignatureOrThrow(
+      request,
+      options.publicBaseUrl,
+      options.signatureVerifier,
+    );
+    const result = await options.inboundRouter.routeInboundCall({
+      fromNumber: params.From ?? '',
+      toNumber: params.To ?? '',
+    });
+    return reply.status(200).type('application/xml').send(result.twiml);
   });
 
   app.post('/v1/webhooks/twilio/status', async (request, reply) => {
@@ -68,8 +87,11 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
-    twilioVoiceStatusSchema.parse(params);
-    return reply.status(200).send({ accepted: true });
+    const result = await options.webhookIngestor.ingestVoiceStatus(
+      params,
+      extractContext(request, params),
+    );
+    return reply.status(200).send({ accepted: result.accepted, duplicate: result.duplicate });
   });
 
   app.post('/v1/webhooks/twilio/amd', async (request, reply) => {
@@ -78,16 +100,20 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
-    twilioVoiceStatusSchema.parse(params);
-    return reply.status(200).send({ accepted: true });
+    const result = await options.webhookIngestor.ingestVoiceStatus(
+      params,
+      extractContext(request, params),
+    );
+    return reply.status(200).send({ accepted: result.accepted, duplicate: result.duplicate });
   });
 
   app.post('/v1/webhooks/twilio/sms', async (request, reply) => {
-    verifySignatureOrThrow(
+    const params = verifySignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
     );
+    await options.inboundRouter.routeInboundSms(params);
     return reply.status(200).type('application/xml').send(EmptyTwiml);
   });
 }

@@ -1,4 +1,4 @@
-# photonics (`swarm-voice`)
+# Photonics
 
 A multi-agent outbound voice swarm coordinator, TypeScript SDK (`@swarm-voice/sdk`), and real-time control room (`@swarm-voice/web`) built on Twilio ConversationRelay, Fastify, and an append-only event log.
 
