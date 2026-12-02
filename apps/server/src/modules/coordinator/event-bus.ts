@@ -1,4 +1,5 @@
 import type { CoordinatorEvent, SharedBlackboard } from "@swarm-voice/contracts";
+import type { EventBackplane } from "../../infra/pubsub/event-backplane.js";
 
 export type CoordinatorEventListener = (event: CoordinatorEvent) => void;
 export type BlackboardListener = (blackboard: SharedBlackboard) => void;
@@ -7,6 +8,11 @@ export class EventBus {
   private readonly campaignListeners = new Map<string, Set<CoordinatorEventListener>>();
   private readonly blackboardListeners = new Map<string, Set<BlackboardListener>>();
   private readonly globalListeners = new Set<CoordinatorEventListener>();
+  private backplane: EventBackplane | null = null;
+
+  public setBackplane(backplane: EventBackplane): void {
+    this.backplane = backplane;
+  }
 
   public subscribe(campaignId: string, listener: CoordinatorEventListener): () => void {
     let set = this.campaignListeners.get(campaignId);
@@ -15,7 +21,9 @@ export class EventBus {
       this.campaignListeners.set(campaignId, set);
     }
     set.add(listener);
+    const unsubscribeBackplane = this.backplane?.subscribe(campaignId, listener);
     return () => {
+      unsubscribeBackplane?.();
       const current = this.campaignListeners.get(campaignId);
       if (current === undefined) {
         return;
@@ -71,6 +79,9 @@ export class EventBus {
     }
     for (const listener of this.globalListeners) {
       listener(event);
+    }
+    if (this.backplane !== null) {
+      void this.backplane.publish(event.campaign_id, event);
     }
   }
 }

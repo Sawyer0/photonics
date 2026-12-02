@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DbClient, DbTransaction } from "../client.js";
 
 export interface ScheduledTimerRow extends Record<string, unknown> {
@@ -9,6 +10,8 @@ export interface ScheduledTimerRow extends Record<string, unknown> {
   readonly fire_at: string;
   readonly status: string;
   readonly claimed_at: string | null;
+  readonly claim_token?: string | null;
+  readonly claim_expires_at?: string | null;
   readonly created_at: string;
 }
 
@@ -36,13 +39,18 @@ export class TimerRepo {
   public async claimDueTimers(
     db: DbClient,
     nowIso: string,
+    claimExpiresAtIso: string,
     limit: number = 20,
   ): Promise<readonly ScheduledTimerRow[]> {
     return db.transaction(async (tx) => {
       const lockClause = tx.dialect === "postgres" ? " FOR UPDATE SKIP LOCKED" : "";
       const due = await tx.query<ScheduledTimerRow>(
         `SELECT * FROM scheduled_timers
-         WHERE status = 'PENDING' AND fire_at <= $1
+         WHERE fire_at <= $1
+           AND (
+             status = 'PENDING'
+             OR (status = 'CLAIMED' AND (claim_expires_at IS NULL OR claim_expires_at <= $1))
+           )
          ORDER BY fire_at ASC
          LIMIT $2${lockClause}`,
         [nowIso, limit],
@@ -50,36 +58,76 @@ export class TimerRepo {
       if (due.length === 0) {
         return [];
       }
-      const placeholders = due.map((_, idx) => `$${idx + 2}`).join(", ");
+      const claimToken = randomUUID();
+      const placeholders = due.map((_, idx) => `$${idx + 4}`).join(", ");
       const ids = due.map((row) => row.timer_id);
       await tx.execute(
         `UPDATE scheduled_timers
-         SET status = 'CLAIMED', claimed_at = $1
+         SET status = 'CLAIMED',
+             claimed_at = $1,
+             claim_token = $2,
+             claim_expires_at = $3
          WHERE timer_id IN (${placeholders})`,
-        [nowIso, ...ids],
+        [nowIso, claimToken, claimExpiresAtIso, ...ids],
       );
       return due.map((row) => ({
         ...row,
         status: "CLAIMED",
         claimed_at: nowIso,
+        claim_token: claimToken,
+        claim_expires_at: claimExpiresAtIso,
       }));
     });
   }
 
-  public async markFired(tx: DbTransaction, timerId: string): Promise<void> {
-    await tx.execute(
+  public async markFired(
+    tx: DbTransaction,
+    timerId: string,
+    claimToken?: string,
+  ): Promise<boolean> {
+    if (claimToken !== undefined) {
+      const res = await tx.execute(
+        `UPDATE scheduled_timers
+         SET status = 'FIRED'
+         WHERE timer_id = $1 AND status = 'CLAIMED' AND claim_token = $2`,
+        [timerId, claimToken],
+      );
+      return res.rowCount > 0;
+    }
+    const res = await tx.execute(
       "UPDATE scheduled_timers SET status = 'FIRED' WHERE timer_id = $1",
       [timerId],
     );
+    return res.rowCount > 0;
   }
 
-  public async releaseClaim(tx: DbTransaction, timerId: string): Promise<void> {
-    await tx.execute(
+  public async releaseClaim(
+    tx: DbTransaction,
+    timerId: string,
+    claimToken?: string,
+  ): Promise<boolean> {
+    if (claimToken !== undefined) {
+      const res = await tx.execute(
+        `UPDATE scheduled_timers
+         SET status = 'PENDING',
+             claimed_at = NULL,
+             claim_token = NULL,
+             claim_expires_at = NULL
+         WHERE timer_id = $1 AND status = 'CLAIMED' AND claim_token = $2`,
+        [timerId, claimToken],
+      );
+      return res.rowCount > 0;
+    }
+    const res = await tx.execute(
       `UPDATE scheduled_timers
-       SET status = 'PENDING', claimed_at = NULL
+       SET status = 'PENDING',
+           claimed_at = NULL,
+           claim_token = NULL,
+           claim_expires_at = NULL
        WHERE timer_id = $1 AND status = 'CLAIMED'`,
       [timerId],
     );
+    return res.rowCount > 0;
   }
 
   public async cancelByCampaign(tx: DbTransaction, campaignId: string): Promise<void> {

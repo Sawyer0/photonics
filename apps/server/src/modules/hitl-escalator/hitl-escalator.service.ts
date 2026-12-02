@@ -1,14 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { toUtcIso, type Clock } from '../../infra/clock.js';
-import type { DbClient } from '../../infra/db/client.js';
+import type { DbClient, DbTransaction } from '../../infra/db/client.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
 import type { TimerRepo } from '../../infra/db/repositories/timer.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
-import {
-  ActiveHitlDials,
-  type WaitingBusinessLeg,
-} from './active-hitl-dials.js';
+import type { WaitingBusinessLeg } from './active-hitl-dials.js';
 import type {
   HitlCoordinatorPort,
   HitlEscalationRequest,
@@ -17,6 +14,20 @@ import type {
 } from './hitl-escalator-contracts.js';
 import { buildHitlEscalatedEvent } from './hitl-escalation-events.js';
 import { hashFactKeys, normalizeFactKeys } from './fact-key-normalizer.js';
+
+const HITL_DIAL_LEASE_MS = 20_000;
+
+interface CampaignDialRow extends Record<string, unknown> {
+  readonly active_hitl_call_sid: string | null;
+  readonly hitl_dial_lease_token: string | null;
+  readonly hitl_dial_expires_at: string | null;
+}
+
+interface WaitingCheckpointRow extends Record<string, unknown> {
+  readonly target_call_id: string;
+  readonly conference_name: string | null;
+  readonly twilio_call_sid: string | null;
+}
 
 export class HitlEscalatorService {
   private readonly clock: Clock;
@@ -30,7 +41,6 @@ export class HitlEscalatorService {
   private readonly twimlBaseUrl: string;
   private readonly statusCallbackUrl: string;
   private readonly ringTimeoutSec: number;
-  private readonly activeDials = new ActiveHitlDials();
 
   public constructor(options: HitlEscalatorOptions) {
     this.clock = options.clock;
@@ -47,13 +57,6 @@ export class HitlEscalatorService {
   }
 
   public async escalate(request: HitlEscalationRequest): Promise<HitlEscalationResult> {
-    return this.activeDials.withCampaignLock(
-      request.campaignId,
-      () => this.escalateLocked(request),
-    );
-  }
-
-  private async escalateLocked(request: HitlEscalationRequest): Promise<HitlEscalationResult> {
     const normalizedKeys = normalizeFactKeys(request.missingFactKeys);
     const factKeyHash = hashFactKeys(normalizedKeys);
     const nowIso = this.clock.now().toISOString();
@@ -71,31 +74,28 @@ export class HitlEscalatorService {
       hold: true,
     });
 
-    const { escalation, created } = await this.db.transaction(async (tx) =>
-      this.hitlRepo.findOrCreateOpen(tx, {
+    const leaseToken = randomUUID();
+    const leaseExpiresAtIso = toUtcIso(this.clock.nowMs() + HITL_DIAL_LEASE_MS);
+
+    const { escalation, created, claimed } = await this.db.transaction(async (tx) => {
+      const found = await this.hitlRepo.findOrCreateOpen(tx, {
         escalationId: candidateId,
         campaignId: request.campaignId,
         factKeyHash,
         missingFactKeysJson: JSON.stringify(normalizedKeys),
         targetCallId: request.targetCallId,
         nowIso,
-      }),
-    );
+      });
+      const leaseClaimed = await this.hitlRepo.claimDialLease(tx, {
+        campaignId: request.campaignId,
+        leaseToken,
+        nowIso,
+        expiresAt: leaseExpiresAtIso,
+      });
+      return { ...found, claimed: leaseClaimed };
+    });
 
-    const existingDial = this.activeDials.get(request.campaignId);
-    if (existingDial) {
-      this.activeDials.attach(
-        existingDial,
-        {
-          escalationId: escalation.escalation_id,
-          targetCallId: request.targetCallId,
-          conferenceSid: request.conferenceSid,
-          businessCallSid: request.businessCallSid,
-          missingFactKeys: normalizedKeys,
-          questionForUser: request.questionForUser,
-        },
-        created,
-      );
+    if (!claimed) {
       await this.coordinator.emitEvent(buildHitlEscalatedEvent({
         campaignId: request.campaignId,
         targetCallId: request.targetCallId,
@@ -125,6 +125,12 @@ export class HitlEscalatorService {
     const expiresAtIso = toUtcIso(expiresAtMs);
 
     await this.db.transaction(async (tx) => {
+      await this.hitlRepo.attachCallSidToDialLease(tx, {
+        campaignId: request.campaignId,
+        leaseToken,
+        callSid: dialResult.callSid,
+        nowIso,
+      });
       await this.hitlRepo.markRinging(
         tx,
         escalation.escalation_id,
@@ -142,29 +148,6 @@ export class HitlEscalatorService {
         claimed_at: null,
         created_at: nowIso,
       });
-    });
-
-    this.activeDials.set(request.campaignId, {
-      campaignId: request.campaignId,
-      userPhone: request.userPhone,
-      userCallSid: dialResult.callSid,
-      ringStartedAtMs,
-      expiresAtMs,
-      attachedEscalations: [
-        {
-          escalationId: escalation.escalation_id,
-          targetCallId: request.targetCallId,
-          missingFactKeys: normalizedKeys,
-          questionForUser: request.questionForUser,
-        },
-      ],
-      waitingLegs: [
-        {
-          targetCallId: request.targetCallId,
-          conferenceSid: request.conferenceSid,
-          businessCallSid: request.businessCallSid,
-        },
-      ],
     });
 
     await this.coordinator.emitEvent(buildHitlEscalatedEvent({
@@ -200,50 +183,166 @@ export class HitlEscalatorService {
     campaignId: string,
     facts: Record<string, unknown>,
   ): Promise<void> {
-    const activeDial = this.activeDials.get(campaignId);
-    if (!activeDial) {
+    const state = await this.db.transaction(async (tx) => {
+      const dial = await this.loadCampaignDialState(tx, campaignId);
+      const openEscalations = await this.hitlRepo.listOpenByCampaign(tx, campaignId);
+      const waitingLegs = await this.loadWaitingLegs(
+        tx,
+        campaignId,
+        openEscalations.map((item) => item.escalation_id),
+      );
+      return { dial, openEscalations, waitingLegs };
+    });
+
+    if (state.openEscalations.length === 0 && state.dial?.active_hitl_call_sid === null) {
       return;
     }
-    this.activeDials.delete(campaignId);
 
     const nowIso = this.clock.now().toISOString();
     await this.coordinator.applyVerifiedUserFacts(campaignId, facts);
 
     const factsJson = JSON.stringify(facts);
     await this.db.transaction(async (tx) => {
-      for (const item of activeDial.attachedEscalations) {
-        await this.hitlRepo.resolve(tx, item.escalationId, factsJson, nowIso);
+      for (const item of state.openEscalations) {
+        await this.hitlRepo.resolve(tx, item.escalation_id, factsJson, nowIso);
+      }
+      if (state.dial?.hitl_dial_lease_token) {
+        await this.hitlRepo.releaseDialLease(tx, {
+          campaignId,
+          leaseToken: state.dial.hitl_dial_lease_token,
+          nowIso,
+        });
       }
     });
 
-    await this.twilio.cancelCall(activeDial.userCallSid);
-    await this.unholdWaitingLegs(activeDial.waitingLegs);
+    if (state.dial?.active_hitl_call_sid) {
+      await this.twilio.cancelCall(state.dial.active_hitl_call_sid);
+    }
+    await this.unholdWaitingLegs(state.waitingLegs);
   }
 
   public async checkRingTimeout(campaignId: string): Promise<boolean> {
-    const activeDial = this.activeDials.get(campaignId);
-    if (!activeDial || this.clock.nowMs() < activeDial.expiresAtMs) {
+    const state = await this.db.transaction(async (tx) => {
+      const dial = await this.loadCampaignDialState(tx, campaignId);
+      const openEscalations = await this.hitlRepo.listOpenByCampaign(tx, campaignId);
+      const escalationIds = openEscalations.map((item) => item.escalation_id);
+      const waitingLegs = await this.loadWaitingLegs(tx, campaignId, escalationIds);
+      const waiterLists = await Promise.all(
+        openEscalations.map(async (item) => ({
+          escalation: item,
+          waiters: await this.hitlRepo.listWaiters(tx, item.escalation_id),
+        })),
+      );
+      return { dial, openEscalations, waitingLegs, waiterLists };
+    });
+
+    const leaseToken = state.dial?.hitl_dial_lease_token ?? null;
+    if (leaseToken === null && state.openEscalations.length === 0) {
       return false;
     }
-    this.activeDials.delete(campaignId);
 
-    await this.twilio.cancelCall(activeDial.userCallSid);
-    await this.unholdWaitingLegs(activeDial.waitingLegs);
+    const nowIso = this.clock.now().toISOString();
+    if (state.dial?.active_hitl_call_sid) {
+      await this.twilio.cancelCall(state.dial.active_hitl_call_sid);
+    }
+    await this.unholdWaitingLegs(state.waitingLegs);
 
-    for (const item of activeDial.attachedEscalations) {
-      await this.coordinator.checkpointAwaitingUserInfo({
-        campaignId,
-        targetCallId: item.targetCallId,
-        missingFactKeys: item.missingFactKeys,
+    if (leaseToken !== null) {
+      await this.db.transaction(async (tx) => {
+        await this.hitlRepo.releaseDialLease(tx, {
+          campaignId,
+          leaseToken,
+          nowIso,
+        });
       });
+    }
+
+    for (const entry of state.waiterLists) {
+      const missingFactKeys = this.parseFactKeys(entry.escalation.missing_fact_keys_json);
+      for (const waiter of entry.waiters) {
+        await this.coordinator.checkpointAwaitingUserInfo({
+          campaignId,
+          targetCallId: waiter.target_call_id,
+          missingFactKeys,
+        });
+      }
     }
 
     this.logger.info({ campaign_id: campaignId }, 'hitl_ring_timeout');
     return true;
   }
 
-  public getQueuedQuestions(campaignId: string): readonly string[] {
-    return this.activeDials.getQueuedQuestions(campaignId);
+  public async getQueuedQuestions(campaignId: string): Promise<readonly string[]> {
+    const openEscalations = await this.db.transaction(async (tx) =>
+      this.hitlRepo.listOpenByCampaign(tx, campaignId),
+    );
+    return openEscalations.map((item) => item.missing_fact_keys_json);
+  }
+
+  private async loadCampaignDialState(
+    tx: DbTransaction,
+    campaignId: string,
+  ): Promise<CampaignDialRow | undefined> {
+    const rows = await tx.query<CampaignDialRow>(
+      `SELECT active_hitl_call_sid, hitl_dial_lease_token, hitl_dial_expires_at
+       FROM campaigns
+       WHERE campaign_id = $1`,
+      [campaignId],
+    );
+    return rows[0];
+  }
+
+  private async loadWaitingLegs(
+    tx: DbTransaction,
+    campaignId: string,
+    escalationIds: readonly string[],
+  ): Promise<readonly WaitingBusinessLeg[]> {
+    if (escalationIds.length === 0) {
+      return [];
+    }
+    const waiterSets = await Promise.all(
+      escalationIds.map((id) => this.hitlRepo.listWaiters(tx, id)),
+    );
+    const targetCallIds = new Set<string>();
+    for (const list of waiterSets) {
+      for (const waiter of list) {
+        targetCallIds.add(waiter.target_call_id);
+      }
+    }
+    if (targetCallIds.size === 0) {
+      return [];
+    }
+    const rows = await tx.query<WaitingCheckpointRow>(
+      `SELECT target_call_id, conference_name, twilio_call_sid
+       FROM call_checkpoints
+       WHERE campaign_id = $1
+         AND conference_name IS NOT NULL
+         AND twilio_call_sid IS NOT NULL`,
+      [campaignId],
+    );
+    const legs: WaitingBusinessLeg[] = [];
+    for (const row of rows) {
+      if (
+        targetCallIds.has(row.target_call_id)
+        && row.conference_name !== null
+        && row.twilio_call_sid !== null
+      ) {
+        legs.push({
+          targetCallId: row.target_call_id,
+          conferenceSid: row.conference_name,
+          businessCallSid: row.twilio_call_sid,
+        });
+      }
+    }
+    return legs;
+  }
+
+  private parseFactKeys(rawJson: string): readonly string[] {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((item): item is string => typeof item === 'string');
   }
 
   private async handleOmittedPhoneFallback(

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { CoordinatorEvent } from '@swarm-voice/contracts';
 import type { EventBus } from '../../modules/coordinator/event-bus.js';
 import { verifyBearerApiKey, type WsTicketStore } from '../auth.js';
 
@@ -10,6 +11,7 @@ const SwarmWsParamsSchema = z.object({
 
 const SwarmWsQuerySchema = z.object({
   ticket: z.string().min(1).optional(),
+  after_seq: z.coerce.number().int().min(0).optional(),
 });
 
 function verifySubprotocolKey(
@@ -39,6 +41,10 @@ export interface SwarmEventsWsOptions {
   readonly swarmApiKey: string;
   readonly wsTicketStore: WsTicketStore;
   readonly eventBus: EventBus;
+  readonly replayEvents?: (
+    campaignId: string,
+    afterSeq: number,
+  ) => Promise<readonly CoordinatorEvent[]>;
 }
 
 export function registerSwarmEventsWs(
@@ -65,11 +71,23 @@ export function registerSwarmEventsWs(
       return;
     }
 
+    const afterSeq = queryParsed.success ? queryParsed.data.after_seq : undefined;
     const unsubscribe = options.eventBus.subscribe(campaignId, (event) => {
       if (socket.readyState === 1) {
         socket.send(JSON.stringify(event));
       }
     });
+
+    if (afterSeq !== undefined && options.replayEvents !== undefined) {
+      void options.replayEvents(campaignId, afterSeq).then((replayed) => {
+        if (socket.readyState !== 1) {
+          return;
+        }
+        for (const event of replayed) {
+          socket.send(JSON.stringify(event));
+        }
+      });
+    }
 
     socket.on('close', () => {
       unsubscribe();

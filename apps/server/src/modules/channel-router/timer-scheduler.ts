@@ -14,8 +14,11 @@ export interface TimerSchedulerOptions {
   readonly logger: Logger;
   readonly pollIntervalMs?: number;
   readonly batchLimit?: number;
+  readonly claimLeaseMs?: number;
   readonly onCallbackDue: (timer: ScheduledTimerRow) => Promise<void>;
 }
+
+const DEFAULT_CLAIM_LEASE_MS = 30_000;
 
 export class TimerScheduler {
   private readonly db: DbClient;
@@ -26,6 +29,7 @@ export class TimerScheduler {
   private readonly logger: Logger;
   private readonly pollIntervalMs: number;
   private readonly batchLimit: number;
+  private readonly claimLeaseMs: number;
   private readonly onCallbackDue: (timer: ScheduledTimerRow) => Promise<void>;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
@@ -39,6 +43,7 @@ export class TimerScheduler {
     this.logger = options.logger;
     this.pollIntervalMs = options.pollIntervalMs ?? 1000;
     this.batchLimit = options.batchLimit ?? 20;
+    this.claimLeaseMs = options.claimLeaseMs ?? DEFAULT_CLAIM_LEASE_MS;
     this.onCallbackDue = options.onCallbackDue;
   }
 
@@ -69,17 +74,34 @@ export class TimerScheduler {
     }
     this.ticking = true;
     try {
-      const nowIso = this.clock.now().toISOString();
-      const claimed = await this.timerRepo.claimDueTimers(this.db, nowIso, this.batchLimit);
+      const nowMs = this.clock.nowMs();
+      const nowIso = new Date(nowMs).toISOString();
+      const claimExpiresAtIso = new Date(nowMs + this.claimLeaseMs).toISOString();
+      const claimed = await this.timerRepo.claimDueTimers(
+        this.db,
+        nowIso,
+        claimExpiresAtIso,
+        this.batchLimit,
+      );
       for (const timer of claimed) {
+        const claimToken = timer.claim_token ?? undefined;
         try {
           await this.dispatchTimer(timer);
-          await this.db.transaction(async (tx) => {
-            await this.timerRepo.markFired(tx, timer.timer_id);
+          const fired = await this.db.transaction(async (tx) => {
+            return this.timerRepo.markFired(tx, timer.timer_id, claimToken);
           });
+          if (!fired) {
+            this.logger.warn(
+              {
+                event: 'timer_claim_lost_before_mark_fired',
+                timer_id: timer.timer_id,
+              },
+              'Timer claim was superseded before markFired',
+            );
+          }
         } catch (err: unknown) {
           await this.db.transaction(async (tx) => {
-            await this.timerRepo.releaseClaim(tx, timer.timer_id);
+            await this.timerRepo.releaseClaim(tx, timer.timer_id, claimToken);
           });
           this.logger.error(
             { err, event: 'scheduled_timer_dispatch_failed', timer_id: timer.timer_id },
