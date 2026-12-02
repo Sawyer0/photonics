@@ -264,4 +264,78 @@ describe('SwarmClient & SwarmHandle', () => {
     await expect(handle.connect()).resolves.toBeUndefined();
     handle.close();
   });
+
+  it('sends generated and caller-provided Idempotency-Key headers on mutations', async () => {
+    const seenKeys: string[] = [];
+    const seenBodies: unknown[] = [];
+
+    const mockFetch: typeof fetch = async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      const key = headers.get('Idempotency-Key');
+      if (key !== null) {
+        seenKeys.push(key);
+      }
+      if (typeof init?.body === 'string') {
+        seenBodies.push(JSON.parse(init.body));
+      }
+      return new Response(
+        JSON.stringify({
+          campaign_id: 'cmp_1',
+          status: 'ACTIVE',
+          spec: {
+            campaign_id: 'cmp_1',
+            plugin_id: 'appointment_booking',
+            goal: 'Book haircut',
+            targets: [{ id: 't1', name: 'Salon', phone: '+15551112222' }],
+            hitl_policy: {
+              mode: 'CALL_OR_SMS',
+              user_phone: '+15559998888',
+              ring_timeout_sec: 14,
+              allow_proactive_sms: true,
+            },
+            max_concurrency: 5,
+            stt_hints: [],
+            fan_in_mode: 'FIRST_MATCH',
+            commit_authority: 'AUTO_COMMIT',
+            fan_in_barrier_sec: 20,
+            hard_constraints: [],
+            soft_preferences: [],
+            ranking_rules: [],
+            verified_user_facts: {},
+          },
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const client = new SwarmClient({
+      baseUrl: 'http://localhost:3000',
+      apiKey: 'sk-test-key',
+      fetchFn: mockFetch,
+    });
+
+    await client.createSwarm({
+      plugin_id: 'appointment_booking',
+      goal: 'Book haircut',
+      targets: [{ id: 't1', name: 'Salon', phone: '+15551112222' }],
+    });
+    expect(seenKeys[0]).toMatch(/^[0-9a-f-]{36}$/i);
+
+    await client.createSwarm(
+      {
+        plugin_id: 'appointment_booking',
+        goal: 'Book haircut',
+        targets: [{ id: 't1', name: 'Salon', phone: '+15551112222' }],
+      },
+      { idempotencyKey: 'caller-retry-key-1' },
+    );
+    expect(seenKeys[1]).toBe('caller-retry-key-1');
+
+    await client.takeoverCall('cmp_1', 't1', {
+      conference_sid: 'CF123',
+      idempotencyKey: 'caller-takeover-key-1',
+    });
+    expect(seenKeys[2]).toBe('caller-takeover-key-1');
+    expect(seenBodies[2]).toEqual({ conference_sid: 'CF123' });
+  });
 });

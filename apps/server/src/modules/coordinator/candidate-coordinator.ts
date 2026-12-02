@@ -194,9 +194,15 @@ export class CandidateCoordinator {
   public async approveCandidate(
     campaignId: string,
     targetCallId: string,
+    idempotencyKey?: string,
   ): Promise<SharedBlackboard> {
     return this.deps.commandProcessor.execute(
-      { campaignId, commandType: "RECOMPUTE_BEST_CANDIDATE", input: { campaignId } },
+      {
+        campaignId,
+        commandType: "RECOMPUTE_BEST_CANDIDATE",
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        input: { campaignId, targetCallId },
+      },
       async () => {
       const nowIso = this.deps.clock.now().toISOString();
       let updatedEvent: CoordinatorEvent | null = null;

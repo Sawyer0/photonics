@@ -24,7 +24,11 @@ export interface SwarmClientOptions {
   webSocketFactory?: (url: string) => WebSocket;
 }
 
-export interface TakeoverCallOptions {
+export interface MutationRequestOptions {
+  idempotencyKey?: string;
+}
+
+export interface TakeoverCallOptions extends MutationRequestOptions {
   user_endpoint?: string;
   conference_sid?: string;
   ai_participant_call_sid?: string;
@@ -59,9 +63,13 @@ export class SwarmClient {
     this.webSocketFactory = options.webSocketFactory;
   }
 
-  async createSwarm(input: CreateSwarmRequest): Promise<CreateSwarmResponse> {
+  async createSwarm(
+    input: CreateSwarmRequest,
+    options?: MutationRequestOptions,
+  ): Promise<CreateSwarmResponse> {
     const validated = CreateSwarmRequestSchema.parse(input);
-    const data = await this.requestJson('POST', '/v1/swarms', validated);
+    const idempotencyKey = options?.idempotencyKey ?? globalThis.crypto.randomUUID();
+    const data = await this.requestJson('POST', '/v1/swarms', validated, idempotencyKey);
     return CreateSwarmResponseSchema.parse(data);
   }
 
@@ -74,10 +82,12 @@ export class SwarmClient {
   async injectFacts(
     campaignId: string,
     input: InjectFactsRequest,
+    options?: MutationRequestOptions,
   ): Promise<InjectFactsResponse> {
     const validated = InjectFactsRequestSchema.parse(input);
+    const idempotencyKey = options?.idempotencyKey ?? globalThis.crypto.randomUUID();
     const path = `/v1/swarms/${encodeURIComponent(campaignId)}/facts`;
-    const data = await this.requestJson('POST', path, validated);
+    const data = await this.requestJson('POST', path, validated, idempotencyKey);
     return InjectFactsResponseSchema.parse(data);
   }
 
@@ -86,26 +96,34 @@ export class SwarmClient {
     callId: string,
     options: TakeoverCallOptions = {},
   ): Promise<void> {
+    const { idempotencyKey: providedKey, ...body } = options;
+    const idempotencyKey = providedKey ?? globalThis.crypto.randomUUID();
     const path =
       `/v1/swarms/${encodeURIComponent(campaignId)}` +
       `/calls/${encodeURIComponent(callId)}/takeover`;
-    await this.requestJson('POST', path, options);
+    await this.requestJson('POST', path, body, idempotencyKey);
   }
 
   async approveCandidate(
     campaignId: string,
     targetCallId: string,
+    options?: MutationRequestOptions,
   ): Promise<void> {
     const body: ApproveCandidateRequest = { target_call_id: targetCallId };
     const validated = ApproveCandidateRequestSchema.parse(body);
+    const idempotencyKey = options?.idempotencyKey ?? globalThis.crypto.randomUUID();
     const path = `/v1/swarms/${encodeURIComponent(campaignId)}/approval`;
-    const data = await this.requestJson('POST', path, validated);
+    const data = await this.requestJson('POST', path, validated, idempotencyKey);
     SharedBlackboardSchema.parse(data);
   }
 
-  async cancelSwarm(campaignId: string): Promise<void> {
+  async cancelSwarm(
+    campaignId: string,
+    options?: MutationRequestOptions,
+  ): Promise<void> {
+    const idempotencyKey = options?.idempotencyKey ?? globalThis.crypto.randomUUID();
     const path = `/v1/swarms/${encodeURIComponent(campaignId)}/cancel`;
-    await this.requestJson('POST', path, {});
+    await this.requestJson('POST', path, {}, idempotencyKey);
   }
 
   subscribe(campaignId: string): SwarmHandle {
@@ -124,10 +142,14 @@ export class SwarmClient {
     method: 'GET' | 'POST',
     path: string,
     body?: unknown,
+    idempotencyKey?: string,
   ): Promise<unknown> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.apiKey}`,
     };
+    if (idempotencyKey !== undefined) {
+      headers['Idempotency-Key'] = idempotencyKey;
+    }
     const init: RequestInit = {
       method,
       headers,

@@ -42,6 +42,17 @@ const CancelBodySchema = z
   })
   .optional();
 
+function requireIdempotencyKey(header: string | string[] | undefined): string {
+  if (typeof header !== 'string') {
+    throw new PolicyViolationError('Missing or invalid Idempotency-Key header');
+  }
+  const trimmed = header.trim();
+  if (trimmed.length === 0) {
+    throw new PolicyViolationError('Missing or invalid Idempotency-Key header');
+  }
+  return trimmed;
+}
+
 export interface SwarmsRoutesOptions {
   readonly swarmApiKey: string;
   readonly db: DbClient;
@@ -60,6 +71,7 @@ export function registerSwarmsRoutes(
 ): void {
   app.post('/v1/swarms', async (request, reply) => {
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key']);
     const parsed = CreateSwarmRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new PolicyViolationError('Invalid CreateSwarmRequest payload', {
@@ -97,11 +109,19 @@ export function registerSwarmsRoutes(
     await options.db.transaction(async (tx) => {
       await options.policyGate.validateCampaign(tx, spec);
     });
-    const blackboard = await options.coordinator.createCampaign(spec);
+    const blackboard = await options.coordinator.createCampaign(
+      spec,
+      idempotencyKey,
+      parsed.data,
+    );
+    const persistedSpec =
+      blackboard.campaign_id === campaignId
+        ? spec
+        : await options.coordinator.getCampaignSpec(blackboard.campaign_id);
     return reply.status(201).send({
       campaign_id: blackboard.campaign_id,
       status: blackboard.status,
-      spec,
+      spec: persistedSpec,
     });
   });
 
@@ -135,6 +155,7 @@ export function registerSwarmsRoutes(
 
   app.post('/v1/swarms/:id/facts', async (request, reply) => {
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key']);
     const { id } = SwarmIdParamsSchema.parse(request.params);
     const parsed = InjectFactsRequestSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -142,7 +163,11 @@ export function registerSwarmsRoutes(
         issues: parsed.error.issues,
       });
     }
-    await options.coordinator.applyVerifiedUserFacts(id, parsed.data.facts);
+    await options.coordinator.applyVerifiedUserFacts(
+      id,
+      parsed.data.facts,
+      idempotencyKey,
+    );
     const blackboard = await options.coordinator.getBlackboard(id);
     return reply.status(200).send({
       campaign_id: blackboard.campaign_id,
@@ -153,6 +178,7 @@ export function registerSwarmsRoutes(
 
   app.post('/v1/swarms/:id/approval', async (request, reply) => {
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key']);
     const { id } = SwarmIdParamsSchema.parse(request.params);
     const parsed = ApproveCandidateRequestSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -163,55 +189,72 @@ export function registerSwarmsRoutes(
     const blackboard = await options.coordinator.approveCandidate(
       id,
       parsed.data.target_call_id,
+      idempotencyKey,
     );
     return reply.status(200).send(blackboard);
   });
 
   app.post('/v1/swarms/:id/calls/:callId/takeover', async (request, reply) => {
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key']);
     const { id, callId } = TakeoverParamsSchema.parse(request.params);
     const body = TakeoverBodySchema.parse(request.body);
-    const replayed = await options.coordinator.replayCampaign(id);
-    const call =
-      replayed.calls.get(callId) ??
-      replayed.spec.targets.find((target) => target.id === callId);
-    if (!call) {
-      throw new CampaignNotFoundError(id);
-    }
-    const userPhone = body?.user_endpoint ?? replayed.spec.hitl_policy.user_phone;
-    if (!userPhone) {
-      throw new PolicyViolationError('No user_endpoint or hitl_policy.user_phone available');
-    }
-    const checkpoint = await new CheckpointRepo().findById(options.db, callId);
-    const conferenceName = checkpoint?.conference_name ?? `${id}:${callId}`;
-    const bridged = await options.twilioGateway.bridgeUserTakeover({
-      conferenceName,
-      userPhone,
-      from: options.twilioFromNumber ?? '',
-      statusCallbackUrl: `${options.publicBaseUrl}/v1/webhooks/twilio/status`,
-    });
-    const aiCallSid = body?.ai_participant_call_sid;
-    if (typeof aiCallSid === 'string' && aiCallSid.length > 0) {
-      await options.twilioGateway.disconnectParticipant({
-        conferenceSid: body?.conference_sid ?? conferenceName,
-        callSid: aiCallSid,
-      });
-    }
-    return reply.status(200).send({
-      campaign_id: id,
-      target_call_id: callId,
-      conference_name: conferenceName,
-      user_participant_call_sid: bridged.callSid,
-    });
+    const result = await options.coordinator.executeIdempotentAction(
+      {
+        campaignId: id,
+        commandType: 'TAKEOVER_CALL',
+        idempotencyKey,
+        input: { campaignId: id, callId, body: body ?? null },
+      },
+      async () => {
+        const replayed = await options.coordinator.replayCampaign(id);
+        const call =
+          replayed.calls.get(callId) ??
+          replayed.spec.targets.find((target) => target.id === callId);
+        if (!call) {
+          throw new CampaignNotFoundError(id);
+        }
+        const userPhone = body?.user_endpoint ?? replayed.spec.hitl_policy.user_phone;
+        if (!userPhone) {
+          throw new PolicyViolationError(
+            'No user_endpoint or hitl_policy.user_phone available',
+          );
+        }
+        const checkpoint = await new CheckpointRepo().findById(options.db, callId);
+        const conferenceName = checkpoint?.conference_name ?? `${id}:${callId}`;
+        const bridged = await options.twilioGateway.bridgeUserTakeover({
+          conferenceName,
+          userPhone,
+          from: options.twilioFromNumber ?? '',
+          statusCallbackUrl: `${options.publicBaseUrl}/v1/webhooks/twilio/status`,
+        });
+        const aiCallSid = body?.ai_participant_call_sid;
+        if (typeof aiCallSid === 'string' && aiCallSid.length > 0) {
+          await options.twilioGateway.disconnectParticipant({
+            conferenceSid: body?.conference_sid ?? conferenceName,
+            callSid: aiCallSid,
+          });
+        }
+        return {
+          campaign_id: id,
+          target_call_id: callId,
+          conference_name: conferenceName,
+          user_participant_call_sid: bridged.callSid,
+        };
+      },
+    );
+    return reply.status(200).send(result);
   });
 
   app.post('/v1/swarms/:id/cancel', async (request, reply) => {
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key']);
     const { id } = SwarmIdParamsSchema.parse(request.params);
     const body = CancelBodySchema.parse(request.body);
     const blackboard = await options.coordinator.cancelCampaign(
       id,
       body?.reason ?? 'Cancelled by developer API',
+      idempotencyKey,
     );
     return reply.status(200).send({
       campaign_id: blackboard.campaign_id,

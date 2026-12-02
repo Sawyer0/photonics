@@ -40,11 +40,13 @@ export class VerifiedFactsCoordinator {
   public async applyVerifiedUserFacts(
     campaignId: string,
     facts: Record<string, unknown>,
+    idempotencyKey?: string,
   ): Promise<void> {
     await this.deps.commandProcessor.execute(
       {
         campaignId,
         commandType: "UPDATE_VERIFIED_FACTS",
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
         input: { campaignId, facts },
       },
       async () => {

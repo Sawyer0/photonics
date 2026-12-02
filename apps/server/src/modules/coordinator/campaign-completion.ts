@@ -32,9 +32,15 @@ export class CampaignCompletion {
   public async cancelCampaign(
     campaignId: string,
     reason: string = "USER_CANCELLED",
+    idempotencyKey?: string,
   ): Promise<SharedBlackboard> {
     return this.deps.commandProcessor.execute(
-      { campaignId, commandType: "COMPLETE_INFO_ONLY", input: { campaignId } },
+      {
+        campaignId,
+        commandType: "COMPLETE_INFO_ONLY",
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        input: { campaignId, reason },
+      },
       async () => {
       const nowIso = this.deps.clock.now().toISOString();
       let completedEvent: CoordinatorEvent | null = null;

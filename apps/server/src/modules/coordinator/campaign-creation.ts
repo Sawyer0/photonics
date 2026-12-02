@@ -43,13 +43,18 @@ export class CampaignCreation {
     this.deps = deps;
   }
 
-  public async createCampaign(spec: CampaignSpec): Promise<SharedBlackboard> {
+  public async createCampaign(
+    spec: CampaignSpec,
+    idempotencyKey?: string,
+    idempotencyInput?: unknown,
+  ): Promise<SharedBlackboard> {
     const validatedSpec = CampaignSpecSchema.parse(spec);
     return this.deps.commandProcessor.execute(
       {
         campaignId: validatedSpec.campaign_id,
         commandType: "CREATE_CAMPAIGN",
-        input: validatedSpec,
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        input: idempotencyInput ?? validatedSpec,
       },
       async () => {
       const nowMs = this.deps.clock.nowMs();

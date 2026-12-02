@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { toUtcIso, type Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
+import { LockConflictError } from "../../infra/errors.js";
 import type {
   CampaignCommandRow,
   CommandInboxRepo,
@@ -67,7 +68,7 @@ export class CommandProcessor {
     });
 
     if (accepted.status === "CONFLICT") {
-      throw new Error(
+      throw new LockConflictError(
         `Idempotency conflict for key ${idempotencyKey} on campaign ${params.campaignId}`,
       );
     }

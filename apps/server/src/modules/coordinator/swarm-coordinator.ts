@@ -144,8 +144,12 @@ export class SwarmCoordinator {
     });
   }
 
-  public async createCampaign(spec: CampaignSpec): Promise<SharedBlackboard> {
-    return this.campaignCreation.createCampaign(spec);
+  public async createCampaign(
+    spec: CampaignSpec,
+    idempotencyKey?: string,
+    idempotencyInput?: unknown,
+  ): Promise<SharedBlackboard> {
+    return this.campaignCreation.createCampaign(spec, idempotencyKey, idempotencyInput);
   }
 
   public async reportFact(params: ReportFactParams): Promise<SharedBlackboard> {
@@ -169,8 +173,9 @@ export class SwarmCoordinator {
   public async cancelCampaign(
     campaignId: string,
     reason: string = "USER_CANCELLED",
+    idempotencyKey?: string,
   ): Promise<SharedBlackboard> {
-    return this.campaignCompletion.cancelCampaign(campaignId, reason);
+    return this.campaignCompletion.cancelCampaign(campaignId, reason, idempotencyKey);
   }
 
   public async handleFanInBarrier(campaignId: string): Promise<SharedBlackboard> {
@@ -212,15 +217,37 @@ export class SwarmCoordinator {
   public async applyVerifiedUserFacts(
     campaignId: string,
     facts: Record<string, unknown>,
+    idempotencyKey?: string,
   ): Promise<void> {
-    return this.verifiedFactsCoordinator.applyVerifiedUserFacts(campaignId, facts);
+    return this.verifiedFactsCoordinator.applyVerifiedUserFacts(
+      campaignId,
+      facts,
+      idempotencyKey,
+    );
   }
 
   public async approveCandidate(
     campaignId: string,
     targetCallId: string,
+    idempotencyKey?: string,
   ): Promise<SharedBlackboard> {
-    return this.candidateCoordinator.approveCandidate(campaignId, targetCallId);
+    return this.candidateCoordinator.approveCandidate(
+      campaignId,
+      targetCallId,
+      idempotencyKey,
+    );
+  }
+
+  public async executeIdempotentAction<T>(
+    params: {
+      readonly campaignId: string;
+      readonly commandType: string;
+      readonly idempotencyKey: string;
+      readonly input: unknown;
+    },
+    action: () => Promise<T>,
+  ): Promise<T> {
+    return this.deps.commandProcessor.execute(params, action);
   }
 
   public async checkpointAwaitingUserInfo(params: {
