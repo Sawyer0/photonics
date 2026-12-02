@@ -174,6 +174,14 @@ describe('HTTP and WebSocket swarm API integration', () => {
     const server = await setupServer();
     cleanups.push(server.close);
     const { app, harness } = server;
+    const compiledSpec = {
+      hard_constraints: [],
+      soft_preferences: [],
+      ranking_rules: [],
+    };
+    harness.llm.enqueueStructuredResponse(compiledSpec);
+    harness.llm.enqueueStructuredResponse(compiledSpec);
+    harness.llm.enqueueStructuredResponse(compiledSpec);
     const authHeaders = { authorization: `Bearer ${TEST_API_KEY}` };
     const createPayload = {
       plugin_id: 'appointment_booking',
