@@ -227,7 +227,6 @@ export class HitlEscalatorService {
     }
     this.activeDials.delete(campaignId);
 
-    const nowIso = this.clock.now().toISOString();
     await this.twilio.cancelCall(activeDial.userCallSid);
     await this.unholdWaitingLegs(activeDial.waitingLegs);
 
@@ -238,21 +237,6 @@ export class HitlEscalatorService {
         missingFactKeys: item.missingFactKeys,
       });
     }
-
-    await this.db.transaction(async (tx) => {
-      for (const item of activeDial.attachedEscalations) {
-        await this.hitlRepo.markSmsSent(tx, item.escalationId, nowIso);
-      }
-    });
-
-    const questions = activeDial.attachedEscalations.map((item) => item.questionForUser);
-    const numbered = questions.map((q, i) => `${String(i + 1)}. ${q}`).join('\n');
-    const smsBody = `Swarm needs info to continue:\n${numbered}`;
-    await this.twilio.sendSms({
-      to: activeDial.userPhone,
-      from: this.fromNumber,
-      body: smsBody,
-    });
 
     this.logger.info({ campaign_id: campaignId }, 'hitl_ring_timeout');
     return true;

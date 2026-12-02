@@ -144,4 +144,70 @@ export class OutboxRepo {
     );
     return res.rowCount === 1;
   }
+
+  public async findById(
+    tx: DbTransaction | DbClient,
+    effectId: string,
+  ): Promise<EffectOutboxRow | null> {
+    const rows = await tx.query<EffectOutboxRow>(
+      `SELECT * FROM effect_outbox WHERE effect_id = $1`,
+      [effectId],
+    );
+    return rows[0] ?? null;
+  }
+
+  public async findByCampaign(
+    tx: DbTransaction | DbClient,
+    campaignId: string,
+  ): Promise<readonly EffectOutboxRow[]> {
+    return tx.query<EffectOutboxRow>(
+      `SELECT * FROM effect_outbox WHERE campaign_id = $1 ORDER BY created_at ASC`,
+      [campaignId],
+    );
+  }
+
+  public async findUnresolved(
+    tx: DbTransaction | DbClient,
+    limit = 50,
+  ): Promise<readonly EffectOutboxRow[]> {
+    return tx.query<EffectOutboxRow>(
+      `SELECT * FROM effect_outbox
+       WHERE status = 'UNRESOLVED'
+       ORDER BY updated_at ASC
+       LIMIT $1`,
+      [limit],
+    );
+  }
+
+  public async reconcileOutcome(
+    tx: DbTransaction,
+    params: {
+      readonly effectId: string;
+      readonly providerRef: string | null;
+      readonly status: "DISPATCHED" | "FAILED";
+      readonly errorMessage: string | null;
+      readonly nowIso: string;
+    },
+  ): Promise<boolean> {
+    const dispatchedAt = params.status === "DISPATCHED" ? params.nowIso : null;
+    const res = await tx.execute(
+      `UPDATE effect_outbox
+       SET status = $1,
+           provider_ref = COALESCE($2, provider_ref),
+           error_message = $3,
+           dispatched_at = COALESCE($4, dispatched_at),
+           updated_at = $5
+       WHERE effect_id = $6
+         AND status IN ('CLAIMED', 'UNRESOLVED', 'PENDING')`,
+      [
+        params.status,
+        params.providerRef,
+        params.errorMessage,
+        dispatchedAt,
+        params.nowIso,
+        params.effectId,
+      ],
+    );
+    return res.rowCount === 1;
+  }
 }
