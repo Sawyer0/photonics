@@ -69,11 +69,31 @@ export const CommitAuthoritySchema = z.enum([
 ]);
 export type CommitAuthority = z.infer<typeof CommitAuthoritySchema>;
 
+export const ValueFormatSchema = z.enum([
+  'currency_usd',
+  'time_24h',
+  'duration_min',
+  'number',
+  'iso_datetime',
+  'boolean',
+  'string',
+]);
+export type ValueFormat = z.infer<typeof ValueFormatSchema>;
+
+export const ExtractFieldSchema = z.object({
+  key: z.string().min(1),
+  required: z.boolean().default(true),
+  value_format: ValueFormatSchema.optional(),
+  unit_note: z.string().min(1).optional(),
+});
+export type ExtractField = z.infer<typeof ExtractFieldSchema>;
+
 export const CampaignSpecSchema = z.object({
   campaign_id: z.string().min(1),
   plugin_id: z.string().min(1),
   goal: z.string().min(1),
   stt_hints: z.array(z.string().min(1)).max(10).optional(),
+  extract_fields: z.array(ExtractFieldSchema).optional(),
   hard_constraints: z.array(HardConstraintSchema),
   ranking_rules: z.array(RankingRuleSchema),
   hitl_policy: HitlPolicySchema,
@@ -83,5 +103,6 @@ export const CampaignSpecSchema = z.object({
   fan_in_mode: FanInModeSchema.default('FIRST_MATCH'),
   commit_authority: CommitAuthoritySchema.default('AUTO_COMMIT'),
   fan_in_barrier_sec: z.number().int().positive().optional(),
+  twilio_from_number: z.string().min(1).optional(),
 });
 export type CampaignSpec = z.infer<typeof CampaignSpecSchema>;

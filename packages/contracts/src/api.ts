@@ -1,8 +1,13 @@
 import { z } from 'zod';
-import { CampaignStatusSchema, SharedBlackboardSchema } from './blackboard.js';
+import {
+  CampaignStatusSchema,
+  NearMissSummarySchema,
+  SharedBlackboardSchema,
+} from './blackboard.js';
 import {
   CampaignSpecSchema,
   CommitAuthoritySchema,
+  ExtractFieldSchema,
   FanInModeSchema,
   HitlPolicySchema,
   TargetSpecSchema,
@@ -17,6 +22,7 @@ export const CreateSwarmRequestSchema = z.object({
   hitl_policy: HitlPolicySchema.optional(),
   verified_user_facts: z.record(z.string(), z.unknown()).optional(),
   stt_hints: z.array(z.string().min(1)).max(10).optional(),
+  extract_fields: z.array(ExtractFieldSchema).optional(),
   max_concurrency: z.number().int().positive().max(20).optional(),
   fan_in_mode: FanInModeSchema.optional(),
   commit_authority: CommitAuthoritySchema.optional(),
@@ -53,6 +59,7 @@ export const SwarmStatusResponseSchema = z.object({
   blackboard: SharedBlackboardSchema,
   spec: CampaignSpecSchema,
   calls: z.array(CallCheckpointSchema),
+  near_misses: z.array(NearMissSummarySchema).default([]),
   events: z.array(CoordinatorEventSchema).default([]),
 });
 export type SwarmStatusResponse = z.infer<typeof SwarmStatusResponseSchema>;

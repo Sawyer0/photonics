@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { BestCandidateSchema, CampaignStatusSchema, DirectiveTypeSchema } from './blackboard.js';
+import {
+  BestCandidateSchema,
+  CampaignStatusSchema,
+  DirectiveTypeSchema,
+  NearMissSummarySchema,
+} from './blackboard.js';
 import { CampaignSpecSchema } from './campaign-spec.js';
 import { CallStatusSchema, ResumeAnchorSchema } from './checkpoint.js';
 
@@ -117,18 +122,89 @@ export const CampaignCompletedEventSchema = z.object({
   occurred_at: UtcTimestamp,
 });
 
+export const LockRenewedEventSchema = z.object({
+  type: z.literal('LOCK_RENEWED'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  lease_token: z.string().min(1),
+  lock_expires_at: UtcTimestamp,
+  blackboard_version: z.number().int().nonnegative(),
+  occurred_at: UtcTimestamp,
+});
+
+export const LockReleasedEventSchema = z.object({
+  type: z.literal('LOCK_RELEASED'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  lease_token: z.string().min(1),
+  reason: z.string().min(1),
+  blackboard_version: z.number().int().nonnegative(),
+  best_candidate: BestCandidateSchema.nullable().optional(),
+  occurred_at: UtcTimestamp,
+});
+
+export const FactChangedEventSchema = z.object({
+  type: z.literal('FACT_CHANGED'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  fact_key: z.string().min(1),
+  fact_value: z.unknown(),
+  caveats: z.array(z.string().min(1)).optional(),
+  occurred_at: UtcTimestamp,
+});
+
+export const RemoteHoldStartedEventSchema = z.object({
+  type: z.literal('REMOTE_HOLD_STARTED'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  reason: z.string().min(1).optional(),
+  expires_at: UtcTimestamp,
+  occurred_at: UtcTimestamp,
+});
+
+export const RemoteHoldResumedEventSchema = z.object({
+  type: z.literal('REMOTE_HOLD_RESUMED'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  occurred_at: UtcTimestamp,
+});
+
+export const TargetOptedOutEventSchema = z.object({
+  type: z.literal('TARGET_OPTED_OUT'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  target_phone: z.string().min(1),
+  reason: z.string().min(1),
+  occurred_at: UtcTimestamp,
+});
+
+export const CampaignNoExactMatchEventSchema = z.object({
+  type: z.literal('CAMPAIGN_NO_EXACT_MATCH'),
+  campaign_id: z.string().min(1),
+  near_misses: z.array(NearMissSummarySchema),
+  blackboard_version: z.number().int().nonnegative(),
+  occurred_at: UtcTimestamp,
+});
+
 export const CoordinatorEventSchema = z.discriminatedUnion('type', [
   CampaignCreatedEventSchema,
   BlackboardUpdatedEventSchema,
   TranscriptDeltaEventSchema,
   FactReportedEventSchema,
+  FactChangedEventSchema,
   LockGrantedEventSchema,
+  LockRenewedEventSchema,
+  LockReleasedEventSchema,
   LockExpiredEventSchema,
+  RemoteHoldStartedEventSchema,
+  RemoteHoldResumedEventSchema,
+  TargetOptedOutEventSchema,
   HitlEscalatedEventSchema,
   HitlRingStartedEventSchema,
   CallbackScheduledEventSchema,
   FanInBarrierSetEventSchema,
   CallCheckpointedEventSchema,
+  CampaignNoExactMatchEventSchema,
   CampaignCompletedEventSchema,
 ]);
 export type CoordinatorEvent = z.infer<typeof CoordinatorEventSchema>;

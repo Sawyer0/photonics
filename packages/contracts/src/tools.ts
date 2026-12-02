@@ -3,8 +3,9 @@ import { z } from 'zod';
 export const ReportFactToolSchema = z.object({
   tool: z.literal('report_fact'),
   fact_key: z.string().min(1),
-  fact_value: z.union([z.string(), z.number(), z.boolean()]),
+  fact_value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
   confidence: z.number().min(0).max(1),
+  caveat: z.string().min(1).optional(),
 });
 export type ReportFactToolInput = z.infer<typeof ReportFactToolSchema>;
 
@@ -47,13 +48,38 @@ export const EndCallToolSchema = z.object({
   tool: z.literal('end_call'),
   outcome: z.enum(['COMPLETED', 'DECLINED', 'UNREACHABLE', 'ABORTED']),
   summary: z.string().min(1),
+  opted_out: z.boolean().optional(),
 });
 export type EndCallToolInput = z.infer<typeof EndCallToolSchema>;
+
+export const RenewCommitLockToolSchema = z.object({
+  tool: z.literal('renew_commit_lock'),
+  lease_token: z.string().min(1),
+});
+export type RenewCommitLockToolInput = z.infer<typeof RenewCommitLockToolSchema>;
+
+export const ReleaseCommitLockToolSchema = z.object({
+  tool: z.literal('release_commit_lock'),
+  lease_token: z.string().min(1),
+  reason: z.string().min(1),
+  updated_facts: z.record(z.string().min(1), z.unknown()).optional(),
+});
+export type ReleaseCommitLockToolInput = z.infer<typeof ReleaseCommitLockToolSchema>;
+
+export const EnterRemoteHoldToolSchema = z.object({
+  tool: z.literal('enter_remote_hold'),
+  reason: z.string().min(1).optional(),
+  max_wait_sec: z.number().int().positive().max(180).optional(),
+});
+export type EnterRemoteHoldToolInput = z.infer<typeof EnterRemoteHoldToolSchema>;
 
 export const CallActorToolCallSchema = z.discriminatedUnion('tool', [
   ReportFactToolSchema,
   RequestCommitLockToolSchema,
   ConfirmCommitToolSchema,
+  RenewCommitLockToolSchema,
+  ReleaseCommitLockToolSchema,
+  EnterRemoteHoldToolSchema,
   EscalateToUserToolSchema,
   ScheduleCallbackToolSchema,
   SendDtmfToolSchema,

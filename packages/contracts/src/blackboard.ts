@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HardConstraintOperatorSchema, HardConstraintValueSchema } from './campaign-spec.js';
 
 export const DirectiveTypeSchema = z.enum([
   'CONTINUE',
@@ -15,6 +16,7 @@ export const CampaignStatusSchema = z.enum([
   'ACTIVE',
   'LOCKED',
   'BOOKED',
+  'COMPLETED',
   'FAILED',
   'CANCELLED',
 ]);
@@ -25,9 +27,30 @@ export const BestCandidateSchema = z.object({
   target_name: z.string().min(1),
   score: z.number(),
   facts: z.record(z.string(), z.unknown()),
+  caveats: z.array(z.string().min(1)).default([]),
   updated_at: z.string().datetime({ offset: true }),
 });
 export type BestCandidate = z.infer<typeof BestCandidateSchema>;
+
+export const NearMissViolationSchema = z.object({
+  field: z.string().min(1),
+  operator: HardConstraintOperatorSchema,
+  expected: HardConstraintValueSchema,
+  actual: z.unknown(),
+  delta: z.number().nonnegative(),
+});
+export type NearMissViolation = z.infer<typeof NearMissViolationSchema>;
+
+export const NearMissSummarySchema = z.object({
+  target_call_id: z.string().min(1),
+  target_name: z.string().min(1),
+  failed_constraint_count: z.number().int().positive(),
+  normalized_violation_sum: z.number().nonnegative(),
+  violations: z.array(NearMissViolationSchema).min(1),
+  facts: z.record(z.string(), z.unknown()),
+  caveats: z.array(z.string().min(1)).default([]),
+});
+export type NearMissSummary = z.infer<typeof NearMissSummarySchema>;
 
 export const LockStateSchema = z.object({
   status: z.enum(['UNLOCKED', 'LOCKED']),

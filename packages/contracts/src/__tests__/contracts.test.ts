@@ -192,7 +192,202 @@ describe('CallActorToolCallSchema & API DTOs', () => {
       plugin_id: 'slot-hunt',
       goal: 'Book haircut tomorrow afternoon',
       targets: [{ id: 't1', name: 'Salon A', phone: '+15550001111' }],
+      extract_fields: [
+        { key: 'price', required: true, value_format: 'currency_usd', unit_note: 'flat fee' },
+      ],
     });
     expect(req.plugin_id).toBe('slot-hunt');
+    expect(req.extract_fields?.[0]?.value_format).toBe('currency_usd');
+  });
+
+  it('rejects invalid value_format in extract_fields', () => {
+    const res = CreateSwarmRequestSchema.safeParse({
+      plugin_id: 'slot-hunt',
+      goal: 'Book haircut',
+      targets: [{ id: 't1', name: 'Salon A', phone: '+15550001111' }],
+      extract_fields: [{ key: 'price', value_format: 'euros' }],
+    });
+    expect(res.success).toBe(false);
+  });
+
+  it('validates new statuses, caveats, near-miss summaries, and new tools', () => {
+    expect(
+      CallCheckpointSchema.parse({
+        target_call_id: 'call_2',
+        campaign_id: 'cmp_1',
+        target_id: 't1',
+        target_name: 'Salon A',
+        target_phone: '+15550001111',
+        status: 'ON_REMOTE_HOLD',
+        counterparty_type: 'HUMAN',
+        attempt_count: 1,
+        last_blackboard_version: 1,
+        facts: {},
+        caveats: ['Rate is hourly, not flat'],
+        resume_anchor: {
+          turn_index: 2,
+          summary: 'Placed on hold',
+          contact_name: 'Alex',
+          extension: '204',
+          reference_id: 'REF-9',
+          captured_at: '2026-12-02T10:00:00Z',
+        },
+        callback_at: null,
+        updated_at: '2026-12-02T10:00:00Z',
+      }).caveats,
+    ).toEqual(['Rate is hourly, not flat']);
+
+    expect(
+      CallCheckpointSchema.safeParse({
+        target_call_id: 'call_3',
+        campaign_id: 'cmp_1',
+        target_id: 't1',
+        target_name: 'Salon A',
+        target_phone: '+15550001111',
+        status: 'OFFER_EXTRACTED',
+        counterparty_type: 'HUMAN',
+        attempt_count: 1,
+        last_blackboard_version: 1,
+        facts: {},
+        resume_anchor: null,
+        callback_at: null,
+        updated_at: '2026-12-02T10:00:00Z',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CallCheckpointSchema.safeParse({
+        target_call_id: 'call_4',
+        campaign_id: 'cmp_1',
+        target_id: 't1',
+        target_name: 'Salon A',
+        target_phone: '+15550001111',
+        status: 'DECLINED',
+        counterparty_type: 'HUMAN',
+        attempt_count: 1,
+        last_blackboard_version: 1,
+        facts: {},
+        resume_anchor: null,
+        callback_at: null,
+        updated_at: '2026-12-02T10:00:00Z',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      SharedBlackboardSchema.safeParse({
+        campaign_id: 'cmp_1',
+        status: 'COMPLETED',
+        blackboard_version: 2,
+        directive: 'CAMPAIGN_DONE',
+        best_candidate: null,
+        lock_state: { status: 'UNLOCKED' },
+        verified_user_facts: {},
+        active_call_count: 0,
+        updated_at: '2026-12-02T10:00:00Z',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CallActorToolCallSchema.parse({
+        tool: 'report_fact',
+        fact_key: 'price',
+        fact_value: null,
+        confidence: 1,
+        caveat: 'Retracted quote',
+      }).tool,
+    ).toBe('report_fact');
+
+    expect(
+      CallActorToolCallSchema.safeParse({
+        tool: 'enter_remote_hold',
+        max_wait_sec: 181,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CallActorToolCallSchema.parse({
+        tool: 'release_commit_lock',
+        lease_token: 'lease_1',
+        reason: 'Counterparty withdrew',
+        updated_facts: { available: false },
+      }).tool,
+    ).toBe('release_commit_lock');
+  });
+
+  it('validates new CoordinatorEventSchema variants', () => {
+    const events = [
+      {
+        type: 'LOCK_RENEWED',
+        campaign_id: 'cmp_1',
+        target_call_id: 'call_1',
+        lease_token: 'lease_1',
+        lock_expires_at: '2026-12-02T10:01:00Z',
+        blackboard_version: 2,
+        occurred_at: '2026-12-02T10:00:20Z',
+      },
+      {
+        type: 'LOCK_RELEASED',
+        campaign_id: 'cmp_1',
+        target_call_id: 'call_1',
+        lease_token: 'lease_1',
+        reason: 'cancelled',
+        blackboard_version: 3,
+        best_candidate: null,
+        occurred_at: '2026-12-02T10:00:30Z',
+      },
+      {
+        type: 'FACT_CHANGED',
+        campaign_id: 'cmp_1',
+        target_call_id: 'call_1',
+        fact_key: 'price',
+        fact_value: null,
+        caveats: ['retracted'],
+        occurred_at: '2026-12-02T10:00:31Z',
+      },
+      {
+        type: 'REMOTE_HOLD_STARTED',
+        campaign_id: 'cmp_1',
+        target_call_id: 'call_1',
+        reason: 'hold music',
+        expires_at: '2026-12-02T10:02:31Z',
+        occurred_at: '2026-12-02T10:00:31Z',
+      },
+      {
+        type: 'REMOTE_HOLD_RESUMED',
+        campaign_id: 'cmp_1',
+        target_call_id: 'call_1',
+        occurred_at: '2026-12-02T10:01:00Z',
+      },
+      {
+        type: 'TARGET_OPTED_OUT',
+        campaign_id: 'cmp_1',
+        target_call_id: 'call_1',
+        target_phone: '+15550001111',
+        reason: 'VERBAL_OPT_OUT',
+        occurred_at: '2026-12-02T10:01:05Z',
+      },
+      {
+        type: 'CAMPAIGN_NO_EXACT_MATCH',
+        campaign_id: 'cmp_1',
+        near_misses: [
+          {
+            target_call_id: 'call_1',
+            target_name: 'Salon A',
+            failed_constraint_count: 1,
+            normalized_violation_sum: 0.2,
+            violations: [
+              { field: 'price', operator: 'lte', expected: 100, actual: 120, delta: 20 },
+            ],
+            facts: { price: 120 },
+            caveats: [],
+          },
+        ],
+        blackboard_version: 4,
+        occurred_at: '2026-12-02T10:01:10Z',
+      },
+    ];
+    for (const ev of events) {
+      expect(CoordinatorEventSchema.safeParse(ev).success).toBe(true);
+    }
   });
 });

@@ -1,64 +1,22 @@
 import {
   CoordinatorEventSchema,
-  type BestCandidate,
-  type CallStatus,
-  type CampaignSpec,
-  type CampaignStatus,
   type CoordinatorEvent,
-  type LockState,
-  type ResumeAnchor,
 } from "@swarm-voice/contracts";
 import type { CampaignEventRow } from "../../infra/db/repositories/event-log.repo.js";
 import { InvalidTransitionError } from "../../infra/errors.js";
+import {
+  upsertCall,
+  type MutableReplayState,
+  type ReplayedCallState,
+  type ReplayedCampaignState,
+  type ReplayedPendingTimer,
+} from "./state-replayer-events.js";
 
-export interface ReplayedCallState {
-  readonly target_call_id: string;
-  readonly status: CallStatus;
-  readonly facts: Readonly<Record<string, unknown>>;
-  readonly resume_anchor: ResumeAnchor | null;
-  readonly callback_at: string | null;
-}
-
-export interface ReplayedPendingTimer {
-  readonly timer_type:
-    | "CAMPAIGN_EXPIRE"
-    | "COMMIT_LEASE_EXPIRE"
-    | "CALLBACK_DUE"
-    | "FAN_IN_BARRIER"
-    | "HITL_RING_TIMEOUT";
-  readonly fire_at: string;
-  readonly target_call_id?: string;
-}
-
-export interface ReplayedCampaignState {
-  readonly campaign_id: string;
-  readonly spec: CampaignSpec;
-  readonly status: CampaignStatus;
-  readonly blackboard_version: number;
-  readonly last_seq: number;
-  readonly best_candidate: BestCandidate | null;
-  readonly lock_state: LockState;
-  readonly verified_user_facts: Readonly<Record<string, unknown>>;
-  readonly calls: ReadonlyMap<string, ReplayedCallState>;
-  readonly pending_timers: readonly ReplayedPendingTimer[];
-  readonly winner_call_id: string | null;
-  readonly updated_at: string;
-}
-
-interface MutableReplayState {
-  campaign_id: string;
-  spec: CampaignSpec | null;
-  status: CampaignStatus;
-  blackboard_version: number;
-  last_seq: number;
-  best_candidate: BestCandidate | null;
-  lock_state: LockState;
-  verified_user_facts: Record<string, unknown>;
-  calls: Map<string, ReplayedCallState>;
-  pending_timers: ReplayedPendingTimer[];
-  winner_call_id: string | null;
-  updated_at: string;
-}
+export type {
+  ReplayedCallState,
+  ReplayedCampaignState,
+  ReplayedPendingTimer,
+};
 
 function assertNever(value: never): never {
   throw new InvalidTransitionError(`Unhandled event type: ${JSON.stringify(value)}`);
@@ -101,6 +59,25 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
         target_call_id: event.target_call_id,
         status: existing?.status ?? "IN_PROGRESS",
         facts: nextFacts,
+        caveats: existing?.caveats ?? [],
+        resume_anchor: existing?.resume_anchor ?? null,
+        callback_at: existing?.callback_at ?? null,
+      });
+      return;
+    }
+    case "FACT_CHANGED": {
+      const existing = state.calls.get(event.target_call_id);
+      const nextFacts: Record<string, unknown> = { ...(existing?.facts ?? {}) };
+      if (event.fact_value === null) {
+        delete nextFacts[event.fact_key];
+      } else {
+        nextFacts[event.fact_key] = event.fact_value;
+      }
+      state.calls.set(event.target_call_id, {
+        target_call_id: event.target_call_id,
+        status: existing?.status ?? "IN_PROGRESS",
+        facts: nextFacts,
+        caveats: event.caveats ?? existing?.caveats ?? [],
         resume_anchor: existing?.resume_anchor ?? null,
         callback_at: existing?.callback_at ?? null,
       });
@@ -197,6 +174,69 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
     case "HITL_ESCALATED": {
       return;
     }
+    case "LOCK_RENEWED": {
+      state.blackboard_version = event.blackboard_version;
+      state.lock_state = {
+        status: "LOCKED",
+        holder_call_id: event.target_call_id,
+        lease_token: event.lease_token,
+        lock_expires_at: event.lock_expires_at,
+      };
+      state.pending_timers = state.pending_timers.filter(
+        (t) => t.timer_type !== "COMMIT_LEASE_EXPIRE",
+      );
+      state.pending_timers.push({
+        timer_type: "COMMIT_LEASE_EXPIRE",
+        fire_at: event.lock_expires_at,
+        target_call_id: event.target_call_id,
+      });
+      return;
+    }
+    case "LOCK_RELEASED": {
+      state.status = "ACTIVE";
+      state.blackboard_version = event.blackboard_version;
+      state.lock_state = { status: "UNLOCKED" };
+      if (event.best_candidate !== undefined) {
+        state.best_candidate = event.best_candidate;
+      }
+      state.pending_timers = state.pending_timers.filter(
+        (t) => t.timer_type !== "COMMIT_LEASE_EXPIRE",
+      );
+      return;
+    }
+    case "REMOTE_HOLD_STARTED": {
+      upsertCall(state, event.target_call_id, { status: "ON_REMOTE_HOLD" });
+      state.pending_timers = state.pending_timers.filter(
+        (t) =>
+          !(t.timer_type === "REMOTE_HOLD_TIMEOUT" && t.target_call_id === event.target_call_id),
+      );
+      state.pending_timers.push({
+        timer_type: "REMOTE_HOLD_TIMEOUT",
+        fire_at: event.expires_at,
+        target_call_id: event.target_call_id,
+      });
+      return;
+    }
+    case "REMOTE_HOLD_RESUMED": {
+      upsertCall(state, event.target_call_id, { status: "IN_PROGRESS" });
+      state.pending_timers = state.pending_timers.filter(
+        (t) =>
+          !(t.timer_type === "REMOTE_HOLD_TIMEOUT" && t.target_call_id === event.target_call_id),
+      );
+      return;
+    }
+    case "TARGET_OPTED_OUT": {
+      upsertCall(state, event.target_call_id, { status: "DECLINED", callback_at: null });
+      state.pending_timers = state.pending_timers.filter(
+        (t) => !(t.timer_type === "CALLBACK_DUE" && t.target_call_id === event.target_call_id),
+      );
+      return;
+    }
+    case "CAMPAIGN_NO_EXACT_MATCH": {
+      state.blackboard_version = event.blackboard_version;
+      state.near_misses = event.near_misses;
+      return;
+    }
     default: {
       assertNever(event);
     }
@@ -216,6 +256,7 @@ export class StateReplayer {
       blackboard_version: 0,
       last_seq: 0,
       best_candidate: null,
+      near_misses: [],
       lock_state: { status: "UNLOCKED" },
       verified_user_facts: {},
       calls: new Map<string, ReplayedCallState>(),
@@ -241,6 +282,7 @@ export class StateReplayer {
       blackboard_version: state.blackboard_version,
       last_seq: state.last_seq,
       best_candidate: state.best_candidate,
+      near_misses: state.near_misses,
       lock_state: state.lock_state,
       verified_user_facts: state.verified_user_facts,
       calls: state.calls,
