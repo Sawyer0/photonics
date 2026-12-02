@@ -20,7 +20,7 @@ type CallCheckpointCoordinatorDeps = Pick<
   SwarmCoordinatorDeps,
   | "db"
   | "clock"
-  | "mailbox"
+  | "commandProcessor"
   | "eventBus"
   | "campaignRepo"
   | "checkpointRepo"
@@ -52,7 +52,13 @@ export class CallCheckpointCoordinator {
     campaignId: string,
     prioritizedTargetCallIds: readonly string[] = [],
   ): Promise<void> {
-    await this.deps.mailbox.enqueue(campaignId, async () => {
+    await this.deps.commandProcessor.execute(
+      {
+        campaignId,
+        commandType: "ACTIVATE_QUEUED_TARGETS",
+        input: { campaignId, prioritizedTargetCallIds },
+      },
+      async () => {
       if (
         this.deps.twilioGateway === undefined ||
         this.deps.publicBaseUrl === undefined ||
@@ -137,7 +143,13 @@ export class CallCheckpointCoordinator {
     status: CallStatus,
     twilioCallSid?: string,
   ): Promise<void> {
-    await this.deps.mailbox.enqueue(campaignId, async () => {
+    await this.deps.commandProcessor.execute(
+      {
+        campaignId,
+        commandType: "UPDATE_CALL_STATUS",
+        input: { campaignId, targetCallId, status, twilioCallSid },
+      },
+      async () => {
       const nowIso = toUtcIso(this.deps.clock.nowMs());
       let event: CoordinatorEvent | null = null;
       await this.deps.db.transaction(async (tx) => {

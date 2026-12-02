@@ -21,7 +21,7 @@ type CommitLockCoordinatorDeps = Pick<
   SwarmCoordinatorDeps,
   | "db"
   | "clock"
-  | "mailbox"
+  | "commandProcessor"
   | "campaignRepo"
   | "timerRepo"
   | "eventBus"
@@ -41,7 +41,13 @@ export class CommitLockCoordinator {
   public async requestCommitLock(
     params: RequestCommitLockParams,
   ): Promise<RequestCommitLockResult> {
-    return this.deps.mailbox.enqueue(params.campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      {
+        campaignId: params.campaignId,
+        commandType: "REQUEST_COMMIT_LOCK",
+        input: params,
+      },
+      async () => {
       const nowMs = this.deps.clock.nowMs();
       const nowIso = toUtcIso(nowMs);
       const lockExpiresAtIso = toUtcIso(
@@ -169,7 +175,13 @@ export class CommitLockCoordinator {
   public async confirmCommit(
     params: ConfirmCommitParams,
   ): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(params.campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      {
+        campaignId: params.campaignId,
+        commandType: "REQUEST_COMMIT_LOCK",
+        input: params,
+      },
+      async () => {
       const nowIso = this.deps.clock.now().toISOString();
       const confirmationRef = params.confirmationRef ?? randomUUID();
       let completedEvent: CoordinatorEvent | null = null;

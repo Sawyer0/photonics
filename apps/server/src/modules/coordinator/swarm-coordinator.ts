@@ -194,7 +194,13 @@ export class SwarmCoordinator {
   }
 
   public async emitEvent(event: CoordinatorEvent): Promise<void> {
-    await this.deps.mailbox.enqueue(event.campaign_id, async () => {
+    await this.deps.commandProcessor.execute(
+      {
+        campaignId: event.campaign_id,
+        commandType: "APPEND_COORDINATOR_EVENT",
+        input: event,
+      },
+      async () => {
       await this.deps.db.transaction(async (tx) => {
         const seq = await this.campaignEventStore.nextSeq(tx, event.campaign_id);
         await this.campaignEventStore.append(tx, event.campaign_id, seq, event);

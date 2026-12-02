@@ -45,7 +45,13 @@ export class CampaignCreation {
 
   public async createCampaign(spec: CampaignSpec): Promise<SharedBlackboard> {
     const validatedSpec = CampaignSpecSchema.parse(spec);
-    return this.deps.mailbox.enqueue(validatedSpec.campaign_id, async () => {
+    return this.deps.commandProcessor.execute(
+      {
+        campaignId: validatedSpec.campaign_id,
+        commandType: "CREATE_CAMPAIGN",
+        input: validatedSpec,
+      },
+      async () => {
       const nowMs = this.deps.clock.nowMs();
       const nowIso = toUtcIso(nowMs);
       const expiresAtIso = toUtcIso(nowMs + this.deps.campaignExpireSec * 1000);

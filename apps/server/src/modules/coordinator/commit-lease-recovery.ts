@@ -18,7 +18,7 @@ type CommitLeaseRecoveryDeps = Pick<
   SwarmCoordinatorDeps,
   | "db"
   | "clock"
-  | "mailbox"
+  | "commandProcessor"
   | "campaignRepo"
   | "checkpointRepo"
   | "timerRepo"
@@ -42,7 +42,9 @@ export class CommitLeaseRecovery {
     targetCallId: string,
     leaseToken: string,
   ): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      { campaignId, commandType: "RECOVER_EXPIRED_LOCK", input: { campaignId } },
+      async () => {
       const nowIso = toUtcIso(this.deps.clock.nowMs());
       return this.deps.db.transaction(async (tx) => {
         const row = await this.deps.campaignStateStore.requireCampaignRow(

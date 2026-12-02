@@ -21,7 +21,7 @@ type CandidateCoordinatorDeps = Pick<
   SwarmCoordinatorDeps,
   | "db"
   | "clock"
-  | "mailbox"
+  | "commandProcessor"
   | "campaignRepo"
   | "checkpointRepo"
   | "timerRepo"
@@ -41,7 +41,9 @@ export class CandidateCoordinator {
   }
 
   public async reportFact(params: ReportFactParams): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(params.campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      { campaignId: params.campaignId, commandType: "REPORT_FACT", input: params },
+      async () => {
       const nowIso = this.deps.clock.now().toISOString();
       const publishedEvents: CoordinatorEvent[] = [];
       const updatedBlackboard = await this.deps.db.transaction(async (tx) => {
@@ -193,7 +195,9 @@ export class CandidateCoordinator {
     campaignId: string,
     targetCallId: string,
   ): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      { campaignId, commandType: "RECOMPUTE_BEST_CANDIDATE", input: { campaignId } },
+      async () => {
       const nowIso = this.deps.clock.now().toISOString();
       let updatedEvent: CoordinatorEvent | null = null;
       let callbackEvent: CoordinatorEvent | null = null;

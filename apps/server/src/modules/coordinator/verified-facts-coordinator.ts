@@ -17,7 +17,7 @@ import type {
 
 type VerifiedFactsCoordinatorDeps = Pick<
   SwarmCoordinatorDeps,
-  "db" | "clock" | "mailbox" | "campaignRepo" | "eventBus"
+  "db" | "clock" | "commandProcessor" | "campaignRepo" | "eventBus"
 > & {
   readonly campaignEventStore: CampaignEventStore;
   readonly campaignStateStore: CampaignStateStore;
@@ -41,7 +41,13 @@ export class VerifiedFactsCoordinator {
     campaignId: string,
     facts: Record<string, unknown>,
   ): Promise<void> {
-    await this.deps.mailbox.enqueue(campaignId, async () => {
+    await this.deps.commandProcessor.execute(
+      {
+        campaignId,
+        commandType: "UPDATE_VERIFIED_FACTS",
+        input: { campaignId, facts },
+      },
+      async () => {
       const nowIso = this.deps.clock.now().toISOString();
       let bbEvent: CoordinatorEvent | null = null;
       const updatedBlackboard = await this.deps.db.transaction(async (tx) => {

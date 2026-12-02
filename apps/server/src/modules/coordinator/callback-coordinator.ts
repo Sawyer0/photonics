@@ -18,7 +18,7 @@ type CallbackCoordinatorDeps = Pick<
   SwarmCoordinatorDeps,
   | "db"
   | "clock"
-  | "mailbox"
+  | "commandProcessor"
   | "eventBus"
   | "checkpointRepo"
   | "timerRepo"
@@ -37,7 +37,13 @@ export class CallbackCoordinator {
   public async scheduleCallback(
     params: ScheduleCallbackParams,
   ): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(params.campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      {
+        campaignId: params.campaignId,
+        commandType: "SCHEDULE_CALLBACK",
+        input: params,
+      },
+      async () => {
       const nowIso = this.deps.clock.now().toISOString();
       const publishedEvents: CoordinatorEvent[] = [];
       const blackboard = await this.deps.db.transaction(async (tx) => {
@@ -138,7 +144,13 @@ export class CallbackCoordinator {
     readonly targetCallId: string;
     readonly missingFactKeys: readonly string[];
   }): Promise<void> {
-    await this.deps.mailbox.enqueue(params.campaignId, async () => {
+    await this.deps.commandProcessor.execute(
+      {
+        campaignId: params.campaignId,
+        commandType: "FIRE_CALLBACK",
+        input: params,
+      },
+      async () => {
       const nowIso = this.deps.clock.now().toISOString();
       let checkpointEvent: CoordinatorEvent | null = null;
       await this.deps.db.transaction(async (tx) => {

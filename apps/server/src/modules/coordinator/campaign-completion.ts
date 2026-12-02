@@ -13,7 +13,7 @@ type CampaignCompletionDeps = Pick<
   SwarmCoordinatorDeps,
   | "db"
   | "clock"
-  | "mailbox"
+  | "commandProcessor"
   | "campaignRepo"
   | "timerRepo"
   | "eventBus"
@@ -33,7 +33,9 @@ export class CampaignCompletion {
     campaignId: string,
     reason: string = "USER_CANCELLED",
   ): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      { campaignId, commandType: "COMPLETE_INFO_ONLY", input: { campaignId } },
+      async () => {
       const nowIso = this.deps.clock.now().toISOString();
       let completedEvent: CoordinatorEvent | null = null;
       const blackboard = await this.deps.db.transaction(async (tx) => {
@@ -105,7 +107,9 @@ export class CampaignCompletion {
   }
 
   public async completeInfoOnly(campaignId: string): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      { campaignId, commandType: "COMPLETE_INFO_ONLY", input: { campaignId } },
+      async () => {
       const nowIso = toUtcIso(this.deps.clock.nowMs());
       return this.deps.db.transaction(async (tx) => {
         const row = await this.deps.campaignStateStore.requireCampaignRow(

@@ -18,7 +18,7 @@ type FanInCoordinatorDeps = Pick<
   SwarmCoordinatorDeps,
   | "db"
   | "clock"
-  | "mailbox"
+  | "commandProcessor"
   | "campaignRepo"
   | "checkpointRepo"
   | "timerRepo"
@@ -39,7 +39,9 @@ export class FanInCoordinator {
   }
 
   public async handleFanInBarrier(campaignId: string): Promise<SharedBlackboard> {
-    return this.deps.mailbox.enqueue(campaignId, async () => {
+    return this.deps.commandProcessor.execute(
+      { campaignId, commandType: "EVALUATE_FAN_IN_BARRIER", input: { campaignId } },
+      async () => {
       const nowIso = toUtcIso(this.deps.clock.nowMs());
       return this.deps.db.transaction(async (tx) => {
         const row = await this.deps.campaignStateStore.requireCampaignRow(
