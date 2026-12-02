@@ -4,7 +4,6 @@ import { EventLogRepo } from '../infra/db/repositories/event-log.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
 import { TimerRepo } from '../infra/db/repositories/timer.repo.js';
 import { CampaignMailbox } from '../modules/coordinator/campaign-mailbox.js';
-import { EventBus } from '../modules/coordinator/event-bus.js';
 import { StateReplayer } from '../modules/coordinator/state-replayer.js';
 import {
   SwarmCoordinator,

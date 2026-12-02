@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../src/infra/clock.js';
-import type { DbTransaction } from '../../src/infra/db/client.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import type { SwarmCoordinator } from '../../src/modules/coordinator/swarm-coordinator.js';
 import {

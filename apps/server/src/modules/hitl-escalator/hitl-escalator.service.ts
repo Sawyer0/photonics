@@ -7,7 +7,6 @@ import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import {
   ActiveHitlDials,
-  type ActiveCampaignDial,
   type WaitingBusinessLeg,
 } from './active-hitl-dials.js';
 import type {

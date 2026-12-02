@@ -1,7 +1,6 @@
 import {
   CallCheckpointSchema,
   SharedBlackboardSchema,
-  type CallCheckpoint,
   type SharedBlackboard,
 } from "@swarm-voice/contracts";
 import type { DbClient, DbTransaction } from "../../infra/db/client.js";

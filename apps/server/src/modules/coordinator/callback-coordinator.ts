@@ -6,7 +6,6 @@ import {
   type CoordinatorEvent,
   type SharedBlackboard,
 } from "@swarm-voice/contracts";
-import { toUtcIso } from "../../infra/clock.js";
 import { InvalidTransitionError } from "../../infra/errors.js";
 import { CampaignEventStore } from "./campaign-event-store.js";
 import { CampaignStateStore } from "./campaign-state-store.js";
