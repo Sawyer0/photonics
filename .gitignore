@@ -1,0 +1,35 @@
+# Documentation, agent instruction files, and OpenSpec artifacts
+docs/
+AGENTS.md
+**/AGENTS.md
+agent.md
+**/agent.md
+AGENT.md
+**/AGENT.md
+openspec/
+**/openspec/
+
+# Dependencies and build outputs
+node_modules/
+dist/
+build/
+.turbo/
+.vite/
+coverage/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite databases and WAL sidecars
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Logs and OS files
+*.log
+.DS_Store
