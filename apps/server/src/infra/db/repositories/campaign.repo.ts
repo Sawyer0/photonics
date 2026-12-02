@@ -1,0 +1,149 @@
+import type { DbTransaction } from "../client.js";
+
+export interface CampaignRow extends Record<string, unknown> {
+  readonly campaign_id: string;
+  readonly status: string;
+  readonly blackboard_version: number;
+  readonly spec_json: string;
+  readonly blackboard_json: string;
+  readonly lock_holder_call_id: string | null;
+  readonly lock_lease_token: string | null;
+  readonly lock_expires_at: string | null;
+  readonly winner_call_id: string | null;
+  readonly confirmation_ref: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface AcquireLockParams {
+  readonly campaignId: string;
+  readonly callId: string;
+  readonly leaseToken: string;
+  readonly lockExpiresAtIso: string;
+  readonly nowIso: string;
+  readonly expectedBlackboardVersion: number;
+}
+
+export interface ConfirmCommitParams {
+  readonly campaignId: string;
+  readonly winnerCallId: string;
+  readonly confirmationRef: string;
+  readonly leaseToken: string;
+  readonly nowIso: string;
+}
+
+export class CampaignRepo {
+  public async create(tx: DbTransaction, row: CampaignRow): Promise<void> {
+    await tx.execute(
+      `INSERT INTO campaigns (
+        campaign_id, status, blackboard_version, spec_json, blackboard_json,
+        lock_holder_call_id, lock_lease_token, lock_expires_at,
+        winner_call_id, confirmation_ref, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        row.campaign_id,
+        row.status,
+        row.blackboard_version,
+        row.spec_json,
+        row.blackboard_json,
+        row.lock_holder_call_id,
+        row.lock_lease_token,
+        row.lock_expires_at,
+        row.winner_call_id,
+        row.confirmation_ref,
+        row.created_at,
+        row.updated_at,
+      ],
+    );
+  }
+
+  public async findById(tx: DbTransaction, campaignId: string): Promise<CampaignRow | null> {
+    const rows = await tx.query<CampaignRow>(
+      "SELECT * FROM campaigns WHERE campaign_id = $1",
+      [campaignId],
+    );
+    return rows[0] ?? null;
+  }
+
+  public async updateBlackboardAndStatus(
+    tx: DbTransaction,
+    params: {
+      readonly campaignId: string;
+      readonly status: string;
+      readonly blackboardVersion: number;
+      readonly blackboardJson: string;
+      readonly updatedAtIso: string;
+    },
+  ): Promise<void> {
+    await tx.execute(
+      `UPDATE campaigns
+       SET status = $1, blackboard_version = $2, blackboard_json = $3, updated_at = $4
+       WHERE campaign_id = $5`,
+      [
+        params.status,
+        params.blackboardVersion,
+        params.blackboardJson,
+        params.updatedAtIso,
+        params.campaignId,
+      ],
+    );
+  }
+
+  public async acquireCommitLock(
+    tx: DbTransaction,
+    params: AcquireLockParams,
+  ): Promise<CampaignRow | null> {
+    const rows = await tx.query<CampaignRow>(
+      `UPDATE campaigns
+       SET status = 'LOCKED',
+           lock_holder_call_id = $1,
+           lock_lease_token = $2,
+           lock_expires_at = $3,
+           blackboard_version = blackboard_version + 1,
+           updated_at = $4
+       WHERE campaign_id = $5
+         AND blackboard_version = $6
+         AND (status = 'ACTIVE' OR (status = 'LOCKED' AND lock_expires_at <= $4))
+       RETURNING *`,
+      [
+        params.callId,
+        params.leaseToken,
+        params.lockExpiresAtIso,
+        params.nowIso,
+        params.campaignId,
+        params.expectedBlackboardVersion,
+      ],
+    );
+    return rows[0] ?? null;
+  }
+
+  public async confirmCommit(
+    tx: DbTransaction,
+    params: ConfirmCommitParams,
+  ): Promise<CampaignRow | null> {
+    const rows = await tx.query<CampaignRow>(
+      `UPDATE campaigns
+       SET status = 'BOOKED',
+           winner_call_id = $1,
+           confirmation_ref = $2,
+           lock_holder_call_id = NULL,
+           lock_lease_token = NULL,
+           lock_expires_at = NULL,
+           blackboard_version = blackboard_version + 1,
+           updated_at = $3
+       WHERE campaign_id = $4
+         AND status = 'LOCKED'
+         AND lock_lease_token = $5
+         AND lock_expires_at > $3
+       RETURNING *`,
+      [
+        params.winnerCallId,
+        params.confirmationRef,
+        params.nowIso,
+        params.campaignId,
+        params.leaseToken,
+      ],
+    );
+    return rows[0] ?? null;
+  }
+}

@@ -1,0 +1,51 @@
+import { z } from "zod";
+import { ConfigError } from "./infra/errors.js";
+
+const EnvSchema = z.object({
+  SWARM_API_KEY: z.string().min(1, "SWARM_API_KEY is required"),
+  PORT: z.coerce.number().int().positive().default(3001),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  DB_DIALECT: z.enum(["sqlite", "postgres"]).default("sqlite"),
+  DATABASE_URL: z.string().optional(),
+  SQLITE_PATH: z.string().default("./data/swarm-voice.db"),
+  PUBLIC_BASE_URL: z.string().url().default("http://localhost:3001"),
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  TWILIO_FROM_NUMBER: z.string().optional(),
+  TWILIO_NUMBER_POOL: z.string().optional(),
+  TWILIO_TWIML_APP_SID: z.string().optional(),
+  TWILIO_API_KEY: z.string().optional(),
+  TWILIO_API_SECRET: z.string().optional(),
+  LLM_PROVIDER: z.enum(["gemini", "openai", "mock"]).default("mock"),
+  GEMINI_API_KEY: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  LOCK_LEASE_SEC: z.coerce.number().int().positive().default(45),
+  HITL_RING_TIMEOUT_SEC: z.coerce.number().int().positive().default(14),
+  MAX_CALL_ATTEMPTS: z.coerce.number().int().positive().default(3),
+  RETRY_BASE_SEC: z.coerce.number().int().positive().default(60),
+});
+
+export type ServerConfig = Readonly<z.infer<typeof EnvSchema>> & {
+  readonly twilioNumberPoolList: readonly string[];
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new ConfigError(`Invalid server configuration: ${issues}`);
+  }
+  const data = parsed.data;
+  if (data.DB_DIALECT === "postgres" && !data.DATABASE_URL) {
+    throw new ConfigError("DATABASE_URL is required when DB_DIALECT=postgres");
+  }
+  const pool = data.TWILIO_NUMBER_POOL
+    ? data.TWILIO_NUMBER_POOL.split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+    : [];
+  return {
+    ...data,
+    twilioNumberPoolList: pool,
+  };
+}
