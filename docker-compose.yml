@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: swarm-voice-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: swarm_voice
+    ports:
+      - "5432:5432"
+    volumes:
+      - swarm_voice_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d swarm_voice"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  swarm_voice_pgdata:
