@@ -68,7 +68,13 @@ export class InboundRouter {
   }): Promise<InboundCallRouteResult> {
     const nowIso = this.clock.now().toISOString();
     const route = await this.db.transaction(async (tx) => {
-      return this.routingRepo.findActiveRoute(tx, params.fromNumber, params.toNumber, nowIso);
+      return this.routingRepo.findActiveRoute(
+        tx,
+        params.toNumber,
+        params.fromNumber,
+        'voice',
+        nowIso,
+      );
     });
 
     if (route === null) {
@@ -125,7 +131,7 @@ export class InboundRouter {
 
     const nowIso = this.clock.now().toISOString();
     const route = await this.db.transaction(async (tx) => {
-      return this.routingRepo.findActiveRoute(tx, payload.From, payload.To, nowIso);
+      return this.routingRepo.findActiveRoute(tx, payload.To, payload.From, 'sms', nowIso);
     });
 
     if (route === null) {
@@ -148,12 +154,18 @@ export class InboundRouter {
       await this.coordinator.reportFact({
         campaignId: route.campaign_id,
         targetCallId: route.target_call_id,
-        verifiedUserFacts: facts,
+        facts,
       });
+      await this.coordinator.applyVerifiedUserFacts(route.campaign_id, facts);
       await this.coordinator.scheduleCallback({
         campaignId: route.campaign_id,
         targetCallId: route.target_call_id,
         fireAtIso: nowIso,
+        resumeAnchor: {
+          turn_index: 0,
+          summary: 'User replied via SMS',
+          captured_at: nowIso,
+        },
         reason: 'USER_SMS_REPLY',
       });
     }

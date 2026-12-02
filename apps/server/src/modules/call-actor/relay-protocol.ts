@@ -1,3 +1,7 @@
+import {
+  CallActorToolCallSchema,
+  type CallActorToolCall,
+} from '@swarm-voice/contracts';
 import { z } from 'zod';
 
 export const KNOWN_RELAY_ERROR_CODES = new Set<number>([64101, 64105, 64106, 64107]);
@@ -132,6 +136,28 @@ export function parseIncomingRelayFrame(raw: unknown): RelayIncomingFrame {
 export function serializeOutgoingRelayFrame(frame: RelayOutgoingFrame): string {
   const validated = RelayOutgoingFrameSchema.parse(frame);
   return JSON.stringify(validated);
+}
+
+const LlmStreamChunkSchema = z.object({
+  text: z.string(),
+  done: z.boolean().optional(),
+  tool_calls: z.array(CallActorToolCallSchema).optional(),
+  toolCalls: z.array(CallActorToolCallSchema).optional(),
+});
+
+export interface RelayToolStreamChunk {
+  readonly text: string;
+  readonly done: boolean | undefined;
+  readonly toolCalls: readonly CallActorToolCall[] | undefined;
+}
+
+export function parseLlmStreamChunk(raw: unknown): RelayToolStreamChunk {
+  const parsed = LlmStreamChunkSchema.parse(raw);
+  return {
+    text: parsed.text,
+    done: parsed.done,
+    toolCalls: parsed.tool_calls ?? parsed.toolCalls,
+  };
 }
 
 export function isKnownRelayErrorCode(code: number | string | undefined): boolean {

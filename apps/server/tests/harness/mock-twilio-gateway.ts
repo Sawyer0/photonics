@@ -1,3 +1,17 @@
+import type {
+  AttachAiParticipantOptions,
+  BridgeUserTakeoverOptions,
+  DialCallResult,
+  DialConferenceTargetOptions,
+  DialUserHitlOptions,
+  DisconnectParticipantOptions,
+  ParticipantCallResult,
+  SendSmsOptions,
+  SendSmsResult,
+  SetParticipantHoldOptions,
+  TwilioGateway,
+} from "../../src/infra/twilio/twilio-gateway.js";
+
 export interface RecordedOutboundCall {
   readonly to: string;
   readonly from: string;
@@ -13,54 +27,99 @@ export interface RecordedSms {
 }
 
 export interface RecordedHoldChange {
-  readonly conferenceName: string;
+  readonly conferenceSid: string;
   readonly callSid: string;
   readonly hold: boolean;
 }
 
-export class MockTwilioGateway {
+export class MockTwilioGateway implements TwilioGateway {
   public readonly outboundCalls: RecordedOutboundCall[] = [];
   public readonly sentSms: RecordedSms[] = [];
   public readonly holdChanges: RecordedHoldChange[] = [];
+  public readonly cancelledCalls: string[] = [];
   private seq = 0;
 
-  public async createOutboundCall(params: {
-    readonly to: string;
-    readonly from: string;
-    readonly url: string;
-  }): Promise<{ readonly sid: string }> {
+  private nextSid(prefix: string): string {
     this.seq += 1;
-    const callSid = `CA_MOCK_${String(this.seq).padStart(4, "0")}`;
+    return `${prefix}_MOCK_${String(this.seq).padStart(4, "0")}`;
+  }
+
+  public async dialConferenceTarget(
+    options: DialConferenceTargetOptions,
+  ): Promise<DialCallResult> {
+    const callSid = this.nextSid("CA");
     this.outboundCalls.push({
-      to: params.to,
-      from: params.from,
-      url: params.url,
+      to: options.to,
+      from: options.from,
+      url: options.twimlUrl,
       callSid,
     });
-    return { sid: callSid };
+    return { callSid };
   }
 
-  public async sendSms(params: {
-    readonly to: string;
-    readonly from: string;
-    readonly body: string;
-  }): Promise<{ readonly sid: string }> {
-    this.seq += 1;
-    const messageSid = `SM_MOCK_${String(this.seq).padStart(4, "0")}`;
+  public async attachAiParticipant(
+    options: AttachAiParticipantOptions,
+  ): Promise<ParticipantCallResult> {
+    const callSid = this.nextSid("CA");
+    this.outboundCalls.push({
+      to: `app:${options.conferenceName}`,
+      from: options.from,
+      url: options.twimlUrl,
+      callSid,
+    });
+    return { callSid };
+  }
+
+  public async setParticipantHold(options: SetParticipantHoldOptions): Promise<void> {
+    this.holdChanges.push({
+      conferenceSid: options.conferenceSid,
+      callSid: options.callSid,
+      hold: options.hold,
+    });
+  }
+
+  public async bridgeUserTakeover(
+    options: BridgeUserTakeoverOptions,
+  ): Promise<ParticipantCallResult> {
+    const callSid = this.nextSid("CA");
+    this.outboundCalls.push({
+      to: options.userPhone,
+      from: options.from,
+      url: options.statusCallbackUrl,
+      callSid,
+    });
+    return { callSid };
+  }
+
+  public async disconnectParticipant(_options: DisconnectParticipantOptions): Promise<void> {}
+
+  public async dialUserHitl(options: DialUserHitlOptions): Promise<DialCallResult> {
+    const callSid = this.nextSid("CA");
+    this.outboundCalls.push({
+      to: options.to,
+      from: options.from,
+      url: options.twimlUrl,
+      callSid,
+    });
+    return { callSid };
+  }
+
+  public async cancelCall(callSid: string): Promise<void> {
+    this.cancelledCalls.push(callSid);
+  }
+
+  public async sendSms(options: SendSmsOptions): Promise<SendSmsResult> {
+    const messageSid = this.nextSid("SM");
     this.sentSms.push({
-      to: params.to,
-      from: params.from,
-      body: params.body,
+      to: options.to,
+      from: options.from,
+      body: options.body,
       messageSid,
     });
-    return { sid: messageSid };
+    return { messageSid };
   }
 
-  public async setParticipantHold(params: {
-    readonly conferenceName: string;
-    readonly callSid: string;
-    readonly hold: boolean;
-  }): Promise<void> {
-    this.holdChanges.push(params);
+  public async mintVoiceToken(identity: string): Promise<string> {
+    return `mock-voice-token:${identity}`;
   }
 }

@@ -17,6 +17,10 @@ export interface NewCampaignEventRow {
   readonly occurred_at: string;
 }
 
+export interface CampaignEventSeqRow extends Record<string, unknown> {
+  readonly seq: number;
+}
+
 export class EventLogRepo {
   public async append(tx: DbTransaction, row: NewCampaignEventRow): Promise<void> {
     await tx.execute(
@@ -24,6 +28,15 @@ export class EventLogRepo {
        VALUES ($1, $2, $3, $4, $5)`,
       [row.campaign_id, row.seq, row.event_type, row.payload_json, row.occurred_at],
     );
+  }
+
+  public async nextSeq(tx: DbTransaction, campaignId: string): Promise<number> {
+    const rows = await tx.query<CampaignEventSeqRow>(
+      `SELECT COALESCE(MAX(seq), 0) AS seq FROM campaign_events
+       WHERE campaign_id = $1`,
+      [campaignId],
+    );
+    return (rows[0]?.seq ?? 0) + 1;
   }
 
   public async listByCampaign(

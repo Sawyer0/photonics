@@ -39,8 +39,11 @@ export class PolicyGateService {
     }
 
     if (spec.max_concurrency > this.maxCampaignConcurrency) {
+      const message =
+        `Requested max_concurrency (${spec.max_concurrency}) exceeds cap ` +
+        `(${this.maxCampaignConcurrency})`;
       throw new PolicyViolationError(
-        `Requested max_concurrency (${spec.max_concurrency}) exceeds cap (${this.maxCampaignConcurrency})`,
+        message,
         {
           requested: spec.max_concurrency,
           cap: this.maxCampaignConcurrency,

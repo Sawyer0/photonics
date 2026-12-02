@@ -14,6 +14,7 @@ export const CallStatusSchema = z.enum([
   'RINGING',
   'IN_PROGRESS',
   'ON_HOLD',
+  'AWAITING_USER_INFO',
   'CALLBACK_SCHEDULED',
   'COMPLETED',
   'FAILED',

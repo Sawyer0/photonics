@@ -3,14 +3,14 @@ import type { DbClient } from '../../infra/db/client.js';
 import type { ScheduledTimerRow, TimerRepo } from '../../infra/db/repositories/timer.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
-import type { HitlEscalator } from '../hitl-escalator/hitl-escalator.service.js';
+import type { HitlEscalatorService } from '../hitl-escalator/hitl-escalator.service.js';
 
 export interface TimerSchedulerOptions {
   readonly db: DbClient;
   readonly clock: Clock;
   readonly timerRepo: TimerRepo;
   readonly coordinator: SwarmCoordinator;
-  readonly hitlEscalator: HitlEscalator;
+  readonly hitlEscalator: HitlEscalatorService;
   readonly logger: Logger;
   readonly pollIntervalMs?: number;
   readonly batchLimit?: number;
@@ -22,7 +22,7 @@ export class TimerScheduler {
   private readonly clock: Clock;
   private readonly timerRepo: TimerRepo;
   private readonly coordinator: SwarmCoordinator;
-  private readonly hitlEscalator: HitlEscalator;
+  private readonly hitlEscalator: HitlEscalatorService;
   private readonly logger: Logger;
   private readonly pollIntervalMs: number;
   private readonly batchLimit: number;
@@ -80,12 +80,15 @@ export class TimerScheduler {
 
   private async dispatchTimer(timer: ScheduledTimerRow): Promise<void> {
     switch (timer.timer_type) {
-      case 'COMMIT_LEASE_EXPIRE':
+      case 'COMMIT_LEASE_EXPIRE': {
+        const leaseToken = timer.timer_id.split(':')[2] ?? '';
         await this.coordinator.expireCommitLease(
           timer.campaign_id,
           timer.target_call_id ?? 'unknown',
+          leaseToken,
         );
         return;
+      }
       case 'CALLBACK_DUE':
         if (this.onCallbackDue !== undefined) {
           await this.onCallbackDue(timer);

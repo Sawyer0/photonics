@@ -11,7 +11,6 @@ import { SmsFactParser } from '../../src/modules/channel-router/sms-fact-parser.
 import { TimerScheduler } from '../../src/modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import type { SwarmCoordinator } from '../../src/modules/coordinator/swarm-coordinator.js';
-import type { HitlEscalator } from '../../src/modules/hitl-escalator/hitl-escalator.service.js';
 
 function createMockLogger(): Logger {
   return {
@@ -148,12 +147,14 @@ describe('channel-router', () => {
       },
     );
     expect(amdRes.action).toBe('voicemail_retry_scheduled');
-    expect(scheduleCallback).toHaveBeenCalledWith({
-      campaignId: 'cmp_1',
-      targetCallId: 'call_1',
-      fireAtIso: '2026-12-02T12:01:00.000Z',
-      reason: 'VOICEMAIL_LEFT',
-    });
+    expect(scheduleCallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        campaignId: 'cmp_1',
+        targetCallId: 'call_1',
+        fireAtIso: '2026-12-02T12:01:00.000Z',
+        reason: 'VOICEMAIL_LEFT',
+      }),
+    );
 
     const cappedRes = await ingestor.ingestVoiceStatus(
       { CallSid: 'CA_3', SequenceNumber: '1', CallStatus: 'no-answer' },
@@ -171,9 +172,9 @@ describe('channel-router', () => {
   it('routes inbound calls via caller_id_routes and parses SMS replies', async () => {
     const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const route: CallerIdRouteRow = {
-      route_id: 'rt_1',
-      from_number: '+15551112222',
-      to_number: '+15559990000',
+      twilio_number: '+15559990000',
+      remote_endpoint: '+15551112222',
+      route_kind: 'voice',
       campaign_id: 'cmp_1',
       target_call_id: 'call_1',
       expires_at: '2026-12-02T13:00:00.000Z',
@@ -190,11 +191,13 @@ describe('channel-router', () => {
       .mockResolvedValueOnce(createBlackboard('BOOKED'))
       .mockResolvedValueOnce(createBlackboard('AWAITING_CALLBACKS'));
     const reportFact = vi.fn().mockResolvedValue(createBlackboard('ACTIVE'));
+    const applyVerifiedUserFacts = vi.fn().mockResolvedValue(undefined);
     const scheduleCallback = vi.fn().mockResolvedValue(createBlackboard('ACTIVE'));
 
     const coordinator = {
       getBlackboard,
       reportFact,
+      applyVerifiedUserFacts,
       scheduleCallback,
     } as unknown as SwarmCoordinator;
 

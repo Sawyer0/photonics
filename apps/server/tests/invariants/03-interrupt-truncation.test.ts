@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { SharedBlackboard } from "@swarm-voice/contracts";
 import { FakeClock } from "../../src/infra/clock.js";
+import { createLogger } from "../../src/infra/logger.js";
 import { CallActor } from "../../src/modules/call-actor/call-actor.js";
 import {
   RelayOutgoingFrameSchema,
   type RelayOutgoingFrame,
 } from "../../src/modules/call-actor/relay-protocol.js";
+import type { CoordinatorPort } from "../../src/modules/call-actor/tool-executor.js";
 import { MockLlmGateway } from "../harness/mock-llm-gateway.js";
 
 describe("Invariant 03: Interrupt Truncation", () => {
@@ -12,6 +15,27 @@ describe("Invariant 03: Interrupt Truncation", () => {
     const clock = new FakeClock("2026-12-02T12:00:00.000Z");
     const llm = new MockLlmGateway();
     llm.enqueueStreamChunks(["We have ", "an opening ", "at 2 PM ", "tomorrow afternoon."]);
+
+    const initialBlackboard: SharedBlackboard = {
+      campaign_id: "camp-inv-03",
+      status: "ACTIVE",
+      blackboard_version: 1,
+      directive: "CONTINUE",
+      active_call_count: 1,
+      verified_user_facts: {},
+      best_candidate: null,
+      lock_state: { status: "UNLOCKED" },
+      updated_at: "2026-12-02T12:00:00.000Z",
+    };
+
+    const coordinator: CoordinatorPort = {
+      reportFact: async () => ({ blackboard: initialBlackboard }),
+      requestCommitLock: async () => ({ granted: false, blackboard: initialBlackboard }),
+      confirmCommit: async () => ({ confirmed: false, blackboard: initialBlackboard }),
+      scheduleCallback: async () => {},
+      escalateToUser: async () => {},
+      completeCall: async () => {},
+    };
 
     const outboundFrames: RelayOutgoingFrame[] = [];
     const actor = new CallActor({
@@ -24,16 +48,9 @@ describe("Invariant 03: Interrupt Truncation", () => {
       disclosureText: "Hi, I am calling on behalf of a patient.",
       clock,
       llm,
-      initialBlackboard: {
-        status: "ACTIVE",
-        blackboard_version: 1,
-        directive: "SEEK_BOOKING",
-        active_call_count: 1,
-        verified_user_facts: {},
-        best_candidate: null,
-        lock_state: { status: "UNLOCKED" },
-      },
-      onToolCall: async () => ({}),
+      logger: createLogger("silent"),
+      coordinator,
+      initialBlackboard,
       sendFrame: (payload) => {
         outboundFrames.push(RelayOutgoingFrameSchema.parse(JSON.parse(payload)));
       },

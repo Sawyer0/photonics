@@ -5,8 +5,9 @@
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
-    "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm -r lint",
+    "emit-contract-types": "pnpm --filter @swarm-voice/contracts exec tsc --emitDeclarationOnly",
+    "typecheck": "pnpm emit-contract-types && pnpm -r typecheck",
+    "lint": "pnpm emit-contract-types && pnpm -r lint",
     "test": "pnpm -r test",
     "test:invariants": "pnpm --filter @swarm-voice/server test:invariants",
     "build": "pnpm -r build"

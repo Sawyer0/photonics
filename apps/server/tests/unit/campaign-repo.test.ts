@@ -45,6 +45,7 @@ describe("CampaignRepo & Migrations (SQLite)", () => {
       blackboard_version: 1,
       spec_json: "{}",
       blackboard_json: "{}",
+      verified_user_facts_json: "{}",
       lock_holder_call_id: null,
       lock_lease_token: null,
       lock_expires_at: null,
@@ -114,6 +115,7 @@ describe("CampaignRepo & Migrations (SQLite)", () => {
       blackboard_version: 1,
       spec_json: "{}",
       blackboard_json: "{}",
+      verified_user_facts_json: "{}",
       lock_holder_call_id: null,
       lock_lease_token: null,
       lock_expires_at: null,
@@ -135,6 +137,7 @@ describe("CampaignRepo & Migrations (SQLite)", () => {
     // Wrong lease token rejected
     const wrongToken = await repo.confirmCommit(db, {
       campaignId: "cmp-2",
+      holderCallId: "call-1",
       winnerCallId: "call-1",
       confirmationRef: "CONF-1",
       leaseToken: "zombie-lease",
@@ -142,9 +145,21 @@ describe("CampaignRepo & Migrations (SQLite)", () => {
     });
     expect(wrongToken).toBeNull();
 
+    // Wrong holder call id rejected even with valid lease token
+    const wrongHolder = await repo.confirmCommit(db, {
+      campaignId: "cmp-2",
+      holderCallId: "call-2",
+      winnerCallId: "call-2",
+      confirmationRef: "CONF-1",
+      leaseToken: "lease-1",
+      nowIso,
+    });
+    expect(wrongHolder).toBeNull();
+
     // Expired lease rejected
     const expired = await repo.confirmCommit(db, {
       campaignId: "cmp-2",
+      holderCallId: "call-1",
       winnerCallId: "call-1",
       confirmationRef: "CONF-1",
       leaseToken: "lease-1",
@@ -155,6 +170,7 @@ describe("CampaignRepo & Migrations (SQLite)", () => {
     // Valid lease commits and clears lock fields
     const booked = await repo.confirmCommit(db, {
       campaignId: "cmp-2",
+      holderCallId: "call-1",
       winnerCallId: "call-1",
       confirmationRef: "CONF-1",
       leaseToken: "lease-1",

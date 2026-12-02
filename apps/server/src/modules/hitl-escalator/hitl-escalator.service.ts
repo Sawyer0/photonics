@@ -84,6 +84,7 @@ export class HitlEscalatorService {
   private readonly statusCallbackUrl: string;
   private readonly ringTimeoutSec: number;
   private readonly activeDials = new Map<string, ActiveCampaignDial>();
+  private readonly campaignLocks = new Map<string, Promise<void>>();
 
   public constructor(options: HitlEscalatorOptions) {
     this.clock = options.clock;
@@ -98,7 +99,28 @@ export class HitlEscalatorService {
     this.ringTimeoutSec = options.ringTimeoutSec ?? 14;
   }
 
+  private async withCampaignLock<T>(campaignId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.campaignLocks.get(campaignId) ?? Promise.resolve();
+    const result = prev.then(fn, fn);
+    const settled = result.then(
+      (): void => undefined,
+      (): void => undefined,
+    );
+    this.campaignLocks.set(campaignId, settled);
+    try {
+      return await result;
+    } finally {
+      if (this.campaignLocks.get(campaignId) === settled) {
+        this.campaignLocks.delete(campaignId);
+      }
+    }
+  }
+
   public async escalate(request: HitlEscalationRequest): Promise<HitlEscalationResult> {
+    return this.withCampaignLock(request.campaignId, () => this.escalateLocked(request));
+  }
+
+  private async escalateLocked(request: HitlEscalationRequest): Promise<HitlEscalationResult> {
     const normalizedKeys = normalizeFactKeys(request.missingFactKeys);
     const factKeyHash = hashFactKeys(normalizedKeys);
     const nowIso = this.clock.now().toISOString();
@@ -132,7 +154,7 @@ export class HitlEscalatorService {
         type: 'HITL_ESCALATED',
         campaign_id: request.campaignId,
         target_call_id: request.targetCallId,
-        missing_fact_keys: normalizedKeys,
+        missing_fact_keys: [...normalizedKeys],
         fact_key_hash: factKeyHash,
         occurred_at: nowIso,
       });
@@ -190,7 +212,7 @@ export class HitlEscalatorService {
       type: 'HITL_ESCALATED',
       campaign_id: request.campaignId,
       target_call_id: request.targetCallId,
-      missing_fact_keys: normalizedKeys,
+      missing_fact_keys: [...normalizedKeys],
       fact_key_hash: factKeyHash,
       occurred_at: nowIso,
     });
@@ -296,7 +318,7 @@ export class HitlEscalatorService {
       type: 'HITL_ESCALATED',
       campaign_id: request.campaignId,
       target_call_id: request.targetCallId,
-      missing_fact_keys: normalizedKeys,
+      missing_fact_keys: [...normalizedKeys],
       fact_key_hash: factKeyHash,
       occurred_at: nowIso,
     });

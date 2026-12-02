@@ -20,18 +20,24 @@ export async function runMigrations(db: DbClient): Promise<void> {
     .sort();
 
   for (const file of files) {
-    const existing = await db.query<{ version: string }>(
-      "SELECT version FROM schema_migrations WHERE version = $1",
-      [file],
-    );
-    if (existing.length > 0) {
-      continue;
-    }
     const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
-    await db.execRaw(sql);
-    await db.execute(
-      "INSERT INTO schema_migrations (version, applied_at) VALUES ($1, $2)",
-      [file, new Date().toISOString()],
-    );
+    await db.transaction(async (tx): Promise<void> => {
+      const existing = await tx.query<{ version: string }>(
+        "SELECT version FROM schema_migrations WHERE version = $1",
+        [file],
+      );
+      if (existing.length > 0) {
+        return;
+      }
+      if (tx.dialect === "sqlite") {
+        await db.execRaw(sql);
+      } else {
+        await tx.execute(sql);
+      }
+      await tx.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES ($1, $2)",
+        [file, new Date().toISOString()],
+      );
+    });
   }
 }

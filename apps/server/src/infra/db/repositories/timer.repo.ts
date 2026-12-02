@@ -82,6 +82,19 @@ export class TimerRepo {
     );
   }
 
+  public async cancelByType(
+    tx: DbTransaction,
+    campaignId: string,
+    timerType: string,
+  ): Promise<void> {
+    await tx.execute(
+      `UPDATE scheduled_timers
+       SET status = 'CANCELLED'
+       WHERE campaign_id = $1 AND timer_type = $2 AND status IN ('PENDING', 'CLAIMED')`,
+      [campaignId, timerType],
+    );
+  }
+
   public async cancelByCall(tx: DbTransaction, targetCallId: string): Promise<void> {
     await tx.execute(
       `UPDATE scheduled_timers

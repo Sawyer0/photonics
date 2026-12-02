@@ -23,6 +23,8 @@ const EnvSchema = z.object({
   HITL_RING_TIMEOUT_SEC: z.coerce.number().int().positive().default(14),
   MAX_CALL_ATTEMPTS: z.coerce.number().int().positive().default(3),
   RETRY_BASE_SEC: z.coerce.number().int().positive().default(60),
+  CALLING_WINDOW_START_HOUR: z.coerce.number().int().min(0).max(23).default(8),
+  CALLING_WINDOW_END_HOUR: z.coerce.number().int().min(1).max(24).default(21),
 });
 
 export type ServerConfig = Readonly<z.infer<typeof EnvSchema>> & {

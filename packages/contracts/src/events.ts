@@ -57,6 +57,8 @@ export const LockExpiredEventSchema = z.object({
   campaign_id: z.string().min(1),
   target_call_id: z.string().min(1),
   lease_token: z.string().min(1),
+  blackboard_version: z.number().int().nonnegative().optional(),
+  best_candidate: BestCandidateSchema.nullable().optional(),
   occurred_at: UtcTimestamp,
 });
 
@@ -83,6 +85,7 @@ export const CallbackScheduledEventSchema = z.object({
   target_call_id: z.string().min(1),
   fire_at: UtcTimestamp,
   reason: z.string().min(1),
+  blackboard_version: z.number().int().nonnegative().optional(),
   occurred_at: UtcTimestamp,
 });
 
@@ -108,6 +111,7 @@ export const CampaignCompletedEventSchema = z.object({
   campaign_id: z.string().min(1),
   status: CampaignStatusSchema,
   winning_call_id: z.string().min(1).nullable(),
+  blackboard_version: z.number().int().nonnegative().optional(),
   reason: z.string().min(1),
   occurred_at: UtcTimestamp,
 });

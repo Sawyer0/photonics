@@ -6,6 +6,7 @@ export interface CampaignRow extends Record<string, unknown> {
   readonly blackboard_version: number;
   readonly spec_json: string;
   readonly blackboard_json: string;
+  readonly verified_user_facts_json: string;
   readonly lock_holder_call_id: string | null;
   readonly lock_lease_token: string | null;
   readonly lock_expires_at: string | null;
@@ -26,6 +27,7 @@ export interface AcquireLockParams {
 
 export interface ConfirmCommitParams {
   readonly campaignId: string;
+  readonly holderCallId: string;
   readonly winnerCallId: string;
   readonly confirmationRef: string;
   readonly leaseToken: string;
@@ -37,15 +39,17 @@ export class CampaignRepo {
     await tx.execute(
       `INSERT INTO campaigns (
         campaign_id, status, blackboard_version, spec_json, blackboard_json,
+        verified_user_facts_json,
         lock_holder_call_id, lock_lease_token, lock_expires_at,
         winner_call_id, confirmation_ref, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         row.campaign_id,
         row.status,
         row.blackboard_version,
         row.spec_json,
         row.blackboard_json,
+        row.verified_user_facts_json,
         row.lock_holder_call_id,
         row.lock_lease_token,
         row.lock_expires_at,
@@ -72,17 +76,20 @@ export class CampaignRepo {
       readonly status: string;
       readonly blackboardVersion: number;
       readonly blackboardJson: string;
+      readonly verifiedUserFacts: Readonly<Record<string, unknown>>;
       readonly updatedAtIso: string;
     },
   ): Promise<void> {
     await tx.execute(
       `UPDATE campaigns
-       SET status = $1, blackboard_version = $2, blackboard_json = $3, updated_at = $4
-       WHERE campaign_id = $5`,
+       SET status = $1, blackboard_version = $2, blackboard_json = $3,
+           verified_user_facts_json = $4, updated_at = $5
+       WHERE campaign_id = $6`,
       [
         params.status,
         params.blackboardVersion,
         params.blackboardJson,
+        JSON.stringify(params.verifiedUserFacts),
         params.updatedAtIso,
         params.campaignId,
       ],
@@ -133,6 +140,7 @@ export class CampaignRepo {
            updated_at = $3
        WHERE campaign_id = $4
          AND status = 'LOCKED'
+         AND lock_holder_call_id = $6
          AND lock_lease_token = $5
          AND lock_expires_at > $3
        RETURNING *`,
@@ -142,6 +150,7 @@ export class CampaignRepo {
         params.nowIso,
         params.campaignId,
         params.leaseToken,
+        params.holderCallId,
       ],
     );
     return rows[0] ?? null;

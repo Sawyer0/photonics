@@ -1,5 +1,6 @@
 import type { SharedBlackboard } from '@swarm-voice/contracts';
 import type { LlmChatMessage } from '../../infra/llm/llm-gateway.js';
+import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
 
 export const MAX_LOCAL_TURNS = 8;
 
@@ -11,10 +12,27 @@ export interface LocalTurn {
 export interface PromptAssemblyInput {
   readonly goal: string;
   readonly targetName: string;
+  readonly targetCallId: string;
   readonly hardConstraints: readonly string[];
   readonly turns: readonly LocalTurn[];
   readonly rollingSummary?: string;
   readonly blackboard: SharedBlackboard;
+}
+
+export function buildRollingSummary(overflow: readonly LocalTurn[]): string {
+  const sentences: string[] = [];
+  for (const turn of overflow) {
+    for (const part of turn.content.split(/(?<=[.!?])\s+/u)) {
+      const sentence = part.trim();
+      if (sentence.length > 0) {
+        sentences.push(sentence);
+      }
+    }
+  }
+  if (sentences.length <= 3) {
+    return sentences.join(' ');
+  }
+  return [...sentences.slice(0, 2), sentences[sentences.length - 1] ?? ''].join(' ');
 }
 
 export interface AssembledPrompt {
@@ -30,10 +48,14 @@ const PRIMACY_ANCHOR_RULES = [
   'NEVER fabricate facts, prices, times, or confirmation codes.',
   'If you lack a required user fact, call escalate_to_user instead of guessing.',
   'TTS SPOKEN-FRIENDLY RULES:',
-  '- Output plain spoken words only; NEVER use raw markdown (*, **, #, backticks, bullet lists).',
-  '- Spell out symbols and abbreviations in full (say "dollars" not "$", "percent" not "%", "Street" not "St.").',
-  '- Space out acronyms letter by letter for clear pronunciation (e.g., "V I N", "E T A", "I D").',
-  '- Do NOT emit SSML tags (no <break>, <prosody>, or <say-as>) for ElevenLabs v3/v4 compatibility.',
+  '- Output plain spoken words only; NEVER use raw markdown (*, **, #, backticks,',
+  '  bullet lists).',
+  '- Spell out symbols and abbreviations in full (say "dollars" not "$",',
+  '  "percent" not "%", "Street" not "St.").',
+  '- Space out acronyms letter by letter for clear pronunciation (e.g., "V I N",',
+  '  "E T A", "I D").',
+  '- Do NOT emit SSML tags (no <break>, <prosody>, or <say-as>) for',
+  '  ElevenLabs v3/v4 compatibility.',
 ].join('\n');
 
 export function buildZone1SystemPrompt(
@@ -54,18 +76,31 @@ export function buildZone1SystemPrompt(
   ].join('\n\n');
 }
 
-export function buildCompactBlackboardJson(blackboard: SharedBlackboard): string {
+export function buildCompactBlackboardJson(
+  blackboard: SharedBlackboard,
+  targetCallId: string,
+): string {
+  const directive = deriveCallDirective(
+    blackboard.status,
+    blackboard.lock_state,
+    blackboard.best_candidate,
+    targetCallId,
+  );
   const compact: Record<string, unknown> = {
     v: blackboard.blackboard_version,
     st: blackboard.status,
-    dir: blackboard.directive,
+    dir: directive,
     act: blackboard.active_call_count,
   };
   if (blackboard.lock_state.status === 'LOCKED') {
-    compact['lock'] = {
+    const lock: Record<string, unknown> = {
       by: blackboard.lock_state.holder_call_id,
-      tok: blackboard.lock_state.lease_token,
     };
+    const isHolder = blackboard.lock_state.holder_call_id === targetCallId;
+    if (isHolder && blackboard.lock_state.lease_token !== undefined) {
+      lock['tok'] = blackboard.lock_state.lease_token;
+    }
+    compact['lock'] = lock;
   }
   if (blackboard.best_candidate !== null) {
     compact['best'] = {
@@ -96,7 +131,10 @@ export function assemblePrompt(input: PromptAssemblyInput): AssembledPrompt {
       ? input.rollingSummary.trim()
       : undefined;
 
-  const zone3BlackboardJson = buildCompactBlackboardJson(input.blackboard);
+  const zone3BlackboardJson = buildCompactBlackboardJson(
+    input.blackboard,
+    input.targetCallId,
+  );
 
   const messages: LlmChatMessage[] = [{ role: 'system', content: zone1System }];
   if (zone2Summary !== undefined) {

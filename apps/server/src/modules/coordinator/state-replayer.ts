@@ -121,6 +121,12 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
     }
     case "LOCK_EXPIRED": {
       state.status = "ACTIVE";
+      if (event.blackboard_version !== undefined) {
+        state.blackboard_version = event.blackboard_version;
+      }
+      if (event.best_candidate !== undefined) {
+        state.best_candidate = event.best_candidate;
+      }
       state.lock_state = { status: "UNLOCKED" };
       state.pending_timers = state.pending_timers.filter(
         (t) => t.timer_type !== "COMMIT_LEASE_EXPIRE",
@@ -128,6 +134,9 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
       return;
     }
     case "CALLBACK_SCHEDULED": {
+      if (event.blackboard_version !== undefined) {
+        state.blackboard_version = event.blackboard_version;
+      }
       const existing = state.calls.get(event.target_call_id);
       state.calls.set(event.target_call_id, {
         target_call_id: event.target_call_id,
@@ -170,6 +179,9 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
     }
     case "CAMPAIGN_COMPLETED": {
       state.status = event.status;
+      if (event.blackboard_version !== undefined) {
+        state.blackboard_version = event.blackboard_version;
+      }
       state.winner_call_id = event.winning_call_id;
       state.lock_state = { status: "UNLOCKED" };
       state.pending_timers = [];

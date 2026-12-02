@@ -91,12 +91,13 @@ export function evaluateConstraints(
 
     const op = OPERATORS[constraint.operator];
     if (!op(actual, constraint.value)) {
+      const summary = `${constraint.field} ${constraint.operator} ${String(constraint.value)}`;
       violations.push({
         field: constraint.field,
         operator: constraint.operator,
         expected: constraint.value,
         actual,
-        reason: `Constraint failed: ${constraint.field} ${constraint.operator} ${String(constraint.value)}`,
+        reason: `Constraint failed: ${summary}`,
       });
     }
   }

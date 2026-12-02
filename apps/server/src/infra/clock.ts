@@ -3,6 +3,14 @@ export interface Clock {
   nowMs(): number;
 }
 
+export function toUtcIso(epochMs: number): string {
+  return new Date(epochMs).toISOString();
+}
+
+export function isoAfterSeconds(clock: Clock, seconds: number): string {
+  return toUtcIso(clock.nowMs() + seconds * 1000);
+}
+
 export class SystemClock implements Clock {
   public now(): Date {
     return new Date();

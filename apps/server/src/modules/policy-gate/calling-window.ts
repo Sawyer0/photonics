@@ -1,4 +1,5 @@
 import type { Clock } from '../../infra/clock.js';
+import { PolicyViolationError } from '../../infra/errors.js';
 import { normalizeDigits } from './blocklist-rules.js';
 
 export const DEFAULT_CALLING_WINDOW_START_HOUR = 8;
@@ -47,11 +48,20 @@ export function resolveTargetTimezone(phone: string, explicitTimezone?: string):
 }
 
 export function getLocalHour(clock: Clock, timeZone: string): number {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour: 'numeric',
-    hour12: false,
-  });
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour: 'numeric',
+      hour12: false,
+    });
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new PolicyViolationError(`Invalid timezone: ${timeZone}`, {
+      timezone: timeZone,
+      reason,
+    });
+  }
   const formatted = formatter.format(clock.now());
   const parsed = Number.parseInt(formatted, 10);
   if (Number.isNaN(parsed)) {

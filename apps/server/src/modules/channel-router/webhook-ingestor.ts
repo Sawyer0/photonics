@@ -165,6 +165,11 @@ export class WebhookIngestor {
       campaignId: context.campaignId,
       targetCallId: context.targetCallId,
       fireAtIso,
+      resumeAnchor: {
+        turn_index: 0,
+        summary: reason,
+        captured_at: toUtcIso(this.clock.nowMs()),
+      },
       reason,
     });
     return true;

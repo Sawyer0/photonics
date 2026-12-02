@@ -1,5 +1,12 @@
 import Database from "better-sqlite3";
 import type { DbClient, DbTransaction, ExecuteResult, SqlDialect, SqlParam } from "./client.js";
+import { SwarmEngineError } from "../errors.js";
+
+class MissingSqlParameterError extends SwarmEngineError {
+  public constructor(message: string) {
+    super({ code: "CONFIG_ERROR", statusCode: 500, message });
+  }
+}
 
 function translatePlaceholders(
   sql: string,
@@ -8,6 +15,12 @@ function translatePlaceholders(
   const values: SqlParam[] = [];
   const text = sql.replace(/\$(\d+)/g, (_match: string, indexStr: string): string => {
     const idx = Number(indexStr) - 1;
+    if (idx < 0 || idx >= params.length) {
+      throw new MissingSqlParameterError(
+        `Missing positional SQL parameter $${indexStr}: ` +
+          `expected at least ${idx + 1} parameters, got ${params.length}`,
+      );
+    }
     const val = params[idx];
     values.push(val === undefined ? null : val);
     return "?";
@@ -32,9 +45,8 @@ class SqliteTransaction implements DbTransaction {
     params: readonly SqlParam[] = [],
   ): Promise<readonly T[]> {
     const { text, values } = translatePlaceholders(sql, params);
-    const stmt = this.db.prepare(text);
-    const rows = stmt.all(...values.map(toSqliteParam));
-    return rows as readonly T[];
+    const stmt = this.db.prepare<unknown[], T>(text);
+    return stmt.all(...values.map(toSqliteParam));
   }
 
   public async execute(sql: string, params: readonly SqlParam[] = []): Promise<ExecuteResult> {
@@ -49,6 +61,7 @@ export class SqliteClient implements DbClient {
   public readonly dialect: SqlDialect = "sqlite";
   private readonly db: Database.Database;
   private readonly txImpl: SqliteTransaction;
+  private txQueue: Promise<void> = Promise.resolve();
 
   public constructor(dbPath: string) {
     this.db = new Database(dbPath);
@@ -70,15 +83,23 @@ export class SqliteClient implements DbClient {
   }
 
   public async transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = await fn(this.txImpl);
-      this.db.exec("COMMIT");
-      return result;
-    } catch (error: unknown) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    const run = async (): Promise<T> => {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = await fn(this.txImpl);
+        this.db.exec("COMMIT");
+        return result;
+      } catch (error: unknown) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+    };
+    const result = this.txQueue.then(run, run);
+    this.txQueue = result.then(
+      (): void => undefined,
+      (): void => undefined,
+    );
+    return result;
   }
 
   public async execRaw(sql: string): Promise<void> {

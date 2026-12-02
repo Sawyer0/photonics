@@ -8,3 +8,4 @@ onlyBuiltDependencies:
 allowBuilds:
   esbuild: true
   better-sqlite3: true
+  protobufjs: set this to true or false

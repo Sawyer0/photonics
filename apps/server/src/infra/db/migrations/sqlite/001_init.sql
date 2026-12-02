@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   blackboard_version INTEGER NOT NULL DEFAULT 1,
   spec_json TEXT NOT NULL,
   blackboard_json TEXT NOT NULL,
+  verified_user_facts_json TEXT NOT NULL DEFAULT '{}',
   lock_holder_call_id TEXT,
   lock_lease_token TEXT,
   lock_expires_at TEXT,
@@ -92,17 +93,18 @@ CREATE TABLE IF NOT EXISTS webhook_idempotency (
 );
 
 CREATE TABLE IF NOT EXISTS caller_id_routes (
-  route_id TEXT PRIMARY KEY,
-  from_number TEXT NOT NULL,
-  to_number TEXT NOT NULL,
+  twilio_number TEXT NOT NULL,
+  remote_endpoint TEXT NOT NULL,
+  route_kind TEXT NOT NULL,
   campaign_id TEXT NOT NULL REFERENCES campaigns(campaign_id) ON DELETE CASCADE,
   target_call_id TEXT NOT NULL REFERENCES call_checkpoints(target_call_id) ON DELETE CASCADE,
   expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (twilio_number, remote_endpoint, route_kind)
 );
 
 CREATE INDEX IF NOT EXISTS idx_caller_id_routes_lookup
-  ON caller_id_routes (from_number, to_number, expires_at);
+  ON caller_id_routes (twilio_number, remote_endpoint, expires_at);
 
 CREATE TABLE IF NOT EXISTS suppressions (
   phone_number TEXT PRIMARY KEY,

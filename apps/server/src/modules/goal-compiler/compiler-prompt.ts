@@ -9,7 +9,8 @@ export function buildCompilerSystemPrompt(plugin?: SwarmPlugin): string {
   return [
     'You are a strict goal compiler for an outbound voice-agent swarm.',
     pluginContext,
-    'Convert the user goal into structured hard_constraints, ranking_rules, and up to 10 stt_hints.',
+    'Convert the user goal into structured hard_constraints, ranking_rules, ' +
+      'and up to 10 stt_hints.',
     'Keep stt_hints concise domain terms or proper nouns useful for speech recognition.',
     'Return ONLY valid JSON matching the requested schema.',
   ].join(' ');

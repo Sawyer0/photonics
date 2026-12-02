@@ -73,39 +73,15 @@ export function buildSharedBlackboard(input: BlackboardProjectionInput): SharedB
     input.bestCandidate,
   );
 
-  const compactBest: BestCandidate | null =
-    input.bestCandidate === null
-      ? null
-      : {
-          target_call_id: input.bestCandidate.target_call_id,
-          target_name: input.bestCandidate.target_name,
-          score: input.bestCandidate.score,
-          facts: input.bestCandidate.facts,
-          updated_at: input.bestCandidate.updated_at,
-        };
-
-  const blackboard: SharedBlackboard = {
+  return {
     campaign_id: input.campaignId,
     status: input.status,
     blackboard_version: input.blackboardVersion,
     directive,
-    best_candidate: compactBest,
+    best_candidate: input.bestCandidate,
     lock_state: input.lockState,
     verified_user_facts: { ...input.verifiedUserFacts },
     active_call_count: input.activeCallCount,
     updated_at: input.updatedAtIso,
   };
-
-  if (estimateBlackboardTokens(blackboard) >= 150 && compactBest !== null) {
-    return {
-      ...blackboard,
-      best_candidate: {
-        ...compactBest,
-        facts: {},
-      },
-      verified_user_facts: {},
-    };
-  }
-
-  return blackboard;
 }
