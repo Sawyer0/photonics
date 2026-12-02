@@ -102,9 +102,12 @@ export class CommandProcessor {
       return this.parseResult<T>(finalRow.result_json);
     }
     if (finalRow.status === "FAILED") {
-      throw new Error(
-        finalRow.error_message ?? `Command ${targetCommandId} failed`,
-      );
+      const msg =
+        finalRow.error_message ?? `Command ${targetCommandId} failed`;
+      if (msg.includes("invalid or expired lease")) {
+        throw new LockConflictError(msg);
+      }
+      throw new Error(msg);
     }
     throw new Error(
       `Command ${targetCommandId} remained in status ${finalRow.status}`,

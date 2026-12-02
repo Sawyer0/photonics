@@ -90,6 +90,7 @@ export function createInMemoryHitlDeps(): {
     close: async () => {},
   };
 
+  const activeDialLeases = new Set<string>();
   const hitlRepo: HitlRepo = {
     findOrCreateOpen: async (_tx, params) => {
       for (const existing of rows.values()) {
@@ -144,17 +145,29 @@ export function createInMemoryHitlDeps(): {
         });
       }
     },
-    listOpenByCampaign: async () => [],
+    listOpenByCampaign: async (_tx, campaignId) =>
+      Array.from(rows.values()).filter(
+        (r) => r.campaign_id === campaignId && r.status === 'OPEN',
+      ),
     listWaiters: async () => [],
-    claimDialLease: async () => true,
+    claimDialLease: async (_tx, params) => {
+      if (activeDialLeases.has(params.campaignId)) {
+        return false;
+      }
+      activeDialLeases.add(params.campaignId);
+      return true;
+    },
     attachCallSidToDialLease: async () => true,
-    releaseDialLease: async () => true,
+    releaseDialLease: async (_tx, params) => {
+      activeDialLeases.delete(params.campaignId);
+      return true;
+    },
   };
   const timerRepo: TimerRepo = {
     schedule: async () => {},
     claimDueTimers: async (): Promise<readonly ScheduledTimerRow[]> => [],
-    markFired: async () => {},
-    releaseClaim: async () => {},
+    markFired: async () => true,
+    releaseClaim: async () => true,
     cancelByCampaign: async () => {},
     cancelByType: async () => {},
     cancelByCall: async () => {},

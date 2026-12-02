@@ -31,9 +31,13 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       soft_preferences: {},
       ranking_rules: [],
       hitl_policy: {
-        escalate_on_missing_facts: true,
-        fallback_to_control_room: true,
+        ring_timeout_ms: 14000,
+        coalesce_window_ms: 2000,
+        sms_fallback: true,
+        user_phone: '+15559990000',
       },
+      fan_in_mode: 'FIRST_MATCH' as const,
+      commit_authority: 'AUTO_COMMIT' as const,
       targets: [
         {
           id: 't1',
@@ -59,8 +63,8 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       throw new Error('Expected lock to be granted');
     }
 
-    if (lockRes.blackboard.lock_state.status !== 'LOCKED') {
-      throw new Error('Expected lock_state to be LOCKED');
+    if (lockRes.blackboard.lock_state.status !== 'LOCKED' || !lockRes.blackboard.lock_state.lock_expires_at) {
+      throw new Error('Expected lock_state to be LOCKED with lock_expires_at');
     }
     const expiresMs = Date.parse(lockRes.blackboard.lock_state.lock_expires_at);
     harness.clock.advanceByMs(expiresMs - harness.clock.nowMs() - 1000);
@@ -68,7 +72,7 @@ describe('confirmCommit lease boundary with injected Clock', () => {
     const confirmed = await harness.coordinator.confirmCommit({
       campaignId: spec.campaign_id,
       targetCallId: 't1',
-      leaseToken: lockRes.leaseToken,
+      leaseToken: lockRes.lease_token,
       confirmationRef: 'conf-valid',
     });
     expect(confirmed.status).toBe('BOOKED');
@@ -91,9 +95,13 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       soft_preferences: {},
       ranking_rules: [],
       hitl_policy: {
-        escalate_on_missing_facts: true,
-        fallback_to_control_room: true,
+        ring_timeout_ms: 14000,
+        coalesce_window_ms: 2000,
+        sms_fallback: true,
+        user_phone: '+15559990000',
       },
+      fan_in_mode: 'FIRST_MATCH' as const,
+      commit_authority: 'AUTO_COMMIT' as const,
       targets: [
         {
           id: 't1',
@@ -115,7 +123,7 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       expectedBlackboardVersion: created.blackboard_version,
     });
     expect(lockRes.granted).toBe(true);
-    if (!lockRes.granted || lockRes.blackboard.lock_state.status !== 'LOCKED') {
+    if (!lockRes.granted || lockRes.blackboard.lock_state.status !== 'LOCKED' || !lockRes.blackboard.lock_state.lock_expires_at) {
       throw new Error('Expected lock to be granted');
     }
 
@@ -126,7 +134,7 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       harness.coordinator.confirmCommit({
         campaignId: spec.campaign_id,
         targetCallId: 't1',
-        leaseToken: lockRes.leaseToken,
+        leaseToken: lockRes.lease_token,
         confirmationRef: 'conf-expired',
       }),
     ).rejects.toThrow(/invalid or expired lease/);

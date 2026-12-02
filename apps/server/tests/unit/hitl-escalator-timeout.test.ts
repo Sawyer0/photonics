@@ -39,7 +39,7 @@ describe('HitlEscalatorService timeout', () => {
 
     expect(second.status).toBe('COALESCED_TO_ACTIVE_DIAL');
     expect(twilio.calls.dialUserHitl).toBe(1);
-    expect(service.getQueuedQuestions('camp_2')).toEqual([
+    expect(await service.getQueuedQuestions('camp_2')).toEqual([
       'What is your vehicle VIN?',
       'What is your VIN number?',
     ]);

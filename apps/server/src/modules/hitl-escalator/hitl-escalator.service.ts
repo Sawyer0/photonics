@@ -268,6 +268,20 @@ export class HitlEscalatorService {
       }
     }
 
+    const specJson = state.dial?.spec_json;
+    const parsedSpec = specJson ? (JSON.parse(specJson) as { hitl_policy?: { user_phone?: string } }) : undefined;
+    const userPhone = state.dial?.user_phone ?? parsedSpec?.hitl_policy?.user_phone;
+    if (userPhone) {
+      const allKeys = state.openEscalations.flatMap((e) =>
+        this.parseFactKeys(e.missing_fact_keys_json),
+      );
+      await this.twilio.sendSms({
+        to: userPhone,
+        from: this.fromNumber,
+        body: `Swarm Voice needs info for campaign ${campaignId}: ${allKeys.join(', ')}`,
+      });
+    }
+
     this.logger.info({ campaign_id: campaignId }, 'hitl_ring_timeout');
     return true;
   }
@@ -284,7 +298,7 @@ export class HitlEscalatorService {
     campaignId: string,
   ): Promise<CampaignDialRow | undefined> {
     const rows = await tx.query<CampaignDialRow>(
-      `SELECT active_hitl_call_sid, hitl_dial_lease_token, hitl_dial_expires_at
+      `SELECT active_hitl_call_sid, hitl_dial_lease_token, hitl_dial_expires_at, spec_json
        FROM campaigns
        WHERE campaign_id = $1`,
       [campaignId],

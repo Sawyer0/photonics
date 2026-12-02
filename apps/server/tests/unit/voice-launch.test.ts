@@ -11,17 +11,14 @@ function makeSpec(campaignId: string): CampaignSpec {
   return {
     campaign_id: campaignId,
     plugin_id: "appointment_booking",
-    user_id: "user-1",
-    user_phone: "+15559990000",
-    user_pin_hash: "hash-not-plaintext",
     goal: "Book dental cleaning",
-    caller_name: "Alex",
     hard_constraints: [],
-    soft_preferences: {},
     ranking_rules: [],
     hitl_policy: {
-      escalate_on_missing_facts: true,
-      fallback_to_control_room: true,
+      ring_timeout_ms: 14000,
+      coalesce_window_ms: 2000,
+      sms_fallback: true,
+      user_phone: '+15559990000',
     },
     targets: [
       {
@@ -31,10 +28,9 @@ function makeSpec(campaignId: string): CampaignSpec {
       },
     ],
     max_concurrency: 1,
-    ttl_seconds: 600,
-    fan_in_barrier_seconds: 30,
-    created_at: "2026-12-02T12:00:00.000Z",
-    expires_at: "2026-12-02T12:10:00.000Z",
+    fan_in_mode: "FIRST_MATCH" as const,
+    commit_authority: "AUTO_COMMIT" as const,
+    fan_in_barrier_sec: 30,
   };
 }
 

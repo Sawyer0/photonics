@@ -1,10 +1,4 @@
-import {
-  type CallCheckpoint,
-  type CampaignSpec,
-  type CallStatus,
-  type CoordinatorEvent,
-  type SharedBlackboard,
-} from "@swarm-voice/contracts";
+import type { CallCheckpoint, CampaignSpec, CallStatus, CoordinatorEvent, SharedBlackboard } from "@swarm-voice/contracts";
 import { CallCheckpointCoordinator } from "./call-checkpoint-coordinator.js";
 import { CallbackCoordinator } from "./callback-coordinator.js";
 import { CampaignCompletion } from "./campaign-completion.js";
@@ -21,23 +15,8 @@ import type { ReplayedCampaignState } from "./state-replayer.js";
 import { TargetDialer } from "./target-dialer.js";
 import type { DialTargetsParams } from "./target-dialer.js";
 import { VerifiedFactsCoordinator } from "./verified-facts-coordinator.js";
-import type {
-  ConfirmCommitParams,
-  ReportFactParams,
-  RequestCommitLockParams,
-  RequestCommitLockResult,
-  ScheduleCallbackParams,
-  SwarmCoordinatorDeps,
-} from "./coordinator-types.js";
-
-export type {
-  ConfirmCommitParams,
-  ReportFactParams,
-  RequestCommitLockParams,
-  RequestCommitLockResult,
-  ScheduleCallbackParams,
-  SwarmCoordinatorDeps,
-} from "./coordinator-types.js";
+import type { ConfirmCommitParams, ReportFactParams, RequestCommitLockParams, RequestCommitLockResult, ScheduleCallbackParams, SwarmCoordinatorDeps } from "./coordinator-types.js";
+export type { ConfirmCommitParams, ReportFactParams, RequestCommitLockParams, RequestCommitLockResult, ScheduleCallbackParams, SwarmCoordinatorDeps } from "./coordinator-types.js";
 
 const DEFAULT_CAMPAIGN_EXPIRE_SEC = 3600;
 

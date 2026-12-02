@@ -100,7 +100,7 @@ describe("WebSocket Redis Pub/Sub fan-out and reconnect replay", () => {
     const app = Fastify();
     await app.register(websocket);
     const clock = new FakeClock("2026-12-02T12:00:00.000Z");
-    const wsTicketStore = new WsTicketStore(clock);
+    const wsTicketStore = new WsTicketStore({ clock });
     const eventBus = new EventBus();
 
     const missedEvent: CoordinatorEvent = {
@@ -108,7 +108,8 @@ describe("WebSocket Redis Pub/Sub fan-out and reconnect replay", () => {
       campaign_id: "camp-ws-2",
       target_call_id: "call-1",
       lease_token: "lease-2",
-      expires_at: "2026-12-02T12:01:00.000Z",
+      lock_expires_at: "2026-12-02T12:01:00.000Z",
+      blackboard_version: 2,
       occurred_at: "2026-12-02T12:00:05.000Z",
     };
 
