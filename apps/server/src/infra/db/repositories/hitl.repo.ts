@@ -134,4 +134,66 @@ export class HitlRepo {
       [escalationId],
     );
   }
+
+  public async claimDialLease(
+    tx: DbTransaction,
+    params: {
+      readonly campaignId: string;
+      readonly leaseToken: string;
+      readonly nowIso: string;
+      readonly expiresAt: string;
+    },
+  ): Promise<boolean> {
+    const res = await tx.execute(
+      `UPDATE campaigns
+       SET hitl_dial_lease_token = $1,
+           hitl_dial_expires_at = $2,
+           updated_at = $3
+       WHERE campaign_id = $4
+         AND (hitl_dial_lease_token IS NULL OR hitl_dial_expires_at <= $3)`,
+      [params.leaseToken, params.expiresAt, params.nowIso, params.campaignId],
+    );
+    return res.rowCount === 1;
+  }
+
+  public async attachCallSidToDialLease(
+    tx: DbTransaction,
+    params: {
+      readonly campaignId: string;
+      readonly leaseToken: string;
+      readonly callSid: string;
+      readonly nowIso: string;
+    },
+  ): Promise<boolean> {
+    const res = await tx.execute(
+      `UPDATE campaigns
+       SET active_hitl_call_sid = $1,
+           updated_at = $2
+       WHERE campaign_id = $3
+         AND hitl_dial_lease_token = $4`,
+      [params.callSid, params.nowIso, params.campaignId, params.leaseToken],
+    );
+    return res.rowCount === 1;
+  }
+
+  public async releaseDialLease(
+    tx: DbTransaction,
+    params: {
+      readonly campaignId: string;
+      readonly leaseToken: string;
+      readonly nowIso: string;
+    },
+  ): Promise<boolean> {
+    const res = await tx.execute(
+      `UPDATE campaigns
+       SET active_hitl_call_sid = NULL,
+           hitl_dial_lease_token = NULL,
+           hitl_dial_expires_at = NULL,
+           updated_at = $1
+       WHERE campaign_id = $2
+         AND hitl_dial_lease_token = $3`,
+      [params.nowIso, params.campaignId, params.leaseToken],
+    );
+    return res.rowCount === 1;
+  }
 }

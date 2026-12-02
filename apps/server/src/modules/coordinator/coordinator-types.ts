@@ -18,7 +18,7 @@ import type { Logger } from "../../infra/logger.js";
 import type { TwilioGateway } from "../../infra/twilio/twilio-gateway.js";
 import type { PolicyGateService } from "../policy-gate/policy-gate.service.js";
 import type { PluginRegistry } from "../plugins/plugin-registry.js";
-import type { CampaignMailbox } from "./campaign-mailbox.js";
+import type { CommandProcessor } from "./command-processor.js";
 import type { EventBus } from "./event-bus.js";
 import type { StateReplayer } from "./state-replayer.js";
 
@@ -26,7 +26,7 @@ export interface SwarmCoordinatorDeps {
   readonly db: DbClient;
   readonly clock: Clock;
   readonly logger: Logger;
-  readonly mailbox: CampaignMailbox;
+  readonly commandProcessor: CommandProcessor;
   readonly eventBus: EventBus;
   readonly campaignRepo: CampaignRepo;
   readonly eventLogRepo: EventLogRepo;

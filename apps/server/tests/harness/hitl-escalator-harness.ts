@@ -146,6 +146,9 @@ export function createInMemoryHitlDeps(): {
     },
     listOpenByCampaign: async () => [],
     listWaiters: async () => [],
+    claimDialLease: async () => true,
+    attachCallSidToDialLease: async () => true,
+    releaseDialLease: async () => true,
   };
   const timerRepo: TimerRepo = {
     schedule: async () => {},

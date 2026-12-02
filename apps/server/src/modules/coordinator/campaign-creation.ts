@@ -20,7 +20,7 @@ type CampaignCreationDeps = Pick<
   | "db"
   | "clock"
   | "logger"
-  | "mailbox"
+  | "commandProcessor"
   | "eventBus"
   | "campaignRepo"
   | "checkpointRepo"
