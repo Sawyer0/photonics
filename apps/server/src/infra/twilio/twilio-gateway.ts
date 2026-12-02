@@ -1,0 +1,72 @@
+export interface DialConferenceTargetOptions {
+  readonly to: string;
+  readonly from: string;
+  readonly conferenceName: string;
+  readonly statusCallbackUrl: string;
+  readonly twimlUrl: string;
+  readonly machineDetection?: 'Enable' | 'DetectMessageEnd';
+}
+
+export interface AttachAiParticipantOptions {
+  readonly conferenceName: string;
+  readonly from: string;
+  readonly twimlUrl: string;
+  readonly statusCallbackUrl: string;
+}
+
+export interface SetParticipantHoldOptions {
+  readonly conferenceSid: string;
+  readonly callSid: string;
+  readonly hold: boolean;
+  readonly holdUrl?: string;
+}
+
+export interface BridgeUserTakeoverOptions {
+  readonly conferenceName: string;
+  readonly userPhone: string;
+  readonly from: string;
+  readonly statusCallbackUrl: string;
+}
+
+export interface DisconnectParticipantOptions {
+  readonly conferenceSid: string;
+  readonly callSid: string;
+}
+
+export interface DialUserHitlOptions {
+  readonly to: string;
+  readonly from: string;
+  readonly twimlUrl: string;
+  readonly statusCallbackUrl: string;
+  readonly timeoutSeconds: number;
+}
+
+export interface SendSmsOptions {
+  readonly to: string;
+  readonly from: string;
+  readonly body: string;
+}
+
+export interface DialCallResult {
+  readonly callSid: string;
+}
+
+export interface ParticipantCallResult {
+  readonly callSid: string;
+}
+
+export interface SendSmsResult {
+  readonly messageSid: string;
+}
+
+export interface TwilioGateway {
+  dialConferenceTarget(options: DialConferenceTargetOptions): Promise<DialCallResult>;
+  attachAiParticipant(options: AttachAiParticipantOptions): Promise<ParticipantCallResult>;
+  setParticipantHold(options: SetParticipantHoldOptions): Promise<void>;
+  bridgeUserTakeover(options: BridgeUserTakeoverOptions): Promise<ParticipantCallResult>;
+  disconnectParticipant(options: DisconnectParticipantOptions): Promise<void>;
+  dialUserHitl(options: DialUserHitlOptions): Promise<DialCallResult>;
+  cancelCall(callSid: string): Promise<void>;
+  sendSms(options: SendSmsOptions): Promise<SendSmsResult>;
+  mintVoiceToken(identity: string): Promise<string>;
+}
