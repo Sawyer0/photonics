@@ -1,6 +1,7 @@
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { ZodError } from 'zod';
 import type { ServerConfig } from './config.js';
 import type { Clock } from './infra/clock.js';
 import type { DbClient } from './infra/db/client.js';
@@ -75,6 +76,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
 
   app.setErrorHandler((err, _request, reply) => {
+    if (err instanceof ZodError) {
+      return reply.status(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid request payload',
+          details: err.issues,
+        },
+      });
+    }
     if (err instanceof SwarmEngineError) {
       return reply.status(err.statusCode).send({
         error: {

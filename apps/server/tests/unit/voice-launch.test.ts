@@ -21,7 +21,6 @@ function makeSpec(campaignId: string): CampaignSpec {
     ranking_rules: [],
     hitl_policy: {
       escalate_on_missing_facts: true,
-      ring_timeout_seconds: 14,
       fallback_to_control_room: true,
     },
     targets: [

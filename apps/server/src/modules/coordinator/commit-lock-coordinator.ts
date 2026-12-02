@@ -182,7 +182,7 @@ export class CommitLockCoordinator {
         input: params,
       },
       async () => {
-      const nowIso = this.deps.clock.now().toISOString();
+      const nowIso = toUtcIso(this.deps.clock.nowMs());
       const confirmationRef = params.confirmationRef ?? randomUUID();
       let completedEvent: CoordinatorEvent | null = null;
       const blackboard = await this.deps.db.transaction(async (tx) => {

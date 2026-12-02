@@ -15,6 +15,43 @@ const EmptyTwiml = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
 
 const TwilioBodySchema = z.record(z.string(), z.unknown());
 
+const InboundVoiceBodySchema = z.object({
+  From: z.string().trim().min(1),
+  To: z.string().trim().min(1),
+});
+
+const VoiceStatusBodySchema = z.object({
+  CallSid: z.string().trim().min(1),
+  CallStatus: z.string().trim().min(1),
+  AnsweredBy: z.string().trim().min(1).optional(),
+  SequenceNumber: z.string().trim().min(1).optional(),
+});
+
+const InboundSmsBodySchema = z.object({
+  From: z.string().trim().min(1),
+  To: z.string().trim().min(1),
+  Body: z.string(),
+  MessageSid: z.string().trim().min(1).optional(),
+});
+
+const StatusContextSchema = z.object({
+  campaignId: z.string().trim().min(1),
+  targetCallId: z.string().trim().min(1),
+  conferenceName: z.string().trim().min(1).optional(),
+  attemptCount: z.coerce.number().int().positive(),
+  expiresAtIso: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid expiration timestamp'),
+});
+
+const ConferenceContextSchema = z.object({
+  campaignId: z.string().trim().min(1),
+  targetCallId: z.string().trim().min(1),
+  conferenceName: z.string().trim().min(1).optional(),
+});
+
 const WebhookQuerySchema = z.object({
   campaignId: z.string().optional(),
   campaign_id: z.string().optional(),
@@ -76,20 +113,36 @@ export interface TwilioWebhookRoutesOptions {
   readonly conversationRelayWsUrl?: string;
 }
 
-function extractContext(request: FastifyRequest, params: Record<string, string>) {
-  const parsedQuery = WebhookQuerySchema.safeParse(request.query);
-  const query = parsedQuery.success ? parsedQuery.data : {};
-  const attemptRaw = query.attemptCount ?? query.attempt_count ?? params.attemptCount;
-  const parsedAttempt = attemptRaw !== undefined ? Number(attemptRaw) : NaN;
-  const attemptCount = Number.isFinite(parsedAttempt) ? parsedAttempt : 1;
-  const expiresAtIso = query.expiresAtIso ?? params.expiresAtIso ?? '';
-  return {
-    campaignId: query.campaignId ?? query.campaign_id ?? params.campaignId ?? '',
-    targetCallId: query.targetCallId ?? query.target_call_id ?? params.targetCallId ?? '',
+/**
+ * Extracts raw status/AMD context from query and body parameters and validates
+ * it with `StatusContextSchema`. Missing or malformed `campaignId`, `targetCallId`,
+ * `attemptCount`, or `expiresAtIso` throws `ZodError` (mapped to HTTP 400)
+ * without substituting default values.
+ */
+function parseStatusContext(
+  request: FastifyRequest,
+  params: Record<string, string>,
+): z.infer<typeof StatusContextSchema> {
+  const query = WebhookQuerySchema.parse(request.query);
+  return StatusContextSchema.parse({
+    campaignId: query.campaignId ?? query.campaign_id ?? params.campaignId,
+    targetCallId: query.targetCallId ?? query.target_call_id ?? params.targetCallId,
     conferenceName: query.conferenceName ?? params.conferenceName,
-    attemptCount,
-    expiresAtIso,
-  };
+    attemptCount: query.attemptCount ?? query.attempt_count ?? params.attemptCount,
+    expiresAtIso: query.expiresAtIso ?? params.expiresAtIso,
+  });
+}
+
+function parseConferenceContext(
+  request: FastifyRequest,
+  params: Record<string, string>,
+): z.infer<typeof ConferenceContextSchema> {
+  const query = WebhookQuerySchema.parse(request.query);
+  return ConferenceContextSchema.parse({
+    campaignId: query.campaignId ?? query.campaign_id ?? params.campaignId,
+    targetCallId: query.targetCallId ?? query.target_call_id ?? params.targetCallId,
+    conferenceName: query.conferenceName ?? params.conferenceName,
+  });
 }
 
 export function registerTwilioWebhookRoutes(
@@ -102,9 +155,10 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
+    const voiceBody = InboundVoiceBodySchema.parse(params);
     const result = await options.inboundRouter.routeInboundCall({
-      fromNumber: params.From ?? '',
-      toNumber: params.To ?? '',
+      fromNumber: voiceBody.From,
+      toNumber: voiceBody.To,
     });
     return reply.status(200).type('application/xml').send(result.twiml);
   });
@@ -115,10 +169,9 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
-    const result = await options.webhookIngestor.ingestVoiceStatus(
-      params,
-      extractContext(request, params),
-    );
+    VoiceStatusBodySchema.parse(params);
+    const ctx = parseStatusContext(request, params);
+    const result = await options.webhookIngestor.ingestVoiceStatus(params, ctx);
     return reply.status(200).send({ accepted: result.accepted, duplicate: result.duplicate });
   });
 
@@ -128,9 +181,10 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
-    const ctx = extractContext(request, params);
+    const amdBody = VoiceStatusBodySchema.parse(params);
+    const ctx = parseStatusContext(request, params);
     const result = await options.webhookIngestor.ingestVoiceStatus(params, ctx);
-    if (params.AnsweredBy === 'human' && ctx.targetCallId.length > 0) {
+    if (amdBody.AnsweredBy === 'human') {
       options.actorRegistry?.getByCallId(ctx.targetCallId)?.onAmdHumanDetected();
     }
     return reply.status(200).send({ accepted: result.accepted, duplicate: result.duplicate });
@@ -142,7 +196,7 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
-    const ctx = extractContext(request, params);
+    const ctx = parseConferenceContext(request, params);
     const conferenceName = ctx.conferenceName ?? `${ctx.campaignId}:${ctx.targetCallId}`;
     return reply
       .status(200)
@@ -156,7 +210,7 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
-    const ctx = extractContext(request, params);
+    const ctx = parseConferenceContext(request, params);
     const wsUrl =
       options.conversationRelayWsUrl ??
       `${options.publicBaseUrl.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;
@@ -187,6 +241,7 @@ export function registerTwilioWebhookRoutes(
       options.publicBaseUrl,
       options.signatureVerifier,
     );
+    InboundSmsBodySchema.parse(params);
     await options.inboundRouter.routeInboundSms(params);
     return reply.status(200).type('application/xml').send(EmptyTwiml);
   });
