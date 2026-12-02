@@ -11,10 +11,13 @@
     "build": "tsc"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "@swarm-voice/contracts": "workspace:*",
     "better-sqlite3": "^11.7.0",
+    "openai": "^7.66.0",
     "pg": "^8.13.1",
     "pino": "^9.6.0",
+    "twilio": "^6.3.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {
