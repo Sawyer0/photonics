@@ -114,6 +114,7 @@ export class CampaignCreation {
             attempt_count: 0,
             last_blackboard_version: 0,
             facts: {},
+            caveats: [],
             resume_anchor: null,
             callback_at: null,
             updated_at: nowIso,

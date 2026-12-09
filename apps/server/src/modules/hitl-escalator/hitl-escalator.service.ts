@@ -21,6 +21,7 @@ interface CampaignDialRow extends Record<string, unknown> {
   readonly active_hitl_call_sid: string | null;
   readonly hitl_dial_lease_token: string | null;
   readonly hitl_dial_expires_at: string | null;
+  readonly spec_json: string | null;
 }
 
 interface WaitingCheckpointRow extends Record<string, unknown> {
@@ -92,6 +93,18 @@ export class HitlEscalatorService {
         nowIso,
         expiresAt: leaseExpiresAtIso,
       });
+      await tx.execute(
+        `UPDATE call_checkpoints
+         SET conference_name = $1, twilio_call_sid = $2, updated_at = $3
+         WHERE target_call_id = $4 AND campaign_id = $5`,
+        [
+          request.conferenceSid,
+          request.businessCallSid,
+          nowIso,
+          request.targetCallId,
+          request.campaignId,
+        ],
+      );
       return { ...found, claimed: leaseClaimed };
     });
 
@@ -242,6 +255,17 @@ export class HitlEscalatorService {
     }
 
     const nowIso = this.clock.now().toISOString();
+    const ringStartedTimes = state.openEscalations
+      .map((item) => item.ring_started_at)
+      .filter((value): value is string => value !== null)
+      .map((value) => Date.parse(value))
+      .filter((value) => Number.isFinite(value));
+    if (ringStartedTimes.length > 0) {
+      const deadlineMs = Math.max(...ringStartedTimes) + this.ringTimeoutSec * 1000;
+      if (this.clock.nowMs() < deadlineMs) {
+        return false;
+      }
+    }
     if (state.dial?.active_hitl_call_sid) {
       await this.twilio.cancelCall(state.dial.active_hitl_call_sid);
     }
@@ -269,17 +293,15 @@ export class HitlEscalatorService {
     }
 
     const specJson = state.dial?.spec_json;
-    const parsedSpec = specJson ? (JSON.parse(specJson) as { hitl_policy?: { user_phone?: string } }) : undefined;
-    const userPhone = state.dial?.user_phone ?? parsedSpec?.hitl_policy?.user_phone;
+    const parsedSpec = specJson
+      ? JSON.parse(specJson) as { hitl_policy?: { user_phone?: string } }
+      : undefined;
+    const userPhone = parsedSpec?.hitl_policy?.user_phone;
     if (userPhone) {
-      const allKeys = state.openEscalations.flatMap((e) =>
-        this.parseFactKeys(e.missing_fact_keys_json),
+      this.logger.info(
+        { campaign_id: campaignId, user_phone: userPhone },
+        'hitl_timeout_control_room_only',
       );
-      await this.twilio.sendSms({
-        to: userPhone,
-        from: this.fromNumber,
-        body: `Swarm Voice needs info for campaign ${campaignId}: ${allKeys.join(', ')}`,
-      });
     }
 
     this.logger.info({ campaign_id: campaignId }, 'hitl_ring_timeout');
@@ -290,7 +312,9 @@ export class HitlEscalatorService {
     const openEscalations = await this.db.transaction(async (tx) =>
       this.hitlRepo.listOpenByCampaign(tx, campaignId),
     );
-    return openEscalations.map((item) => item.missing_fact_keys_json);
+    return openEscalations.flatMap((item) =>
+      this.parseFactKeys(item.missing_fact_keys_json),
+    );
   }
 
   private async loadCampaignDialState(

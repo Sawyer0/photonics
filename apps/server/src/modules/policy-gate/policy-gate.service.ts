@@ -12,6 +12,7 @@ export interface PolicyGateDependencies {
   readonly maxCampaignConcurrency?: number;
   readonly callingWindowStartHour?: number;
   readonly callingWindowEndHour?: number;
+  readonly policyAllowlistNumbers?: readonly string[];
 }
 
 export class PolicyGateService {
@@ -20,6 +21,7 @@ export class PolicyGateService {
   private readonly maxCampaignConcurrency: number;
   private readonly callingWindowStartHour: number;
   private readonly callingWindowEndHour: number;
+  private readonly policyAllowlistNumbers: ReadonlySet<string>;
 
   public constructor(deps: PolicyGateDependencies) {
     this.clock = deps.clock;
@@ -27,6 +29,7 @@ export class PolicyGateService {
     this.maxCampaignConcurrency = deps.maxCampaignConcurrency ?? 10;
     this.callingWindowStartHour = deps.callingWindowStartHour ?? 8;
     this.callingWindowEndHour = deps.callingWindowEndHour ?? 21;
+    this.policyAllowlistNumbers = new Set(deps.policyAllowlistNumbers ?? []);
   }
 
   public async validateCampaign(tx: DbTransaction, spec: CampaignSpec): Promise<void> {
@@ -65,6 +68,12 @@ export class PolicyGateService {
           target_id: target.id,
           phone: target.phone,
         });
+      }
+
+      const isExemptFromCallingWindow =
+        target.phone.startsWith('client:') || this.policyAllowlistNumbers.has(target.phone);
+      if (isExemptFromCallingWindow) {
+        continue;
       }
 
       const withinWindow = isWithinCallingWindow(this.clock, target.phone, target.timezone, {

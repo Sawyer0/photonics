@@ -125,6 +125,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     clock,
     callingWindowStartHour: config.CALLING_WINDOW_START_HOUR,
     callingWindowEndHour: config.CALLING_WINDOW_END_HOUR,
+    policyAllowlistNumbers: config.policyAllowlistNumbers,
   });
   const { coordinator, timerRepo } = createCoordinatorRuntime({
     db,
@@ -192,6 +193,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         targetCallId: input.targetCallId,
         facts: { [input.factKey]: input.factValue },
         confidence: input.confidence,
+        ...(input.caveat !== undefined ? { caveats: [input.caveat] } : {}),
       }),
     }),
     requestCommitLock: (input) =>
@@ -207,7 +209,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
           targetCallId: input.targetCallId,
           leaseToken: input.leaseToken,
           ...(input.confirmationCode !== undefined
-            ? { confirmationCode: input.confirmationCode }
+            ? { confirmationRef: input.confirmationCode }
             : {}),
         });
         return { confirmed: true, blackboard };
@@ -215,6 +217,25 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         return { confirmed: false, blackboard: await coordinator.getBlackboard(input.campaignId) };
       }
     },
+    renewCommitLock: (input) =>
+      coordinator.renewCommitLock({
+        campaignId: input.campaignId,
+        targetCallId: input.targetCallId,
+        leaseToken: input.leaseToken,
+      }),
+    releaseCommitLock: (input) =>
+      coordinator.releaseCommitLock({
+        campaignId: input.campaignId,
+        targetCallId: input.targetCallId,
+        leaseToken: input.leaseToken,
+        reason: input.reason,
+        ...(input.updatedFacts !== undefined
+          ? { updatedFacts: input.updatedFacts }
+          : {}),
+      }),
+    enterRemoteHold: async (input) => ({
+      blackboard: await coordinator.enterRemoteHold(input),
+    }),
     escalateToUser: async (input) => {
       await hitlEscalator.escalate({
         campaignId: input.campaignId,
@@ -241,7 +262,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       });
     },
     endCall: async (input) => {
-      await coordinator.getBlackboard(input.campaignId);
+      await coordinator.endCall(input);
     },
   };
 

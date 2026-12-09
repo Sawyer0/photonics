@@ -50,6 +50,7 @@ export interface ReportFactParams {
   readonly facts: Readonly<Record<string, unknown>>;
   readonly confidence?: number;
   readonly counterpartyType?: CounterpartyType;
+  readonly caveats?: readonly string[];
 }
 
 export interface RequestCommitLockParams {
@@ -81,7 +82,7 @@ export interface ScheduleCallbackParams {
   readonly campaignId: string;
   readonly targetCallId: string;
   readonly fireAtIso: string;
-  readonly resumeAnchor: ResumeAnchor;
+  readonly resumeAnchor?: ResumeAnchor;
   readonly reason: string;
 }
 

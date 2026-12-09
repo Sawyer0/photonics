@@ -125,6 +125,7 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
         target_call_id: event.target_call_id,
         status: "CALLBACK_SCHEDULED",
         facts: existing?.facts ?? {},
+        caveats: existing?.caveats ?? [],
         resume_anchor: existing?.resume_anchor ?? null,
         callback_at: event.fire_at,
       });
@@ -155,6 +156,7 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
         target_call_id: event.target_call_id,
         status: event.status,
         facts: existing?.facts ?? {},
+        caveats: existing?.caveats ?? [],
         resume_anchor: event.resume_anchor,
         callback_at: existing?.callback_at ?? null,
       });

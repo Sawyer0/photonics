@@ -42,6 +42,7 @@ export class VerifiedFactsCoordinator {
     facts: Record<string, unknown>,
     idempotencyKey?: string,
   ): Promise<void> {
+    let factsChanged = false;
     await this.deps.commandProcessor.execute(
       {
         campaignId,
@@ -65,6 +66,14 @@ export class VerifiedFactsCoordinator {
             existingRow,
             currentBlackboard,
           );
+        const hasNewOrChangedFact = Object.entries(facts).some(
+          ([key, value]) =>
+            !Object.hasOwn(existingVerified, key) || existingVerified[key] !== value,
+        );
+        if (!hasNewOrChangedFact) {
+          return currentBlackboard;
+        }
+        factsChanged = true;
         const mergedVerified = { ...existingVerified, ...facts };
         const nextVersion = existingRow.blackboard_version + 1;
         const nextBlackboard = buildSharedBlackboard({
@@ -104,12 +113,16 @@ export class VerifiedFactsCoordinator {
         const hitlRepo = new HitlRepo();
         const openEscalations = await hitlRepo.listOpenByCampaign(tx, campaignId);
         for (const esc of openEscalations) {
-          const keys: unknown = JSON.parse(esc.missing_fact_keys_json);
-          if (
-            Array.isArray(keys) &&
-            keys.every((k) => typeof k === "string" && Object.hasOwn(mergedVerified, k))
-          ) {
+          const parsedKeys: unknown = JSON.parse(esc.missing_fact_keys_json);
+          if (!Array.isArray(parsedKeys)) {
+            continue;
+          }
+          const stringKeys = parsedKeys.filter((k): k is string => typeof k === "string");
+          const remainingKeys = stringKeys.filter((k) => !Object.hasOwn(mergedVerified, k));
+          if (remainingKeys.length === 0) {
             await hitlRepo.resolve(tx, esc.escalation_id, "RESOLVED", nowIso);
+          } else if (remainingKeys.length < stringKeys.length) {
+            await hitlRepo.narrowMissingKeys(tx, esc.escalation_id, remainingKeys, nowIso);
           }
         }
         return nextBlackboard;
@@ -120,13 +133,53 @@ export class VerifiedFactsCoordinator {
       this.deps.eventBus.publishBlackboard(updatedBlackboard);
     });
 
+    if (!factsChanged) {
+      return;
+    }
+
     const blackboard = await this.deps.getBlackboard(campaignId);
     const nowIso = toUtcIso(this.deps.clock.nowMs());
     const isClosed =
       blackboard.status === "BOOKED" ||
+      blackboard.status === "COMPLETED" ||
       blackboard.status === "FAILED" ||
       blackboard.status === "CANCELLED";
-    const waitingCalls = (await this.deps.listCallCheckpoints(campaignId)).filter(
+    const allCheckpoints = await this.deps.listCallCheckpoints(campaignId);
+    const partialWaiters = allCheckpoints.filter(
+      (checkpoint) =>
+        !isClosed &&
+        checkpoint.status === "AWAITING_USER_INFO" &&
+        checkpoint.missing_fact_keys !== undefined &&
+        checkpoint.missing_fact_keys.some((key) =>
+          Object.hasOwn(blackboard.verified_user_facts, key),
+        ) &&
+        !checkpoint.missing_fact_keys.every((key) =>
+          Object.hasOwn(blackboard.verified_user_facts, key),
+        ),
+    );
+    if (partialWaiters.length > 0) {
+      const checkpointRepo = new CheckpointRepo();
+      await this.deps.db.transaction(async (tx) => {
+        for (const checkpoint of partialWaiters) {
+          const remainingKeys = (checkpoint.missing_fact_keys ?? []).filter(
+            (key) => !Object.hasOwn(blackboard.verified_user_facts, key),
+          );
+          const existing = await checkpointRepo.findById(tx, checkpoint.target_call_id);
+          if (existing !== null) {
+            await checkpointRepo.upsert(tx, {
+              ...existing,
+              checkpoint_json: JSON.stringify({
+                ...checkpoint,
+                missing_fact_keys: remainingKeys,
+                updated_at: nowIso,
+              }),
+              updated_at: nowIso,
+            });
+          }
+        }
+      });
+    }
+    const waitingCalls = allCheckpoints.filter(
       (checkpoint) =>
         checkpoint.status === "AWAITING_USER_INFO" &&
         (isClosed ||

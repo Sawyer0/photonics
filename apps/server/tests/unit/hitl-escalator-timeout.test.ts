@@ -8,7 +8,7 @@ import {
 } from '../harness/hitl-escalator-harness.js';
 
 describe('HitlEscalatorService timeout', () => {
-  it('enforces the active-dial mutex and sends one coalesced SMS on 14s timeout', async () => {
+  it('enforces the active-dial mutex and keeps remaining facts in the Control Room on 14s timeout', async () => {
     const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const twilio = createMockTwilio();
     const dependencies = createInMemoryHitlDeps();
@@ -40,8 +40,8 @@ describe('HitlEscalatorService timeout', () => {
     expect(second.status).toBe('COALESCED_TO_ACTIVE_DIAL');
     expect(twilio.calls.dialUserHitl).toBe(1);
     expect(await service.getQueuedQuestions('camp_2')).toEqual([
-      'What is your vehicle VIN?',
-      'What is your VIN number?',
+      'vehicle_vin',
+      'vin_number',
     ]);
 
     clock.advanceByMs(13_999);
@@ -51,13 +51,7 @@ describe('HitlEscalatorService timeout', () => {
     expect(await service.checkRingTimeout('camp_2')).toBe(true);
 
     expect(twilio.calls.cancelCall).toEqual(['CA_USER_1']);
-    expect(twilio.calls.hold.slice(-2)).toEqual([
-      { conferenceSid: 'CF_A', callSid: 'CA_A', hold: false },
-      { conferenceSid: 'CF_B', callSid: 'CA_B', hold: false },
-    ]);
     expect(coordinator.checkpoints).toHaveLength(2);
-    expect(twilio.calls.sendSms).toHaveLength(1);
-    expect(twilio.calls.sendSms[0]?.body).toContain('What is your vehicle VIN?');
-    expect(twilio.calls.sendSms[0]?.body).toContain('What is your VIN number?');
+    expect(twilio.calls.sendSms).toHaveLength(0);
   });
 });

@@ -52,10 +52,6 @@ describe('HitlEscalatorService', () => {
       { campaignId: 'camp_1', facts: { deposit_approved: true } },
     ]);
     expect(twilio.calls.cancelCall).toEqual(['CA_USER_1']);
-    expect(twilio.calls.hold.slice(-2)).toEqual([
-      { conferenceSid: 'CF_1', callSid: 'CA_1', hold: false },
-      { conferenceSid: 'CF_2', callSid: 'CA_2', hold: false },
-    ]);
   });
 
   it('skips voice dial and SMS when user_phone is null', async () => {

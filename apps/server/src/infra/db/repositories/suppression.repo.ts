@@ -12,13 +12,15 @@ export class SuppressionRepo {
     phoneNumber: string,
     reason: string,
     createdAtIso: string,
+    campaignId?: string,
   ): Promise<void> {
     await tx.execute(
-      `INSERT INTO suppressions (phone_number, reason, created_at)
-       VALUES ($1, $2, $3)
+      `INSERT INTO suppressions (phone_number, reason, created_at, campaign_id)
+       VALUES ($1, $2, $3, $4)
        ON CONFLICT (phone_number) DO UPDATE SET
-         reason = excluded.reason`,
-      [phoneNumber, reason, createdAtIso],
+         reason = excluded.reason,
+         campaign_id = COALESCE(excluded.campaign_id, suppressions.campaign_id)`,
+      [phoneNumber, reason, createdAtIso, campaignId ?? null],
     );
   }
 

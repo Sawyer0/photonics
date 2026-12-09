@@ -55,6 +55,7 @@ describe("BlackboardBuilder", () => {
         target_name: "Shop A",
         score: -200,
         facts: { price: 100 },
+        caveats: [],
         updated_at: "2026-12-02T12:00:00.000Z",
       },
       lockState: { status: "UNLOCKED" },

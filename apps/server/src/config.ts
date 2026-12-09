@@ -25,10 +25,14 @@ const EnvSchema = z.object({
   RETRY_BASE_SEC: z.coerce.number().int().positive().default(60),
   CALLING_WINDOW_START_HOUR: z.coerce.number().int().min(0).max(23).default(8),
   CALLING_WINDOW_END_HOUR: z.coerce.number().int().min(1).max(24).default(21),
+  POLICY_ALLOWLIST_NUMBERS: z.string().optional(),
 });
+
+const E164_PATTERN = /^\+[1-9]\d{1,14}$/;
 
 export type ServerConfig = Readonly<z.infer<typeof EnvSchema>> & {
   readonly twilioNumberPoolList: readonly string[];
+  readonly policyAllowlistNumbers: readonly string[];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -46,8 +50,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
         .map((s) => s.trim())
         .filter((s) => s.length > 0)
     : [];
+  const policyAllowlistNumbers = data.POLICY_ALLOWLIST_NUMBERS
+    ? data.POLICY_ALLOWLIST_NUMBERS.split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+    : [];
+  for (const num of policyAllowlistNumbers) {
+    if (!E164_PATTERN.test(num)) {
+      throw new ConfigError(
+        `Invalid server configuration: POLICY_ALLOWLIST_NUMBERS contains invalid E.164 number "${num}"`,
+      );
+    }
+  }
   return {
     ...data,
     twilioNumberPoolList: pool,
+    policyAllowlistNumbers,
   };
 }

@@ -1,5 +1,6 @@
 import type { CallCheckpoint, CampaignSpec, CallStatus, CoordinatorEvent, SharedBlackboard } from "@swarm-voice/contracts";
 import { CallCheckpointCoordinator } from "./call-checkpoint-coordinator.js";
+import { CallLifecycleCoordinator, type EndCallInput, type EnterRemoteHoldParams } from "./call-lifecycle-coordinator.js";
 import { CallbackCoordinator } from "./callback-coordinator.js";
 import { CampaignCompletion } from "./campaign-completion.js";
 import { CampaignCreation } from "./campaign-creation.js";
@@ -49,6 +50,7 @@ export class SwarmCoordinator {
   private readonly commitLockCoordinator: CommitLockCoordinator;
   private readonly commitLeaseLifecycle: CommitLeaseLifecycle;
   private readonly commitLeaseRelease: CommitLeaseRelease;
+  private readonly callLifecycleCoordinator: CallLifecycleCoordinator;
 
   public constructor(deps: SwarmCoordinatorDeps) {
     this.deps = deps;
@@ -143,6 +145,11 @@ export class SwarmCoordinator {
       campaignEventStore: this.campaignEventStore,
       campaignStateStore: this.campaignStateStore,
       candidateEvaluator: this.candidateEvaluator,
+    });
+    this.callLifecycleCoordinator = new CallLifecycleCoordinator({
+      ...deps,
+      campaignEventStore: this.campaignEventStore,
+      campaignStateStore: this.campaignStateStore,
     });
   }
 
@@ -277,4 +284,17 @@ export class SwarmCoordinator {
     return this.campaignQueries.replayCampaign(campaignId);
   }
 
+  public async endCall(input: EndCallInput): Promise<void> {
+    return this.callLifecycleCoordinator.endCall(input);
+  }
+
+  public async enterRemoteHold(input: EnterRemoteHoldParams): Promise<SharedBlackboard> {
+    return (await this.callLifecycleCoordinator.enterRemoteHold(input)).blackboard;
+  }
+  public async resumeRemoteHold(id: string, callId: string): Promise<SharedBlackboard> {
+    return (await this.callLifecycleCoordinator.resumeRemoteHold(id, callId)).blackboard;
+  }
+  public async expireRemoteHold(id: string, callId: string): Promise<SharedBlackboard> {
+    return (await this.callLifecycleCoordinator.expireRemoteHold(id, callId)).blackboard;
+  }
 }

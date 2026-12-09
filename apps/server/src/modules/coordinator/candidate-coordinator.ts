@@ -87,6 +87,7 @@ export class CandidateCoordinator {
           ...checkpoint,
           counterparty_type: nextCounterparty,
           facts: mergedFacts,
+          caveats: Array.from(new Set([...checkpoint.caveats, ...(params.caveats ?? [])])),
           updated_at: nowIso,
         };
         await this.deps.checkpointRepo.upsert(tx, {

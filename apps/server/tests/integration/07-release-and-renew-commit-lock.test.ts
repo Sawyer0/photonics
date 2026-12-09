@@ -60,7 +60,7 @@ describe("07: Commit lease renewal and early release", () => {
     expect(lockRes.granted).toBe(true);
     const token =
       lockRes.blackboard.lock_state.status === "LOCKED"
-        ? lockRes.blackboard.lock_state.lease_token
+        ? lockRes.blackboard.lock_state.lease_token ?? ""
         : "";
 
     // Advance 20s and renew -> expiry moves from +45s to +65s
@@ -132,7 +132,7 @@ describe("07: Commit lease renewal and early release", () => {
     expect(lockRes.granted).toBe(true);
     const token =
       lockRes.blackboard.lock_state.status === "LOCKED"
-        ? lockRes.blackboard.lock_state.lease_token
+        ? lockRes.blackboard.lock_state.lease_token ?? ""
         : "";
 
     // Stale token release rejected
@@ -177,7 +177,7 @@ describe("07: Commit lease renewal and early release", () => {
     expect(lock2.granted).toBe(true);
     const token2 =
       lock2.blackboard.lock_state.status === "LOCKED"
-        ? lock2.blackboard.lock_state.lease_token
+        ? lock2.blackboard.lock_state.lease_token ?? ""
         : "";
     const booked = await harness.coordinator.confirmCommit({
       campaignId: spec.campaign_id,

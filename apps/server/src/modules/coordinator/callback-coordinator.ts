@@ -66,10 +66,15 @@ export class CallbackCoordinator {
         const checkpoint = CallCheckpointSchema.parse(
           JSON.parse(cpRow.checkpoint_json),
         );
+        const resumeAnchor = params.resumeAnchor ?? checkpoint.resume_anchor ?? {
+          turn_index: 0,
+          summary: `Callback for campaign ${params.campaignId}`,
+          captured_at: nowIso,
+        };
         const nextCheckpoint: CallCheckpoint = {
           ...checkpoint,
           status: "CALLBACK_SCHEDULED",
-          resume_anchor: params.resumeAnchor,
+          resume_anchor: resumeAnchor,
           callback_at: params.fireAtIso,
           updated_at: nowIso,
         };
@@ -89,7 +94,7 @@ export class CallbackCoordinator {
           campaign_id: params.campaignId,
           target_call_id: params.targetCallId,
           status: "CALLBACK_SCHEDULED",
-          resume_anchor: params.resumeAnchor,
+          resume_anchor: resumeAnchor,
           occurred_at: nowIso,
         };
         await this.deps.campaignEventStore.append(

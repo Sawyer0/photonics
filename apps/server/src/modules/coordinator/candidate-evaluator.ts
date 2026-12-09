@@ -51,6 +51,7 @@ export class CandidateEvaluator {
       target_name: params.checkpoint.target_name,
       score,
       facts: params.checkpoint.facts,
+      caveats: params.checkpoint.caveats,
       updated_at: params.checkpoint.updated_at,
     };
   }

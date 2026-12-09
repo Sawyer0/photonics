@@ -99,6 +99,22 @@ export class HitlRepo {
     );
   }
 
+  public async narrowMissingKeys(
+    tx: DbTransaction,
+    escalationId: string,
+    remainingKeys: readonly string[],
+    nowIso: string,
+  ): Promise<void> {
+    await tx.execute(
+      `UPDATE hitl_escalations
+       SET missing_fact_keys_json = $1,
+           status = 'AWAITING_ASYNC_REPLY',
+           updated_at = $2
+       WHERE escalation_id = $3`,
+      [JSON.stringify(remainingKeys), nowIso, escalationId],
+    );
+  }
+
   public async resolve(
     tx: DbTransaction,
     escalationId: string,
@@ -119,7 +135,7 @@ export class HitlRepo {
   ): Promise<readonly HitlEscalationRow[]> {
     return tx.query<HitlEscalationRow>(
       `SELECT * FROM hitl_escalations
-       WHERE campaign_id = $1 AND status IN ('PENDING', 'RINGING', 'SMS_SENT')
+       WHERE campaign_id = $1 AND status IN ('PENDING', 'RINGING', 'SMS_SENT', 'AWAITING_ASYNC_REPLY')
        ORDER BY created_at ASC`,
       [campaignId],
     );

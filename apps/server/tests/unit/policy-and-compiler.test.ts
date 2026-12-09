@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CampaignSpec } from '@swarm-voice/contracts';
+import { loadConfig } from '../../src/config.js';
 import { FakeClock } from '../../src/infra/clock.js';
 import { SqliteClient } from '../../src/infra/db/sqlite-client.js';
 import { runMigrations } from '../../src/infra/db/migrator.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
-import { PolicyViolationError } from '../../src/infra/errors.js';
+import { ConfigError, PolicyViolationError } from '../../src/infra/errors.js';
 import type {
   LlmGateway,
   LlmStreamChatRequest,
@@ -163,6 +164,90 @@ describe('PolicyGateService', () => {
     await expect(
       db.transaction(async (tx) => policyGate.validateCampaign(tx, spec)),
     ).rejects.toThrow(PolicyViolationError);
+    await db.close();
+  });
+
+  it('parses and validates POLICY_ALLOWLIST_NUMBERS in loadConfig', () => {
+    const valid = loadConfig({
+      SWARM_API_KEY: 'test-key',
+      POLICY_ALLOWLIST_NUMBERS: ' +14155550101 , +14155550102 ',
+    });
+    expect(valid.policyAllowlistNumbers).toEqual(['+14155550101', '+14155550102']);
+
+    expect(() =>
+      loadConfig({
+        SWARM_API_KEY: 'test-key',
+        POLICY_ALLOWLIST_NUMBERS: '+14155550101,not-a-phone',
+      }),
+    ).toThrow(ConfigError);
+  });
+
+  it('exempts client:* and allowlisted E.164 numbers from calling window while retaining suppression and emergency checks', async () => {
+    const db = await setupSqlite();
+    // 06:00 UTC = 22:00 PST (outside 08:00-21:00)
+    const afterHoursClock = new FakeClock('2026-12-02T06:00:00.000Z');
+    const suppressionRepo = new SuppressionRepo();
+    const policyGate = new PolicyGateService({
+      clock: afterHoursClock,
+      suppressionRepo,
+      policyAllowlistNumbers: ['+14155550199'],
+    });
+
+    const clientSpec = makeValidSpec({
+      targets: [
+        {
+          id: 'tgt_client',
+          name: 'Browser Line',
+          phone: 'client:browser-1',
+          timezone: 'America/Los_Angeles',
+        },
+      ],
+    });
+    await expect(
+      db.transaction(async (tx) => policyGate.validateCampaign(tx, clientSpec)),
+    ).resolves.toBeUndefined();
+
+    const allowlistedSpec = makeValidSpec({
+      targets: [
+        {
+          id: 'tgt_allow',
+          name: 'Allowlisted Test',
+          phone: '+14155550199',
+          timezone: 'America/Los_Angeles',
+        },
+      ],
+    });
+    await expect(
+      db.transaction(async (tx) => policyGate.validateCampaign(tx, allowlistedSpec)),
+    ).resolves.toBeUndefined();
+
+    const nonAllowlistedSpec = makeValidSpec({
+      targets: [
+        {
+          id: 'tgt_pstn',
+          name: 'Regular PSTN',
+          phone: '+14155550101',
+          timezone: 'America/Los_Angeles',
+        },
+      ],
+    });
+    await expect(
+      db.transaction(async (tx) => policyGate.validateCampaign(tx, nonAllowlistedSpec)),
+    ).rejects.toThrow(PolicyViolationError);
+
+    // Suppression still blocks allowlisted E.164 and client:* targets
+    await db.transaction(async (tx) => {
+      await suppressionRepo.addSuppression(
+        tx,
+        '+14155550199',
+        'VERBAL_OPT_OUT',
+        afterHoursClock.now().toISOString(),
+      );
+    });
+    await expect(
+      db.transaction(async (tx) => policyGate.validateCampaign(tx, allowlistedSpec)),
+    ).rejects.toThrow(PolicyViolationError);
+
     await db.close();
   });
 });

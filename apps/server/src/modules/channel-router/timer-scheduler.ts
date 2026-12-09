@@ -127,6 +127,23 @@ export class TimerScheduler {
         );
         return;
       }
+      case 'LOCK_EXPIRE': {
+        const payload = JSON.parse(timer.payload_json) as {
+          lease_token?: string;
+        };
+        await this.coordinator.expireCommitLease(
+          timer.campaign_id,
+          timer.target_call_id ?? 'unknown',
+          payload.lease_token ?? '',
+        );
+        return;
+      }
+      case 'REMOTE_HOLD_TIMEOUT':
+        await this.coordinator.expireRemoteHold(
+          timer.campaign_id,
+          timer.target_call_id ?? 'unknown',
+        );
+        return;
       case 'CALLBACK_DUE':
         await this.onCallbackDue(timer);
         return;

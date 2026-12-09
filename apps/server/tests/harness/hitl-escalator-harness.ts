@@ -77,9 +77,31 @@ export function createInMemoryHitlDeps(): {
   readonly rows: Map<string, HitlEscalationRow>;
 } {
   const rows = new Map<string, HitlEscalationRow>();
+  const waitersByEscalation = new Map<string, Set<string>>();
+  const campaignStates = new Map<string, {
+    active_hitl_call_sid: string | null;
+    hitl_dial_lease_token: string | null;
+    hitl_dial_expires_at: string | null;
+    spec_json: string | null;
+  }>();
   const transaction: DbTransaction = {
     dialect: 'sqlite',
-    query: async <TRow extends Record<string, unknown>>(): Promise<readonly TRow[]> => [],
+    query: async <TRow extends Record<string, unknown>>(
+      sql: string,
+      params?: readonly unknown[],
+    ): Promise<readonly TRow[]> => {
+      const campaignId = params?.[0];
+      if (sql.includes('FROM campaigns') && typeof campaignId === 'string') {
+        const state = campaignStates.get(campaignId);
+        return state ? [state as unknown as TRow] : [];
+      }
+      if (sql.includes('FROM hitl_escalations') && typeof campaignId === 'string') {
+        return Array.from(rows.values()).filter(
+          (row) => row.campaign_id === campaignId,
+        ) as unknown as TRow[];
+      }
+      return [];
+    },
     execute: async (): Promise<ExecuteResult> => ({ rowCount: 1 }),
   };
   const db: DbClient = {
@@ -97,8 +119,11 @@ export function createInMemoryHitlDeps(): {
         if (
           existing.campaign_id === params.campaignId
           && existing.fact_key_hash === params.factKeyHash
-          && ['PENDING', 'RINGING', 'SMS_SENT'].includes(existing.status)
+          && ['PENDING', 'RINGING', 'SMS_SENT', 'AWAITING_ASYNC_REPLY'].includes(existing.status)
         ) {
+          const waiters = waitersByEscalation.get(existing.escalation_id) ?? new Set<string>();
+          waiters.add(params.targetCallId);
+          waitersByEscalation.set(existing.escalation_id, waiters);
           return { escalation: existing, created: false };
         }
       }
@@ -115,6 +140,7 @@ export function createInMemoryHitlDeps(): {
         updated_at: params.nowIso,
       };
       rows.set(created.escalation_id, created);
+      waitersByEscalation.set(created.escalation_id, new Set([params.targetCallId]));
       return { escalation: created, created: true };
     },
     markRinging: async (_tx, id, callSid, nowIso) => {
@@ -147,21 +173,53 @@ export function createInMemoryHitlDeps(): {
     },
     listOpenByCampaign: async (_tx, campaignId) =>
       Array.from(rows.values()).filter(
-        (r) => r.campaign_id === campaignId && r.status === 'OPEN',
+        (r) =>
+          r.campaign_id === campaignId
+          && ['PENDING', 'RINGING', 'SMS_SENT', 'AWAITING_ASYNC_REPLY'].includes(r.status),
       ),
-    listWaiters: async () => [],
+    listWaiters: async (_tx, escalationId) =>
+      Array.from(waitersByEscalation.get(escalationId) ?? [])
+        .map((targetCallId) => ({
+          escalation_id: escalationId,
+          target_call_id: targetCallId,
+          created_at: '2026-12-02T12:00:00.000Z',
+        })),
     claimDialLease: async (_tx, params) => {
       if (activeDialLeases.has(params.campaignId)) {
         return false;
       }
       activeDialLeases.add(params.campaignId);
+      campaignStates.set(params.campaignId, {
+        active_hitl_call_sid: null,
+        hitl_dial_lease_token: params.leaseToken,
+        hitl_dial_expires_at: params.expiresAt,
+        spec_json: null,
+      });
       return true;
     },
-    attachCallSidToDialLease: async () => true,
+    attachCallSidToDialLease: async (_tx, params) => {
+      const existing = campaignStates.get(params.campaignId);
+      campaignStates.set(params.campaignId, {
+        active_hitl_call_sid: params.callSid,
+        hitl_dial_lease_token: params.leaseToken,
+        hitl_dial_expires_at: existing?.hitl_dial_expires_at ?? null,
+        spec_json: existing?.spec_json ?? null,
+      });
+      return true;
+    },
     releaseDialLease: async (_tx, params) => {
       activeDialLeases.delete(params.campaignId);
+      const existing = campaignStates.get(params.campaignId);
+      if (existing) {
+        campaignStates.set(params.campaignId, {
+          ...existing,
+          active_hitl_call_sid: null,
+          hitl_dial_lease_token: null,
+        });
+      }
       return true;
     },
+    narrowMissingKeys: async () => {},
   };
   const timerRepo: TimerRepo = {
     schedule: async () => {},
@@ -171,6 +229,7 @@ export function createInMemoryHitlDeps(): {
     cancelByCampaign: async () => {},
     cancelByType: async () => {},
     cancelByCall: async () => {},
+    cancelByCallAndType: async () => {},
   };
 
   return { db, hitlRepo, timerRepo, rows };

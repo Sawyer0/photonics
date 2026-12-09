@@ -109,9 +109,8 @@ describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
       expect(cp1?.status).toBe("AWAITING_USER_INFO");
       expect(cp2?.status).toBe("AWAITING_USER_INFO");
 
-      // Exactly ONE coalesced SMS sent
-      expect(harness.twilio.sentSms).toHaveLength(1);
-      expect(harness.twilio.sentSms[0]?.to).toBe("+15550009999");
+      // No outbound SMS is sent; remaining facts stay in the Control Room
+      expect(harness.twilio.sentSms).toHaveLength(0);
     } finally {
       await harness.close();
     }

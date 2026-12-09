@@ -65,7 +65,7 @@ describe("Execution modes matrix & approval continuation", () => {
     expect(lockRes.granted).toBe(true);
     const token =
       lockRes.blackboard.lock_state.status === "LOCKED"
-        ? lockRes.blackboard.lock_state.lease_token
+        ? lockRes.blackboard.lock_state.lease_token ?? ""
         : "";
     expect(token).not.toBe("");
     const booked = await harness.coordinator.confirmCommit({

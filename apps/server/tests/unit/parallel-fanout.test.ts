@@ -117,6 +117,9 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
         escalateToUser: async () => undefined,
         scheduleCallback: async () => undefined,
         endCall: async () => undefined,
+        renewCommitLock: async () => ({ renewed: false, blackboard: initialBb }),
+        releaseCommitLock: async () => ({ released: false, blackboard: initialBb }),
+        enterRemoteHold: async () => ({ blackboard: initialBb }),
       },
       sendFrame: () => undefined,
     });
@@ -193,7 +196,7 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
     });
     await harness.coordinator.createCampaign(infoSpec);
     const infoBb = await harness.coordinator.completeInfoOnly("camp_info");
-    expect(infoBb.status).toBe("BOOKED");
+    expect(infoBb.status).toBe("COMPLETED");
 
     const leaseSpec = makeBaseSpec({
       campaign_id: "camp_lease",

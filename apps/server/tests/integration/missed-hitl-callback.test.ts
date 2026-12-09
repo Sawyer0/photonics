@@ -1,18 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../harness/test-harness.js";
 import { HitlEscalatorService } from "../../src/modules/hitl-escalator/hitl-escalator.service.js";
-import { InboundRouter } from "../../src/modules/channel-router/inbound-router.js";
-import { SmsFactParser } from "../../src/modules/channel-router/sms-fact-parser.js";
 import { TimerScheduler } from "../../src/modules/channel-router/timer-scheduler.js";
 import { TimerRepo } from "../../src/infra/db/repositories/timer.repo.js";
 import { CheckpointRepo } from "../../src/infra/db/repositories/checkpoint.repo.js";
 import { HitlRepo } from "../../src/infra/db/repositories/hitl.repo.js";
-import { IdempotencyRepo } from "../../src/infra/db/repositories/idempotency.repo.js";
-import { RoutingRepo } from "../../src/infra/db/repositories/routing.repo.js";
-import { WebhookIngestor } from "../../src/modules/channel-router/webhook-ingestor.js";
 
 describe("Integration: Missed HITL callback flow", () => {
-  it("handles hold -> 14s timeout -> AWAITING_USER_INFO checkpoint -> SMS fact injection -> hydrated callback", async () => {
+  it("handles hold -> 14s timeout -> AWAITING_USER_INFO -> Control Room answer -> hydrated callback", async () => {
     const harness = await createTestHarness("2026-12-02T12:00:00.000Z");
     try {
       const timerRepo = new TimerRepo();
@@ -38,7 +33,7 @@ describe("Integration: Missed HITL callback flow", () => {
         commit_authority: "AUTO_COMMIT",
         hard_constraints: [],
         ranking_rules: [],
-        hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },
+        hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: false },
         targets: [{ id: "t1", name: "AutoZone", phone: "+15550002221" }],
         max_concurrency: 1,
       });
@@ -62,7 +57,7 @@ describe("Integration: Missed HITL callback flow", () => {
         ),
       ).toBe(true);
 
-      // 2. 14s timeout -> unhold + AWAITING_USER_INFO checkpoint + SMS
+      // 2. 14s timeout -> unhold + AWAITING_USER_INFO checkpoint, no outbound SMS
       harness.clock.advanceByMs(14_000);
       await hitl.checkRingTimeout(campaignId);
 
@@ -70,47 +65,16 @@ describe("Integration: Missed HITL callback flow", () => {
         checkpointRepo.findById(tx, "cmp_int_missed_hitl:t1"),
       );
       expect(cpAfterTimeout?.status).toBe("AWAITING_USER_INFO");
-      expect(harness.twilio.sentSms).toHaveLength(1);
+      expect(harness.twilio.sentSms).toHaveLength(0);
 
-      // 3. SMS fact injection via InboundRouter
-      const routingRepo = new RoutingRepo();
-      await harness.db.transaction((tx) =>
-        routingRepo.upsertRoute(tx, {
-          twilio_number: "+15550001111",
-          remote_endpoint: "+15550009999",
-          route_kind: "sms",
-          campaign_id: campaignId,
-          target_call_id: "cmp_int_missed_hitl:t1",
-          expires_at: "2026-12-02T13:00:00.000Z",
-          created_at: harness.clock.now().toISOString(),
-        }),
+      // 3. Control Room supplies the missing fact
+      await harness.coordinator.applyVerifiedUserFacts(campaignId, {
+        vehicle_vin: "1HGCM82633A004352",
+      });
+      const bbAfterAnswer = await harness.coordinator.getBlackboard(campaignId);
+      expect(bbAfterAnswer.verified_user_facts["vehicle_vin"]).toBe(
+        "1HGCM82633A004352",
       );
-      const smsParser = new SmsFactParser({ logger: harness.logger });
-      const webhookIngestor = new WebhookIngestor({
-        db: harness.db,
-        clock: harness.clock,
-        idempotencyRepo: new IdempotencyRepo(),
-        coordinator: harness.coordinator,
-        logger: harness.logger,
-      });
-      const inboundRouter = new InboundRouter({
-        db: harness.db,
-        clock: harness.clock,
-        coordinator: harness.coordinator,
-        webhookIngestor,
-        routingRepo,
-        smsFactParser: smsParser,
-        conversationRelayWsUrl: "wss://example.ngrok.io/ws",
-        logger: harness.logger,
-      });
-
-      const smsResult = await inboundRouter.routeInboundSms({
-        MessageSid: "SM_INT_1",
-        From: "+15550009999",
-        To: "+15550001111",
-        Body: "vehicle_vin: 1HGCM82633A004352",
-      });
-      expect(smsResult.duplicate).toBe(false);
 
       // 4. Hydrated callback triggered by TimerScheduler
       const callbackCampaigns: string[] = [];

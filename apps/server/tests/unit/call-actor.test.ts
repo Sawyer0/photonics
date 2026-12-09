@@ -67,6 +67,15 @@ function makeMockCoordinator(initialVersion = 1): CoordinatorPort {
     async escalateToUser() {},
     async scheduleCallback() {},
     async endCall() {},
+    async renewCommitLock() {
+      return { renewed: false, blackboard: makeBlackboard(version) };
+    },
+    async releaseCommitLock() {
+      return { released: false, blackboard: makeBlackboard(version) };
+    },
+    async enterRemoteHold() {
+      return { blackboard: makeBlackboard(version) };
+    },
   };
 }
 
