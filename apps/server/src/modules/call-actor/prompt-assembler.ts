@@ -17,6 +17,28 @@ export interface PromptAssemblyInput {
   readonly turns: readonly LocalTurn[];
   readonly rollingSummary?: string;
   readonly blackboard: SharedBlackboard;
+  readonly callerIdE164?: string;
+  readonly collectContactDetails?: boolean;
+}
+
+const SPOKEN_DIGITS: Readonly<Record<string, string>> = {
+  '+': 'plus',
+  '0': 'zero',
+  '1': 'one',
+  '2': 'two',
+  '3': 'three',
+  '4': 'four',
+  '5': 'five',
+  '6': 'six',
+  '7': 'seven',
+  '8': 'eight',
+  '9': 'nine',
+};
+
+export function spellPhoneDigits(e164: string): string {
+  return [...e164]
+    .map((character) => SPOKEN_DIGITS[character] ?? character)
+    .join(' ');
 }
 
 export function buildRollingSummary(overflow: readonly LocalTurn[]): string {
@@ -62,18 +84,44 @@ export function buildZone1SystemPrompt(
   goal: string,
   targetName: string,
   hardConstraints: readonly string[],
+  callerIdE164?: string,
+  collectContactDetails?: boolean,
 ): string {
   const constraintsBlock =
     hardConstraints.length > 0
       ? `HARD CONSTRAINTS:\n${hardConstraints.map((c) => `- ${c}`).join('\n')}`
       : 'HARD CONSTRAINTS: None.';
 
-  return [
+  const blocks = [
     PRIMACY_ANCHOR_RULES,
     `TARGET: ${targetName}`,
     `GOAL: ${goal}`,
     constraintsBlock,
-  ].join('\n\n');
+  ];
+
+  if (callerIdE164 !== undefined) {
+    blocks.push(
+      [
+        `CALLBACK NUMBER: ${callerIdE164}`,
+        `Say it as: ${spellPhoneDigits(callerIdE164)}`,
+        'If the counterparty asks for a callback number, give this number directly.',
+        'Never escalate to the campaign owner just to obtain this number.',
+      ].join('\n'),
+    );
+  }
+
+  if (collectContactDetails === true) {
+    blocks.push(
+      [
+        'CALLBACK CONTACT:',
+        'Before ending a gathering call that needs a callback, ask for a contact',
+        'name, direct extension, or reference ID.',
+        'Record only details the counterparty actually provides; never invent them.',
+      ].join('\n'),
+    );
+  }
+
+  return blocks.join('\n\n');
 }
 
 export function buildCompactBlackboardJson(
@@ -119,6 +167,8 @@ export function assemblePrompt(input: PromptAssemblyInput): AssembledPrompt {
     input.goal,
     input.targetName,
     input.hardConstraints,
+    input.callerIdE164,
+    input.collectContactDetails,
   );
 
   const zone2Turns =

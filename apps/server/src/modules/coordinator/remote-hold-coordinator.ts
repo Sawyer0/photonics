@@ -10,7 +10,11 @@ import { isoAfterSeconds, toUtcIso } from "../../infra/clock.js";
 import { InvalidTransitionError } from "../../infra/errors.js";
 import type { CampaignEventStore } from "./campaign-event-store.js";
 import type { CampaignStateStore } from "./campaign-state-store.js";
-import type { SwarmCoordinatorDeps } from "./coordinator-types.js";
+import type {
+  ScheduleCallbackParams,
+  SwarmCoordinatorDeps,
+} from "./coordinator-types.js";
+import { expireRemoteHoldOnTimeout } from "./remote-hold-expiry.js";
 
 const DEFAULT_HOLD_MAX_WAIT_SEC = 180;
 const MAX_HOLD_WAIT_SEC = 180;
@@ -26,12 +30,17 @@ export interface RemoteHoldResult {
   readonly blackboard: SharedBlackboard;
 }
 
-type RemoteHoldCoordinatorDeps = Pick<
+export type RemoteHoldCoordinatorDeps = Pick<
   SwarmCoordinatorDeps,
   "db" | "clock" | "commandProcessor" | "checkpointRepo" | "timerRepo" | "eventBus"
 > & {
   readonly campaignEventStore: CampaignEventStore;
   readonly campaignStateStore: CampaignStateStore;
+  readonly maxCallAttempts: number;
+  readonly retryBaseSec?: number;
+  readonly scheduleCallback: (
+    params: ScheduleCallbackParams,
+  ) => Promise<SharedBlackboard>;
 };
 
 const TERMINAL_CALL_STATUSES: readonly CallCheckpoint["status"][] = [
@@ -224,68 +233,6 @@ export class RemoteHoldCoordinator {
     campaignId: string,
     targetCallId: string,
   ): Promise<RemoteHoldResult> {
-    return this.deps.commandProcessor.execute(
-      {
-        campaignId,
-        commandType: "EXPIRE_REMOTE_HOLD",
-        input: { campaignId, targetCallId },
-      },
-      async () => {
-        const nowIso = toUtcIso(this.deps.clock.nowMs());
-        let expiredEvent: CoordinatorEvent | null = null;
-        const blackboard = await this.deps.db.transaction(async (tx) => {
-          const campaignRow = await this.deps.campaignStateStore.requireCampaignRow(
-            tx,
-            campaignId,
-          );
-          const currentBlackboard = SharedBlackboardSchema.parse(
-            JSON.parse(campaignRow.blackboard_json),
-          );
-          const row = await this.deps.checkpointRepo.findById(tx, targetCallId);
-          if (row === null) {
-            throw new InvalidTransitionError(
-              `Unknown target_call_id ${targetCallId} for campaign ${campaignId}`,
-            );
-          }
-          const checkpoint = CallCheckpointSchema.parse(
-            JSON.parse(row.checkpoint_json),
-          );
-          if (checkpoint.status !== "ON_REMOTE_HOLD") {
-            return currentBlackboard;
-          }
-          const nextCheckpoint: CallCheckpoint = {
-            ...checkpoint,
-            status: "FAILED",
-            updated_at: nowIso,
-          };
-          await this.deps.checkpointRepo.upsert(tx, {
-            ...row,
-            status: "FAILED",
-            checkpoint_json: JSON.stringify(nextCheckpoint),
-            updated_at: nowIso,
-          });
-          const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
-          expiredEvent = {
-            type: "CALL_CHECKPOINTED",
-            campaign_id: campaignId,
-            target_call_id: targetCallId,
-            status: "FAILED",
-            resume_anchor: nextCheckpoint.resume_anchor,
-            occurred_at: nowIso,
-          };
-          await this.deps.campaignEventStore.append(
-            tx,
-            campaignId,
-            seq,
-            expiredEvent,
-          );
-          return currentBlackboard;
-        });
-        if (expiredEvent !== null) {
-          this.deps.eventBus.publish(expiredEvent);
-        }
-        return { blackboard };
-      },
-    );
+    return expireRemoteHoldOnTimeout(this.deps, campaignId, targetCallId);
   }
 }

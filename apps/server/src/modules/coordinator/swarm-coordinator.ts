@@ -150,6 +150,10 @@ export class SwarmCoordinator {
       ...deps,
       campaignEventStore: this.campaignEventStore,
       campaignStateStore: this.campaignStateStore,
+      maxCallAttempts: deps.maxCallAttempts ?? 3,
+      ...(deps.retryBaseSec !== undefined ? { retryBaseSec: deps.retryBaseSec } : {}),
+      scheduleCallback: (params) =>
+        this.callbackCoordinator.scheduleCallback(params),
     });
   }
 
@@ -253,7 +257,6 @@ export class SwarmCoordinator {
   public async getCampaignSpec(campaignId: string): Promise<CampaignSpec> {
     return this.campaignQueries.getCampaignSpec(campaignId);
   }
-
   public async getCallCheckpoint(targetCallId: string): Promise<CallCheckpoint | undefined> {
     return this.campaignQueries.getCallCheckpoint(targetCallId);
   }
@@ -279,15 +282,12 @@ export class SwarmCoordinator {
       twilioCallSid,
     );
   }
-
   public async replayCampaign(campaignId: string): Promise<ReplayedCampaignState> {
     return this.campaignQueries.replayCampaign(campaignId);
   }
-
   public async endCall(input: EndCallInput): Promise<void> {
     return this.callLifecycleCoordinator.endCall(input);
   }
-
   public async enterRemoteHold(input: EnterRemoteHoldParams): Promise<SharedBlackboard> {
     return (await this.callLifecycleCoordinator.enterRemoteHold(input)).blackboard;
   }

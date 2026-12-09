@@ -76,6 +76,9 @@ function makeMockCoordinator(initialVersion = 1): CoordinatorPort {
     async enterRemoteHold() {
       return { blackboard: makeBlackboard(version) };
     },
+    async resumeRemoteHold() {
+      return { blackboard: makeBlackboard(version) };
+    },
   };
 }
 

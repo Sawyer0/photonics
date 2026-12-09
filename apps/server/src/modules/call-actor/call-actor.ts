@@ -5,6 +5,7 @@ import type { Logger } from '../../infra/logger.js';
 import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
 import type { EventBus } from '../coordinator/event-bus.js';
 import { classifyOpener, type OpenerCategory } from './opener-classifier.js';
+import { isRemoteHoldPhrase } from './remote-hold-detector.js';
 import {
   assemblePrompt, buildRollingSummary, MAX_LOCAL_TURNS, type LocalTurn,
 } from './prompt-assembler.js';
@@ -37,6 +38,8 @@ export interface CallActorOptions {
   readonly sendFrame: (serializedFrame: string) => void;
   readonly silenceTimeoutMs?: number;
   readonly eventBus?: EventBus;
+  readonly callerIdE164?: string;
+  readonly collectContactDetails?: boolean;
 }
 
 export class CallActor {
@@ -53,6 +56,8 @@ export class CallActor {
   private activeStreamAbort: AbortController | undefined;
   private inFlightAssistantIndex: number | undefined;
   private resumeSummary: string | undefined;
+  private onRemoteHold = false;
+  private holdUtterances: string[] = [];
 
   public constructor(options: CallActorOptions) {
     this.options = options;
@@ -75,6 +80,8 @@ export class CallActor {
   public getBlackboard(): SharedBlackboard { return this.blackboard; }
   public updateBlackboard(next: SharedBlackboard): void { this.blackboard = next; }
   public seedResumeSummary(summary: string): void { this.resumeSummary = summary; }
+  public isOnRemoteHold(): boolean { return this.onRemoteHold; }
+  public getHoldUtterances(): readonly string[] { return this.holdUtterances; }
 
   public async handleFrame(raw: unknown): Promise<void> {
     const frame: RelayIncomingFrame = parseIncomingRelayFrame(raw);
@@ -141,6 +148,12 @@ export class CallActor {
       }
       const single = await this.toolExecutor.executeTurnTools([call], this.toolContext());
       results.push(...single);
+      const enteredHold = single.some(
+        (result) => result.tool === 'enter_remote_hold' && result.ok,
+      );
+      if (enteredHold) {
+        this.beginRemoteHold();
+      }
     }
     return results;
   }
@@ -188,7 +201,76 @@ export class CallActor {
     return parts.length > 0 ? parts.join(' ') : undefined;
   }
 
+  private async handleHoldPrompt(
+    voicePrompt: string,
+    holdPhrase: boolean,
+  ): Promise<boolean> {
+    if (!this.onRemoteHold && !holdPhrase) { return false; }
+    this.watchdog.cancel();
+    this.turns.push({ role: 'user', content: voicePrompt });
+    this.holdUtterances.push(voicePrompt);
+    if (holdPhrase) {
+      if (!this.onRemoteHold) {
+        this.beginRemoteHold();
+        try {
+          await this.options.coordinator.enterRemoteHold({
+            campaignId: this.options.campaignId,
+            targetCallId: this.options.targetCallId,
+            reason: voicePrompt.slice(0, 200),
+          });
+        } catch (err: unknown) {
+          this.options.logger.warn(
+            { ...this.correlation(), err, event: 'remote_hold_entry_failed' },
+            'Failed to persist remote hold entry',
+          );
+        }
+      }
+      return true;
+    }
+    this.onRemoteHold = false;
+    this.emitConfig(false);
+    try {
+      await this.options.coordinator.resumeRemoteHold({
+        campaignId: this.options.campaignId,
+        targetCallId: this.options.targetCallId,
+      });
+    } catch (err: unknown) {
+      this.options.logger.warn(
+        { ...this.correlation(), err, event: 'remote_hold_resume_failed' },
+        'Failed to persist remote hold resume',
+      );
+    }
+    this.emit({
+      type: 'text',
+      token: 'Thanks for holding. I am still here; let us continue.',
+      last: true,
+      interruptible: true,
+      preemptible: true,
+    });
+    return true;
+  }
+
+  private beginRemoteHold(): void {
+    if (this.onRemoteHold) { return; }
+    this.onRemoteHold = true;
+    this.watchdog.cancel();
+    this.emitConfig(true);
+  }
+
+  private emitConfig(hold: boolean): void {
+    this.emit({
+      type: 'config',
+      speechTimeout: hold ? '5000' : '2000',
+      turnMinSilence: hold ? '1500' : '300',
+    });
+  }
+
   private async handlePrompt(voicePrompt: string): Promise<void> {
+    const holdPhrase = isRemoteHoldPhrase(voicePrompt);
+    if (this.onRemoteHold || holdPhrase) {
+      await this.handleHoldPrompt(voicePrompt, holdPhrase);
+      return;
+    }
     this.watchdog.cancel();
     this.emitDisclosureIfNeeded();
     if (this.activeStreamAbort !== undefined) {
@@ -206,6 +288,10 @@ export class CallActor {
       goal: o.goal, targetName: o.targetName, targetCallId: o.targetCallId,
       hardConstraints: o.hardConstraints, turns: this.turns, blackboard: this.blackboard,
       ...(summary !== undefined ? { rollingSummary: summary } : {}),
+      ...(o.callerIdE164 !== undefined ? { callerIdE164: o.callerIdE164 } : {}),
+      ...(o.collectContactDetails !== undefined
+        ? { collectContactDetails: o.collectContactDetails }
+        : {}),
     });
 
     const controller = new AbortController();

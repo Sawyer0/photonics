@@ -133,6 +133,8 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     logger,
     eventBus,
     lockLeaseSec: config.LOCK_LEASE_SEC,
+    maxCallAttempts: config.MAX_CALL_ATTEMPTS,
+    retryBaseSec: config.RETRY_BASE_SEC,
     twilioGateway,
     publicBaseUrl: config.PUBLIC_BASE_URL,
     twilioFromNumber: twilioConfig.fromNumber,
@@ -235,6 +237,12 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       }),
     enterRemoteHold: async (input) => ({
       blackboard: await coordinator.enterRemoteHold(input),
+    }),
+    resumeRemoteHold: async (input) => ({
+      blackboard: await coordinator.resumeRemoteHold(
+        input.campaignId,
+        input.targetCallId,
+      ),
     }),
     escalateToUser: async (input) => {
       await hitlEscalator.escalate({

@@ -139,6 +139,12 @@ async function rehydrateCallActor(
     coordinator: options.coordinator,
     sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
     ...(options.eventBus !== undefined ? { eventBus: options.eventBus } : {}),
+    ...(spec.twilio_from_number !== undefined
+      ? { callerIdE164: spec.twilio_from_number }
+      : {}),
+    ...(spec.fan_in_mode === 'COLLECT_AND_RANK'
+      ? { collectContactDetails: true }
+      : {}),
   });
   if (checkpoint.resume_anchor !== null) {
     actor.seedResumeSummary(checkpoint.resume_anchor.summary);

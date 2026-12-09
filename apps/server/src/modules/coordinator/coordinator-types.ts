@@ -36,6 +36,8 @@ export interface SwarmCoordinatorDeps {
   readonly replayer: StateReplayer;
   readonly lockLeaseSec: number;
   readonly campaignExpireSec?: number;
+  readonly maxCallAttempts?: number;
+  readonly retryBaseSec?: number;
   readonly twilioGateway?: TwilioGateway;
   readonly publicBaseUrl?: string;
   readonly twilioFromNumber?: string;

@@ -168,6 +168,9 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
           enterRemoteHold: async () => ({
             blackboard: await coordinator.getBlackboard("x"),
           }),
+          resumeRemoteHold: async () => ({
+            blackboard: await coordinator.getBlackboard("x"),
+          }),
         },
         sendFrame: () => undefined,
       });

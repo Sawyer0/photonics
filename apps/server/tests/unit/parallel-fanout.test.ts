@@ -120,6 +120,7 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
         renewCommitLock: async () => ({ renewed: false, blackboard: initialBb }),
         releaseCommitLock: async () => ({ released: false, blackboard: initialBb }),
         enterRemoteHold: async () => ({ blackboard: initialBb }),
+        resumeRemoteHold: async () => ({ blackboard: initialBb }),
       },
       sendFrame: () => undefined,
     });

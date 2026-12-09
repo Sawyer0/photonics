@@ -120,12 +120,22 @@ export const RelayOutgoingEndFrameSchema = z
   .strict();
 export type RelayOutgoingEndFrame = z.infer<typeof RelayOutgoingEndFrameSchema>;
 
+export const RelayOutgoingConfigFrameSchema = z
+  .object({
+    type: z.literal('config'),
+    speechTimeout: z.string().min(1),
+    turnMinSilence: z.string().min(1),
+  })
+  .strict();
+export type RelayOutgoingConfigFrame = z.infer<typeof RelayOutgoingConfigFrameSchema>;
+
 export const RelayOutgoingFrameSchema = z.discriminatedUnion('type', [
   RelayOutgoingTextFrameSchema,
   RelayOutgoingPlayFrameSchema,
   RelayOutgoingHintsFrameSchema,
   RelayOutgoingSendDigitsFrameSchema,
   RelayOutgoingEndFrameSchema,
+  RelayOutgoingConfigFrameSchema,
 ]);
 export type RelayOutgoingFrame = z.infer<typeof RelayOutgoingFrameSchema>;
 

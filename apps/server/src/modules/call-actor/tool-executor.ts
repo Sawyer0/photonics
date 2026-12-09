@@ -48,6 +48,10 @@ export interface CoordinatorPort {
     readonly reason?: string;
     readonly maxWaitSec?: number;
   }): Promise<{ readonly blackboard: SharedBlackboard }>;
+  resumeRemoteHold(input: {
+    readonly campaignId: string;
+    readonly targetCallId: string;
+  }): Promise<{ readonly blackboard: SharedBlackboard }>;
   escalateToUser(input: {
     readonly campaignId: string;
     readonly targetCallId: string;

@@ -1,7 +1,10 @@
 import type { SharedBlackboard } from "@swarm-voice/contracts";
 import type { CampaignEventStore } from "./campaign-event-store.js";
 import type { CampaignStateStore } from "./campaign-state-store.js";
-import type { SwarmCoordinatorDeps } from "./coordinator-types.js";
+import type {
+  ScheduleCallbackParams,
+  SwarmCoordinatorDeps,
+} from "./coordinator-types.js";
 import {
   CallTerminalCoordinator,
   type EndCallInput,
@@ -28,6 +31,11 @@ type CallLifecycleCoordinatorDeps = Pick<
 > & {
   readonly campaignEventStore: CampaignEventStore;
   readonly campaignStateStore: CampaignStateStore;
+  readonly maxCallAttempts: number;
+  readonly retryBaseSec?: number;
+  readonly scheduleCallback: (
+    params: ScheduleCallbackParams,
+  ) => Promise<SharedBlackboard>;
 };
 
 export class CallLifecycleCoordinator {

@@ -38,6 +38,7 @@ describe("Invariant 03: Interrupt Truncation", () => {
       renewCommitLock: async () => ({ renewed: false, blackboard: initialBlackboard }),
       releaseCommitLock: async () => ({ released: false, blackboard: initialBlackboard }),
       enterRemoteHold: async () => ({ blackboard: initialBlackboard }),
+      resumeRemoteHold: async () => ({ blackboard: initialBlackboard }),
     };
 
     const outboundFrames: RelayOutgoingFrame[] = [];
