@@ -2,12 +2,15 @@ import {
   CallCheckpointSchema,
   CampaignSpecSchema,
   CoordinatorEventSchema,
+  NearMissSummarySchema,
   SharedBlackboardSchema,
   type CallCheckpoint,
   type CampaignSpec,
   type CoordinatorEvent,
+  type NearMissSummary,
   type SharedBlackboard,
 } from "@swarm-voice/contracts";
+import { z } from "zod";
 import { CampaignNotFoundError } from "../../infra/errors.js";
 import type { SwarmCoordinatorDeps } from "./coordinator-types.js";
 import { CampaignStateStore } from "./campaign-state-store.js";
@@ -69,6 +72,19 @@ export class CampaignQueries {
       return rows.map((row) =>
         CallCheckpointSchema.parse(JSON.parse(row.checkpoint_json)),
       );
+    });
+  }
+
+  public async listNearMisses(
+    campaignId: string,
+  ): Promise<readonly NearMissSummary[]> {
+    return this.deps.db.transaction(async (tx) => {
+      const row = await this.deps.campaignStateStore.requireCampaignRow(
+        tx,
+        campaignId,
+      );
+      const raw = row.near_misses_json ?? "[]";
+      return z.array(NearMissSummarySchema).parse(JSON.parse(raw));
     });
   }
 

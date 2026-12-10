@@ -2,6 +2,8 @@ import {
   CreateSwarmRequestSchema,
   CreateSwarmResponseSchema,
   ApproveCandidateRequestSchema,
+  ApproveNearMissRequestSchema,
+  ApproveNearMissResponseSchema,
   InjectFactsRequestSchema,
   InjectFactsResponseSchema,
   SharedBlackboardSchema,
@@ -9,6 +11,8 @@ import {
   type CreateSwarmRequest,
   type CreateSwarmResponse,
   type ApproveCandidateRequest,
+  type ApproveNearMissRequest,
+  type ApproveNearMissResponse,
   type InjectFactsRequest,
   type InjectFactsResponse,
   type SwarmStatusResponse,
@@ -115,6 +119,24 @@ export class SwarmClient {
     const path = `/v1/swarms/${encodeURIComponent(campaignId)}/approval`;
     const data = await this.requestJson('POST', path, validated, idempotencyKey);
     SharedBlackboardSchema.parse(data);
+  }
+
+  async approveNearMiss(
+    campaignId: string,
+    targetCallId: string,
+    constraintField: string,
+    options?: MutationRequestOptions,
+  ): Promise<ApproveNearMissResponse> {
+    const body: ApproveNearMissRequest = {
+      target_call_id: targetCallId,
+      constraint_field: constraintField,
+    };
+    const validated = ApproveNearMissRequestSchema.parse(body);
+    const idempotencyKey = options?.idempotencyKey ?? globalThis.crypto.randomUUID();
+    const path =
+      `/v1/swarms/${encodeURIComponent(campaignId)}/near-miss-approval`;
+    const data = await this.requestJson('POST', path, validated, idempotencyKey);
+    return ApproveNearMissResponseSchema.parse(data);
   }
 
   async cancelSwarm(

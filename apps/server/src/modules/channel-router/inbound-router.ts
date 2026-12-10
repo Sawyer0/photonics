@@ -5,6 +5,7 @@ import type { RoutingRepo } from '../../infra/db/repositories/routing.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import { buildConversationRelayTwiml } from '../../infra/twilio/twiml-builder.js';
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
+import { campaignPinDigest } from '../../infra/security/campaign-pin.js';
 import type { SmsFactParser } from './sms-fact-parser.js';
 import type { WebhookIngestor } from './webhook-ingestor.js';
 
@@ -16,6 +17,7 @@ export interface InboundRouterOptions {
   readonly webhookIngestor: WebhookIngestor;
   readonly smsFactParser: SmsFactParser;
   readonly conversationRelayWsUrl: string;
+  readonly nearMissSmsApprovalEnabled: boolean;
   readonly logger: Logger;
 }
 
@@ -36,6 +38,26 @@ export interface InboundSmsRouteResult {
 }
 
 const TERMINAL_STATUSES = new Set(['BOOKED', 'EXPIRED', 'CANCELLED', 'FAILED']);
+const NEAR_MISS_APPROVAL_PATTERN =
+  /^\s*approve\s+([A-Za-z0-9_.-]+)\s+(\d{6})\s*$/iu;
+
+interface NearMissApprovalCommand {
+  readonly constraintField: string;
+  readonly pin: string;
+}
+
+function parseNearMissApproval(body: string): NearMissApprovalCommand | null {
+  const match = NEAR_MISS_APPROVAL_PATTERN.exec(body);
+  if (match === null) {
+    return null;
+  }
+  const constraintField = match[1];
+  const pin = match[2];
+  if (constraintField === undefined || pin === undefined) {
+    return null;
+  }
+  return { constraintField, pin };
+}
 
 function buildPoliteClosureTwiml(message: string): string {
   return `<Response><Say>${message}</Say><Hangup/></Response>`;
@@ -49,6 +71,7 @@ export class InboundRouter {
   private readonly webhookIngestor: WebhookIngestor;
   private readonly smsFactParser: SmsFactParser;
   private readonly conversationRelayWsUrl: string;
+  private readonly nearMissSmsApprovalEnabled: boolean;
   private readonly logger: Logger;
 
   public constructor(options: InboundRouterOptions) {
@@ -59,6 +82,7 @@ export class InboundRouter {
     this.webhookIngestor = options.webhookIngestor;
     this.smsFactParser = options.smsFactParser;
     this.conversationRelayWsUrl = options.conversationRelayWsUrl;
+    this.nearMissSmsApprovalEnabled = options.nearMissSmsApprovalEnabled;
     this.logger = options.logger;
   }
 
@@ -150,6 +174,14 @@ export class InboundRouter {
     }
 
     const checkpoint = await this.coordinator.getCallCheckpoint(route.target_call_id);
+    const approval = parseNearMissApproval(payload.Body);
+    if (approval !== null) {
+      return this.handleNearMissSmsApproval(
+        route.campaign_id,
+        route.target_call_id,
+        approval,
+      );
+    }
     const facts = await this.smsFactParser.parseReply(
       payload.Body,
       checkpoint?.missing_fact_keys ?? [],
@@ -169,6 +201,85 @@ export class InboundRouter {
       campaignId: route.campaign_id,
       targetCallId: route.target_call_id,
       facts,
+    };
+  }
+
+  private async handleNearMissSmsApproval(
+    campaignId: string,
+    routedTargetCallId: string,
+    approval: NearMissApprovalCommand,
+  ): Promise<InboundSmsRouteResult> {
+    if (!this.nearMissSmsApprovalEnabled) {
+      this.logger.info(
+        { event: 'near_miss_sms_approval_disabled', campaign_id: campaignId },
+        'Ignoring near-miss SMS approval while disabled',
+      );
+      return {
+        duplicate: false,
+        routed: false,
+        campaignId,
+        targetCallId: routedTargetCallId,
+        facts: {},
+      };
+    }
+    const digest = campaignPinDigest(campaignId, approval.pin);
+    const verified = await this.coordinator.verifyCampaignPinDigest(
+      campaignId,
+      digest,
+    );
+    if (!verified) {
+      return {
+        duplicate: false,
+        routed: false,
+        campaignId,
+        targetCallId: routedTargetCallId,
+        facts: {},
+      };
+    }
+    const nearMisses = await this.coordinator.listNearMisses(campaignId);
+    const nearMiss = nearMisses.find((entry) =>
+      entry.violations.some(
+        (violation) => violation.field === approval.constraintField,
+      ),
+    );
+    if (nearMiss === undefined) {
+      return {
+        duplicate: false,
+        routed: false,
+        campaignId,
+        targetCallId: routedTargetCallId,
+        facts: {},
+      };
+    }
+    try {
+      await this.coordinator.approveNearMiss(
+        campaignId,
+        nearMiss.target_call_id,
+        approval.constraintField,
+      );
+    } catch (error: unknown) {
+      this.logger.warn(
+        {
+          event: 'near_miss_sms_approval_rejected',
+          campaign_id: campaignId,
+          err: error,
+        },
+        'Near-miss SMS approval did not apply',
+      );
+      return {
+        duplicate: false,
+        routed: false,
+        campaignId,
+        targetCallId: routedTargetCallId,
+        facts: {},
+      };
+    }
+    return {
+      duplicate: false,
+      routed: true,
+      campaignId,
+      targetCallId: nearMiss.target_call_id,
+      facts: {},
     };
   }
 }

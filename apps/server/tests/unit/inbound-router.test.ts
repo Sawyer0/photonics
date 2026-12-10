@@ -60,6 +60,7 @@ describe('InboundRouter', () => {
       webhookIngestor,
       smsFactParser,
       conversationRelayWsUrl: 'wss://example.com/ws/relay',
+      nearMissSmsApprovalEnabled: false,
       logger,
     });
 

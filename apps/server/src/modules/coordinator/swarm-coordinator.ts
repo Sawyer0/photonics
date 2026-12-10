@@ -1,4 +1,4 @@
-import type { CallCheckpoint, CampaignSpec, CallStatus, CoordinatorEvent, SharedBlackboard } from "@swarm-voice/contracts";
+import type { CallCheckpoint, CampaignSpec, CallStatus, CoordinatorEvent, NearMissSummary, SharedBlackboard } from "@swarm-voice/contracts";
 import { CallCheckpointCoordinator } from "./call-checkpoint-coordinator.js";
 import { CallLifecycleCoordinator, type EndCallInput, type EnterRemoteHoldParams } from "./call-lifecycle-coordinator.js";
 import { CallbackCoordinator } from "./callback-coordinator.js";
@@ -22,15 +22,14 @@ import {
 import { CommitLeaseRecovery } from "./commit-lease-recovery.js";
 import { CommitLockCoordinator } from "./commit-lock-coordinator.js";
 import { FanInCoordinator } from "./fan-in-coordinator.js";
+import { PinCoordinator } from "./pin-coordinator.js";
 import type { ReplayedCampaignState } from "./state-replayer.js";
 import { TargetDialer } from "./target-dialer.js";
 import type { DialTargetsParams } from "./target-dialer.js";
 import { VerifiedFactsCoordinator } from "./verified-facts-coordinator.js";
 import type { ConfirmCommitParams, ReportFactParams, RequestCommitLockParams, RequestCommitLockResult, ScheduleCallbackParams, SwarmCoordinatorDeps } from "./coordinator-types.js";
 export type { ConfirmCommitParams, ReportFactParams, RequestCommitLockParams, RequestCommitLockResult, ScheduleCallbackParams, SwarmCoordinatorDeps } from "./coordinator-types.js";
-
 const DEFAULT_CAMPAIGN_EXPIRE_SEC = 3600;
-
 export class SwarmCoordinator {
   private readonly deps: SwarmCoordinatorDeps;
   private readonly campaignExpireSec: number;
@@ -51,7 +50,7 @@ export class SwarmCoordinator {
   private readonly commitLeaseLifecycle: CommitLeaseLifecycle;
   private readonly commitLeaseRelease: CommitLeaseRelease;
   private readonly callLifecycleCoordinator: CallLifecycleCoordinator;
-
+  private readonly pinCoordinator: PinCoordinator;
   public constructor(deps: SwarmCoordinatorDeps) {
     this.deps = deps;
     this.campaignExpireSec = deps.campaignExpireSec ?? DEFAULT_CAMPAIGN_EXPIRE_SEC;
@@ -155,20 +154,21 @@ export class SwarmCoordinator {
       scheduleCallback: (params) =>
         this.callbackCoordinator.scheduleCallback(params),
     });
+    this.pinCoordinator = new PinCoordinator({
+      db: deps.db, clock: deps.clock, campaignRepo: deps.campaignRepo,
+    });
   }
-
   public async createCampaign(
     spec: CampaignSpec,
     idempotencyKey?: string,
     idempotencyInput?: unknown,
+    pinHash?: string,
   ): Promise<SharedBlackboard> {
-    return this.campaignCreation.createCampaign(spec, idempotencyKey, idempotencyInput);
+    return this.campaignCreation.createCampaign(spec, idempotencyKey, idempotencyInput, pinHash);
   }
-
   public async reportFact(params: ReportFactParams): Promise<SharedBlackboard> {
     return this.candidateCoordinator.reportFact(params);
   }
-
   public async requestCommitLock(params: RequestCommitLockParams): Promise<RequestCommitLockResult> {
     return this.commitLockCoordinator.requestCommitLock(params);
   }
@@ -184,7 +184,6 @@ export class SwarmCoordinator {
   public async scheduleCallback(params: ScheduleCallbackParams): Promise<SharedBlackboard> {
     return this.callbackCoordinator.scheduleCallback(params);
   }
-
   public async cancelCampaign(campaignId: string, reason: string = "USER_CANCELLED", idempotencyKey?: string): Promise<SharedBlackboard> {
     return this.campaignCompletion.cancelCampaign(campaignId, reason, idempotencyKey);
   }
@@ -215,7 +214,6 @@ export class SwarmCoordinator {
   public async approveCandidate(campaignId: string, targetCallId: string, idempotencyKey?: string): Promise<SharedBlackboard> {
     return this.candidateCoordinator.approveCandidate(campaignId, targetCallId, idempotencyKey);
   }
-
   public async executeIdempotentAction<T>(
     params: {
       readonly campaignId: string;
@@ -227,7 +225,6 @@ export class SwarmCoordinator {
   ): Promise<T> {
     return this.deps.commandProcessor.execute(params, action);
   }
-
   public async checkpointAwaitingUserInfo(params: {
     readonly campaignId: string;
     readonly targetCallId: string;
@@ -235,11 +232,9 @@ export class SwarmCoordinator {
   }): Promise<void> {
     return this.callbackCoordinator.checkpointAwaitingUserInfo(params);
   }
-
   public async activateQueuedTargets(campaignId: string): Promise<void> {
     return this.callCheckpointCoordinator.activateQueuedTargets(campaignId);
   }
-
   public async dialScheduledCallback(
     campaignId: string,
     targetCallId: string,
@@ -249,26 +244,21 @@ export class SwarmCoordinator {
       targetCallId,
     );
   }
-
   public async getBlackboard(campaignId: string): Promise<SharedBlackboard> {
     return this.campaignQueries.getBlackboard(campaignId);
   }
-
   public async getCampaignSpec(campaignId: string): Promise<CampaignSpec> {
     return this.campaignQueries.getCampaignSpec(campaignId);
   }
   public async getCallCheckpoint(targetCallId: string): Promise<CallCheckpoint | undefined> {
     return this.campaignQueries.getCallCheckpoint(targetCallId);
   }
-
   public async listCallCheckpoints(campaignId: string): Promise<readonly CallCheckpoint[]> {
     return this.campaignQueries.listCallCheckpoints(campaignId);
   }
-
   public async listCampaignEvents(campaignId: string): Promise<readonly CoordinatorEvent[]> {
     return this.campaignQueries.listCampaignEvents(campaignId);
   }
-
   public async updateCallCheckpointStatus(
     campaignId: string,
     targetCallId: string,
@@ -284,6 +274,15 @@ export class SwarmCoordinator {
   }
   public async replayCampaign(campaignId: string): Promise<ReplayedCampaignState> {
     return this.campaignQueries.replayCampaign(campaignId);
+  }
+  public async listNearMisses(campaignId: string): Promise<readonly NearMissSummary[]> {
+    return this.campaignQueries.listNearMisses(campaignId);
+  }
+  public async approveNearMiss(campaignId: string, targetCallId: string, field: string, key?: string): Promise<SharedBlackboard> {
+    return this.candidateCoordinator.approveNearMiss(campaignId, targetCallId, field, key);
+  }
+  public async verifyCampaignPinDigest(campaignId: string, digest: string): Promise<boolean> {
+    return (await this.pinCoordinator.verifyDigest(campaignId, digest)).verified;
   }
   public async endCall(input: EndCallInput): Promise<void> {
     return this.callLifecycleCoordinator.endCall(input);

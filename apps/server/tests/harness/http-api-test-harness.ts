@@ -71,6 +71,7 @@ export async function setupServer(): Promise<HttpApiTestServer> {
       logger: harness.logger,
     }),
     conversationRelayWsUrl: 'wss://example.ngrok.io/v1/twilio/conversation-relay',
+    nearMissSmsApprovalEnabled: false,
     logger: harness.logger,
   });
   const signatureVerifier = createTwilioSignatureVerifier('test-twilio-auth-token');

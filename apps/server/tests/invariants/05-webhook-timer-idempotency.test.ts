@@ -105,6 +105,7 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
         routingRepo,
         smsFactParser: smsParser,
         conversationRelayWsUrl: "wss://example.ngrok.io/ws",
+        nearMissSmsApprovalEnabled: false,
         logger: harness.logger,
       });
 

@@ -26,6 +26,10 @@ const EnvSchema = z.object({
   CALLING_WINDOW_START_HOUR: z.coerce.number().int().min(0).max(23).default(8),
   CALLING_WINDOW_END_HOUR: z.coerce.number().int().min(1).max(24).default(21),
   POLICY_ALLOWLIST_NUMBERS: z.string().optional(),
+  NEAR_MISS_SMS_APPROVAL_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
 });
 
 const E164_PATTERN = /^\+[1-9]\d{1,14}$/;

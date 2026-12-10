@@ -34,6 +34,7 @@ export const CreateSwarmResponseSchema = z.object({
   campaign_id: z.string().min(1),
   status: CampaignStatusSchema,
   spec: CampaignSpecSchema,
+  pin: z.string().regex(/^\d{6}$/).optional(),
 });
 export type CreateSwarmResponse = z.infer<typeof CreateSwarmResponseSchema>;
 
@@ -54,6 +55,21 @@ export const ApproveCandidateRequestSchema = z.object({
   target_call_id: z.string().min(1),
 });
 export type ApproveCandidateRequest = z.infer<typeof ApproveCandidateRequestSchema>;
+
+export const ApproveNearMissRequestSchema = z.object({
+  target_call_id: z.string().min(1),
+  constraint_field: z.string().min(1),
+});
+export type ApproveNearMissRequest = z.infer<typeof ApproveNearMissRequestSchema>;
+
+export const ApproveNearMissResponseSchema = z.object({
+  campaign_id: z.string().min(1),
+  status: CampaignStatusSchema,
+  blackboard_version: z.number().int().nonnegative(),
+});
+export type ApproveNearMissResponse = z.infer<
+  typeof ApproveNearMissResponseSchema
+>;
 
 export const SwarmStatusResponseSchema = z.object({
   blackboard: SharedBlackboardSchema,

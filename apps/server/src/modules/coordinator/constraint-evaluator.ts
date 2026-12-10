@@ -120,5 +120,5 @@ export function scoreCandidate(
     }
     score += rule.direction === "asc" ? -value * rule.weight : value * rule.weight;
   }
-  return score;
+  return Number.isFinite(score) ? score : 0;
 }

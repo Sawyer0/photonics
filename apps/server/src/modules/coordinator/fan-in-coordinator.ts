@@ -12,6 +12,7 @@ import { buildSharedBlackboard } from "./blackboard-builder.js";
 import { CampaignEventStore } from "./campaign-event-store.js";
 import { CampaignStateStore } from "./campaign-state-store.js";
 import { CandidateEvaluator } from "./candidate-evaluator.js";
+import { buildNearMisses } from "./near-miss-evaluator.js";
 import type { SwarmCoordinatorDeps } from "./coordinator-types.js";
 
 type FanInCoordinatorDeps = Pick<
@@ -89,48 +90,83 @@ export class FanInCoordinator {
                 ? this.deps.rankCandidates(candidates)
                 : [...candidates].sort((a, b) => b.score - a.score))[0] ?? null;
         if (winner === null) {
-          const failedBlackboard = buildSharedBlackboard({
+          const parsedCheckpoints = checkpoints.map((cpRow) =>
+            CallCheckpointSchema.parse(JSON.parse(cpRow.checkpoint_json)),
+          );
+          const nearMisses = buildNearMisses(
+            spec,
+            parsedCheckpoints,
+            this.deps.candidateEvaluator,
+          );
+          const approvalEligible =
+            nearMisses.length > 0 &&
+            spec.fan_in_mode !== "INFO_ONLY" &&
+            spec.commit_authority !== "READ_ONLY";
+          const nextStatus = approvalEligible ? "ACTIVE" : "FAILED";
+          const nextBlackboard = buildSharedBlackboard({
             campaignId,
-            status: "FAILED",
+            status: nextStatus,
             blackboardVersion: row.blackboard_version + 1,
             bestCandidate: null,
             lockState: { status: "UNLOCKED" },
             verifiedUserFacts: authoritativeFacts,
-            activeCallCount: 0,
+            activeCallCount: approvalEligible ? currentBlackboard.active_call_count : 0,
             updatedAtIso: nowIso,
           });
           await this.deps.campaignRepo.updateBlackboardAndStatus(tx, {
             campaignId,
-            status: "FAILED",
-            blackboardVersion: failedBlackboard.blackboard_version,
-            blackboardJson: JSON.stringify(failedBlackboard),
+            status: nextStatus,
+            blackboardVersion: nextBlackboard.blackboard_version,
+            blackboardJson: JSON.stringify(nextBlackboard),
             verifiedUserFacts: authoritativeFacts,
             updatedAtIso: nowIso,
+            nearMisses: [...nearMisses],
           });
-          await this.deps.timerRepo.cancelByType(
-            tx,
-            campaignId,
-            "CAMPAIGN_EXPIRE",
-          );
-          const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
-          const failedEvent: CoordinatorEvent = {
-            type: "CAMPAIGN_COMPLETED",
-            campaign_id: campaignId,
-            status: "FAILED",
-            winning_call_id: null,
-            blackboard_version: failedBlackboard.blackboard_version,
-            reason: "NO_CONSTRAINT_SATISFYING_CANDIDATE",
-            occurred_at: nowIso,
-          };
-          await this.deps.campaignEventStore.append(
-            tx,
-            campaignId,
-            seq,
-            failedEvent,
-          );
-          this.deps.eventBus.publish(failedEvent);
-          this.deps.eventBus.publishBlackboard(failedBlackboard);
-          return failedBlackboard;
+          if (!approvalEligible) {
+            await this.deps.timerRepo.cancelByType(
+              tx,
+              campaignId,
+              "CAMPAIGN_EXPIRE",
+            );
+          }
+          let seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
+          if (nearMisses.length > 0) {
+            const nearMissEvent: CoordinatorEvent = {
+              type: "CAMPAIGN_NO_EXACT_MATCH",
+              campaign_id: campaignId,
+              near_misses: [...nearMisses],
+              blackboard_version: nextBlackboard.blackboard_version,
+              occurred_at: nowIso,
+            };
+            await this.deps.campaignEventStore.append(
+              tx,
+              campaignId,
+              seq,
+              nearMissEvent,
+            );
+            this.deps.eventBus.publish(nearMissEvent);
+            seq += 1;
+          }
+          if (!approvalEligible) {
+            const failedEvent: CoordinatorEvent = {
+              type: "CAMPAIGN_COMPLETED",
+              campaign_id: campaignId,
+              status: "FAILED",
+              winning_call_id: null,
+              blackboard_version: nextBlackboard.blackboard_version,
+              reason: "NO_CONSTRAINT_SATISFYING_CANDIDATE",
+              occurred_at: nowIso,
+            };
+            await this.deps.campaignEventStore.append(
+              tx,
+              campaignId,
+              seq,
+              failedEvent,
+            );
+            this.deps.eventBus.publish(failedEvent);
+          }
+          this.deps.eventBus.publishBlackboard(nextBlackboard);
+          return nextBlackboard;
         }
 
         if (spec.fan_in_mode === "INFO_ONLY") {
@@ -151,6 +187,7 @@ export class FanInCoordinator {
             blackboardJson: JSON.stringify(completedBlackboard),
             verifiedUserFacts: authoritativeFacts,
             updatedAtIso: nowIso,
+            nearMisses: [],
           });
           await this.deps.timerRepo.cancelByType(
             tx,
@@ -195,6 +232,7 @@ export class FanInCoordinator {
           blackboardJson: JSON.stringify(nextBlackboard),
           verifiedUserFacts: authoritativeFacts,
           updatedAtIso: nowIso,
+          nearMisses: [],
         });
         const seq = await this.deps.campaignEventStore.nextSeq(tx, campaignId);
         if (

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
   ApproveCandidateRequestSchema,
+  ApproveNearMissRequestSchema,
+  ApproveNearMissResponseSchema,
   CreateSwarmRequestSchema,
   InjectFactsRequestSchema,
 } from '@swarm-voice/contracts';
@@ -13,6 +15,10 @@ import {
   CampaignNotFoundError,
   PolicyViolationError,
 } from '../../infra/errors.js';
+import {
+  campaignPinDigest,
+  generateCampaignPin,
+} from '../../infra/security/campaign-pin.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import type { SwarmCoordinator } from '../../modules/coordinator/swarm-coordinator.js';
 import type { GoalCompilerService } from '../../modules/goal-compiler/goal-compiler.service.js';
@@ -79,6 +85,8 @@ export function registerSwarmsRoutes(
       });
     }
     const campaignId = `cmp_${randomUUID()}`;
+    const pin = generateCampaignPin();
+    const pinHash = campaignPinDigest(campaignId, pin);
     const spec = await options.goalCompiler.compile({
       campaign_id: campaignId,
       plugin_id: parsed.data.plugin_id,
@@ -113,6 +121,7 @@ export function registerSwarmsRoutes(
       spec,
       idempotencyKey,
       parsed.data,
+      pinHash,
     );
     const persistedSpec =
       blackboard.campaign_id === campaignId
@@ -122,6 +131,7 @@ export function registerSwarmsRoutes(
       campaign_id: blackboard.campaign_id,
       status: blackboard.status,
       spec: persistedSpec,
+      ...(blackboard.campaign_id === campaignId ? { pin } : {}),
     });
   });
 
@@ -132,11 +142,13 @@ export function registerSwarmsRoutes(
     const spec = await options.coordinator.getCampaignSpec(id);
     const calls = await options.coordinator.listCallCheckpoints(id);
     const events = await options.coordinator.listCampaignEvents(id);
+    const nearMisses = await options.coordinator.listNearMisses(id);
     const hitlEscalations = await new HitlRepo().listOpenByCampaign(options.db, id);
     return reply.status(200).send({
       blackboard,
       spec,
       calls,
+      near_misses: [...nearMisses],
       events: [...events].reverse(),
       hitl_escalations: hitlEscalations,
     });
@@ -244,6 +256,30 @@ export function registerSwarmsRoutes(
       },
     );
     return reply.status(200).send(result);
+  });
+
+  app.post('/v1/swarms/:id/near-miss-approval', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key']);
+    const { id } = SwarmIdParamsSchema.parse(request.params);
+    const parsed = ApproveNearMissRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new PolicyViolationError('Invalid ApproveNearMissRequest payload', {
+        issues: parsed.error.issues,
+      });
+    }
+    const blackboard = await options.coordinator.approveNearMiss(
+      id,
+      parsed.data.target_call_id,
+      parsed.data.constraint_field,
+      idempotencyKey,
+    );
+    const response = ApproveNearMissResponseSchema.parse({
+      campaign_id: blackboard.campaign_id,
+      status: blackboard.status,
+      blackboard_version: blackboard.blackboard_version,
+    });
+    return reply.status(200).send(response);
   });
 
   app.post('/v1/swarms/:id/cancel', async (request, reply) => {

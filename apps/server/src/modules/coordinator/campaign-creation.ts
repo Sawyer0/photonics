@@ -47,6 +47,7 @@ export class CampaignCreation {
     spec: CampaignSpec,
     idempotencyKey?: string,
     idempotencyInput?: unknown,
+    pinHash?: string,
   ): Promise<SharedBlackboard> {
     const validatedSpec = CampaignSpecSchema.parse(spec);
     return this.deps.commandProcessor.execute(
@@ -97,6 +98,7 @@ export class CampaignCreation {
           lock_expires_at: null,
           winner_call_id: null,
           confirmation_ref: null,
+          ...(pinHash !== undefined ? { pin_hash: pinHash } : {}),
           created_at: nowIso,
           updated_at: nowIso,
         });

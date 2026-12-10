@@ -161,6 +161,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     webhookIngestor,
     smsFactParser: new SmsFactParser({ llmGateway: llm, logger }),
     conversationRelayWsUrl,
+    nearMissSmsApprovalEnabled: config.NEAR_MISS_SMS_APPROVAL_ENABLED,
     logger,
   });
   const hitlEscalator = new HitlEscalatorService({

@@ -51,10 +51,12 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
     }
     case "FACT_REPORTED": {
       const existing = state.calls.get(event.target_call_id);
-      const nextFacts = {
-        ...(existing?.facts ?? {}),
-        [event.fact_key]: event.fact_value,
-      };
+      const nextFacts: Record<string, unknown> = { ...(existing?.facts ?? {}) };
+      if (event.fact_value === null) {
+        delete nextFacts[event.fact_key];
+      } else {
+        nextFacts[event.fact_key] = event.fact_value;
+      }
       state.calls.set(event.target_call_id, {
         target_call_id: event.target_call_id,
         status: existing?.status ?? "IN_PROGRESS",
