@@ -15,6 +15,7 @@ import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
+import { HitlDialRepo } from '../infra/db/repositories/hitl-dial.repo.js';
 import { OutboxRepo } from '../infra/db/repositories/outbox.repo.js';
 import { SqliteClient } from '../infra/db/sqlite-client.js';
 import { GeminiProvider } from '../infra/llm/gemini-provider.js';
@@ -236,6 +237,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     clock,
     db,
     hitlRepo: new HitlRepo(),
+    hitlDialRepo: new HitlDialRepo(),
     timerRepo,
     twilio: twilioGateway,
     coordinator,

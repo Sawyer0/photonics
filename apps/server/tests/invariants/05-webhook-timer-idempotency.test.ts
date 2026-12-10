@@ -6,6 +6,7 @@ import { TimerScheduler } from "../../src/modules/channel-router/timer-scheduler
 import { HitlEscalatorService } from "../../src/modules/hitl-escalator/hitl-escalator.service.js";
 import { TimerRepo } from "../../src/infra/db/repositories/timer.repo.js";
 import { HitlRepo } from "../../src/infra/db/repositories/hitl.repo.js";
+import { HitlDialRepo } from "../../src/infra/db/repositories/hitl-dial.repo.js";
 import { IdempotencyRepo } from "../../src/infra/db/repositories/idempotency.repo.js";
 import { RoutingRepo } from "../../src/infra/db/repositories/routing.repo.js";
 
@@ -21,6 +22,7 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
         coordinator: harness.coordinator,
         twilio: harness.twilio,
         hitlRepo: new HitlRepo(),
+        hitlDialRepo: new HitlDialRepo(),
         timerRepo,
         fromNumber: "+15550001111",
         twimlBaseUrl: "https://example.ngrok.io",

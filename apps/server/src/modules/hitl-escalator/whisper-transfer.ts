@@ -1,8 +1,10 @@
-import type { Clock } from '../../infra/clock.js';
+import { toUtcIso, type Clock } from '../../infra/clock.js';
 import type { DbClient, DbTransaction } from '../../infra/db/client.js';
+import type { HitlDialRepo } from '../../infra/db/repositories/hitl-dial.repo.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import { disconnectAiParticipant } from './whisper-participant.js';
 
 /** Private broker whisper context; never leaves `apps/server`. */
 export interface WhisperPayload {
@@ -17,16 +19,11 @@ export interface WhisperPayload {
   readonly reason: string;
 }
 
-interface UserPhoneLease {
-  readonly escalationId: string;
-  readonly campaignId: string;
-  readonly expiresAtMs: number;
-}
-
 export interface WhisperTransferDeps {
   readonly clock: Clock;
   readonly db: DbClient;
   readonly hitlRepo: HitlRepo;
+  readonly hitlDialRepo: HitlDialRepo;
   readonly twilio: TwilioGateway;
   readonly logger: Logger;
   readonly fromNumber: string;
@@ -43,57 +40,104 @@ const CLOSURE_TWIML =
   'message and they will call you back shortly. Goodbye.</Say><Hangup/></Response>';
 
 /**
- * Owns the in-memory broker whisper state: one global dial mutex per user
- * phone, the private whisper payload map, and accept/decline/timeout effects.
+ * Owns broker whisper transfer state. The global user-phone mutex and the
+ * whisper payload are persisted, so a restart during an active ring can still
+ * resolve the prompt; the in-memory map is only a write-through cache.
  */
 export class WhisperTransfer {
   private readonly deps: WhisperTransferDeps;
   private readonly payloads = new Map<string, WhisperPayload>();
-  private readonly userPhoneLeases = new Map<string, UserPhoneLease>();
-  private readonly userCallSids = new Map<string, string>();
 
   public constructor(deps: WhisperTransferDeps) {
     this.deps = deps;
   }
 
   /** Claims the global user-phone mutex; false when another call holds it. */
-  public reserveUserPhone(payload: WhisperPayload): boolean {
-    const nowMs = this.deps.clock.nowMs();
-    const existing = this.userPhoneLeases.get(payload.userPhone);
-    if (existing !== undefined && existing.expiresAtMs > nowMs) {
+  public async reserveUserPhone(payload: WhisperPayload): Promise<boolean> {
+    const nowIso = this.deps.clock.now().toISOString();
+    const expiresAt = toUtcIso(
+      this.deps.clock.nowMs() + this.deps.ringTimeoutSec * 1000 + 5_000,
+    );
+    const claimed = await this.deps.db.transaction((tx) =>
+      this.deps.hitlDialRepo.claimUserPhoneLease(tx, {
+        userPhone: payload.userPhone,
+        escalationId: payload.escalationId,
+        campaignId: payload.campaignId,
+        expiresAt,
+        nowIso,
+      }),
+    );
+    if (!claimed) {
       return false;
     }
+    await this.deps.db.transaction((tx) =>
+      this.deps.hitlDialRepo.saveWhisperContext(tx, {
+        escalationId: payload.escalationId,
+        campaignId: payload.campaignId,
+        targetCallId: payload.targetCallId,
+        conferenceSid: payload.conferenceSid,
+        businessCallSid: payload.businessCallSid,
+        userPhone: payload.userPhone,
+        driverName: payload.driverName,
+        ...(payload.loadId !== undefined ? { loadId: payload.loadId } : {}),
+        reason: payload.reason,
+        nowIso,
+      }),
+    );
     this.payloads.set(payload.escalationId, payload);
-    this.userPhoneLeases.set(payload.userPhone, {
-      escalationId: payload.escalationId,
-      campaignId: payload.campaignId,
-      expiresAtMs: nowMs + this.deps.ringTimeoutSec * 1000 + 5_000,
-    });
     return true;
   }
 
-  public registerDialStarted(escalationId: string, userCallSid: string): void {
-    this.userCallSids.set(escalationId, userCallSid);
+  public async registerDialStarted(
+    escalationId: string,
+    userCallSid: string,
+  ): Promise<void> {
+    await this.deps.db.transaction((tx) =>
+      this.deps.hitlDialRepo.attachWhisperUserCallSid(tx, {
+        escalationId,
+        callSid: userCallSid,
+        nowIso: this.deps.clock.now().toISOString(),
+      }),
+    );
   }
 
-  public getPayload(escalationId: string): WhisperPayload | undefined {
-    return this.payloads.get(escalationId);
-  }
-
-  public releaseUserPhone(escalationId: string): void {
-    const payload = this.payloads.get(escalationId);
-    if (payload === undefined) {
-      return;
+  public async getPayload(escalationId: string): Promise<WhisperPayload | undefined> {
+    const cached = this.payloads.get(escalationId);
+    if (cached !== undefined) {
+      return cached;
     }
-    const lease = this.userPhoneLeases.get(payload.userPhone);
-    if (lease?.escalationId === escalationId) {
-      this.userPhoneLeases.delete(payload.userPhone);
+    const row = await this.deps.db.transaction((tx) =>
+      this.deps.hitlDialRepo.findWhisperContext(tx, escalationId),
+    );
+    if (row === null) {
+      return undefined;
+    }
+    const payload: WhisperPayload = {
+      escalationId: row.escalation_id,
+      campaignId: row.campaign_id,
+      targetCallId: row.target_call_id,
+      conferenceSid: row.conference_sid,
+      businessCallSid: row.business_call_sid,
+      userPhone: row.user_phone,
+      driverName: row.driver_name,
+      reason: row.reason,
+      ...(row.load_id !== null ? { loadId: row.load_id } : {}),
+    };
+    this.payloads.set(escalationId, payload);
+    return payload;
+  }
+
+  /** Releases the mutex and drops the persisted context for one escalation. */
+  public async releaseUserPhone(escalationId: string): Promise<void> {
+    const payload = await this.getPayload(escalationId);
+    if (payload !== undefined) {
+      await this.cleanup(payload);
     }
   }
 
   /** Broker pressed 1: unhold the driver, resolve, release, drop the AI leg. */
   public async accept(escalationId: string): Promise<string | undefined> {
-    const payload = this.payloads.get(escalationId);
+    const payload = await this.getPayload(escalationId);
     if (payload === undefined) {
       return undefined;
     }
@@ -117,23 +161,24 @@ export class WhisperTransfer {
           });
         }
       });
-      await this.disconnectAiParticipant(payload.conferenceSid);
+      await disconnectAiParticipant(
+        { twilio: this.deps.twilio, logger: this.deps.logger },
+        payload.conferenceSid,
+      );
       return payload.conferenceSid;
     } finally {
-      this.releaseUserPhone(escalationId);
-      this.payloads.delete(escalationId);
-      this.userCallSids.delete(escalationId);
+      await this.cleanup(payload);
     }
   }
 
   /** Broker declined or pressed the wrong digit: text the owner and close. */
   public async decline(escalationId: string): Promise<void> {
-    const payload = this.payloads.get(escalationId);
+    const payload = await this.getPayload(escalationId);
     if (payload === undefined) {
       return;
     }
     try {
-      const userCallSid = this.userCallSids.get(escalationId);
+      const userCallSid = await this.loadUserCallSid(escalationId);
       if (userCallSid !== undefined) {
         await this.deps.twilio.cancelCall(userCallSid).catch(() => undefined);
       }
@@ -170,9 +215,7 @@ export class WhisperTransfer {
         }
       });
     } finally {
-      this.releaseUserPhone(escalationId);
-      this.payloads.delete(escalationId);
-      this.userCallSids.delete(escalationId);
+      await this.cleanup(payload);
     }
   }
 
@@ -183,12 +226,14 @@ export class WhisperTransfer {
     readonly waitingLegs: readonly WaitingLeg[];
     readonly loadId?: string;
   }): Promise<void> {
+    await this.deps.db.transaction((tx) =>
+      this.deps.hitlDialRepo.releaseUserPhoneLeaseByCampaign(
+        tx,
+        params.campaignId,
+      ),
+    );
     const userPhone = params.userPhone;
     if (userPhone !== undefined) {
-      const lease = this.userPhoneLeases.get(userPhone);
-      if (lease !== undefined && lease.campaignId === params.campaignId) {
-        this.userPhoneLeases.delete(userPhone);
-      }
       await this.deps.twilio
         .sendSms({
           to: userPhone,
@@ -212,6 +257,34 @@ export class WhisperTransfer {
     }
   }
 
+  private async cleanup(payload: WhisperPayload): Promise<void> {
+    try {
+      await this.deps.db.transaction(async (tx) => {
+        await this.deps.hitlDialRepo.releaseUserPhoneLease(tx, {
+          userPhone: payload.userPhone,
+          escalationId: payload.escalationId,
+        });
+        await this.deps.hitlDialRepo.deleteWhisperContext(
+          tx,
+          payload.escalationId,
+        );
+      });
+    } catch (error: unknown) {
+      this.deps.logger.warn(
+        { event: 'whisper_cleanup_failed', escalation_id: payload.escalationId, err: error },
+        'Failed to release the owner dial lease',
+      );
+    }
+    this.payloads.delete(payload.escalationId);
+  }
+
+  private async loadUserCallSid(escalationId: string): Promise<string | undefined> {
+    const row = await this.deps.db.transaction((tx) =>
+      this.deps.hitlDialRepo.findWhisperContext(tx, escalationId),
+    );
+    return row?.user_call_sid ?? undefined;
+  }
+
   private async readDialLease(
     tx: DbTransaction,
     campaignId: string,
@@ -223,24 +296,4 @@ export class WhisperTransfer {
     return rows[0]?.hitl_dial_lease_token ?? null;
   }
 
-  private async disconnectAiParticipant(conferenceSid: string): Promise<void> {
-    try {
-      const participants = await this.deps.twilio.listConferenceParticipants({
-        conferenceSid,
-      });
-      for (const participant of participants) {
-        if (participant.to?.startsWith('app:') === true) {
-          await this.deps.twilio.disconnectParticipant({
-            conferenceSid,
-            callSid: participant.callSid,
-          });
-        }
-      }
-    } catch (error: unknown) {
-      this.deps.logger.warn(
-        { event: 'ai_participant_disconnect_failed', conference_sid: conferenceSid, err: error },
-        'Failed to disconnect the AI participant after whisper accept',
-      );
-    }
-  }
 }

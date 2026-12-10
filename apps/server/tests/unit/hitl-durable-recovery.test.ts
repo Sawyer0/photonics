@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeClock } from "../../src/infra/clock.js";
 import { runMigrations } from "../../src/infra/db/migrator.js";
 import { HitlRepo } from "../../src/infra/db/repositories/hitl.repo.js";
+import { HitlDialRepo } from "../../src/infra/db/repositories/hitl-dial.repo.js";
 import { TimerRepo } from "../../src/infra/db/repositories/timer.repo.js";
 import { SqliteClient } from "../../src/infra/db/sqlite-client.js";
 import type { Logger } from "../../src/infra/logger.js";
@@ -20,6 +21,7 @@ describe("HITL durable recovery and campaign dial lease", () => {
   let db: SqliteClient;
   let clock: FakeClock;
   let hitlRepo: HitlRepo;
+  let hitlDialRepo: HitlDialRepo;
   let timerRepo: TimerRepo;
 
   beforeEach(async () => {
@@ -27,6 +29,7 @@ describe("HITL durable recovery and campaign dial lease", () => {
     await runMigrations(db);
     clock = new FakeClock("2026-12-02T12:00:00.000Z");
     hitlRepo = new HitlRepo();
+    hitlDialRepo = new HitlDialRepo();
     timerRepo = new TimerRepo();
 
     const nowIso = clock.now().toISOString();
@@ -102,6 +105,7 @@ describe("HITL durable recovery and campaign dial lease", () => {
       clock,
       db,
       hitlRepo,
+      hitlDialRepo,
       timerRepo,
       twilio,
       coordinator,
@@ -142,6 +146,7 @@ describe("HITL durable recovery and campaign dial lease", () => {
       clock,
       db,
       hitlRepo,
+      hitlDialRepo,
       timerRepo,
       twilio,
       coordinator,
@@ -173,6 +178,7 @@ describe("HITL durable recovery and campaign dial lease", () => {
       clock,
       db,
       hitlRepo,
+      hitlDialRepo,
       timerRepo,
       twilio,
       coordinator,

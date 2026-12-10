@@ -4,6 +4,7 @@ import { HitlEscalatorService } from "../../src/modules/hitl-escalator/hitl-esca
 import { TimerRepo } from "../../src/infra/db/repositories/timer.repo.js";
 import { CheckpointRepo } from "../../src/infra/db/repositories/checkpoint.repo.js";
 import { HitlRepo } from "../../src/infra/db/repositories/hitl.repo.js";
+import { HitlDialRepo } from "../../src/infra/db/repositories/hitl-dial.repo.js";
 
 describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
   it("coalesces identical and differently-keyed simultaneous escalations into one user_phone dial and one SMS on 14s timeout", async () => {
@@ -16,6 +17,7 @@ describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
         coordinator: harness.coordinator,
         twilio: harness.twilio,
         hitlRepo: new HitlRepo(),
+        hitlDialRepo: new HitlDialRepo(),
         timerRepo: new TimerRepo(),
         fromNumber: "+15550001111",
         twimlBaseUrl: "https://example.ngrok.io",

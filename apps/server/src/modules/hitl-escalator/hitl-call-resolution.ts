@@ -98,7 +98,7 @@ export class HitlCallResolution {
     }
     await this.unholdWaitingLegs(state.waitingLegs);
     for (const item of state.openEscalations) {
-      this.whisper.releaseUserPhone(item.escalation_id);
+      await this.whisper.releaseUserPhone(item.escalation_id);
     }
   }
 

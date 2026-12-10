@@ -28,6 +28,7 @@ export class HitlEscalatorService {
       clock: options.clock,
       db: options.db,
       hitlRepo: options.hitlRepo,
+      hitlDialRepo: options.hitlDialRepo,
       twilio: options.twilio,
       logger: options.logger,
       fromNumber: options.fromNumber,
@@ -80,7 +81,7 @@ export class HitlEscalatorService {
     return this.resolution.getQueuedQuestions(campaignId);
   }
 
-  public getWhisperPayload(escalationId: string): WhisperPayload | undefined {
+  public getWhisperPayload(escalationId: string): Promise<WhisperPayload | undefined> {
     return this.whisper.getPayload(escalationId);
   }
 

@@ -41,7 +41,7 @@ export function registerWhisperRoutes(
       options.signatureVerifier,
     );
     const { escalationId } = WhisperParamsSchema.parse(request.params);
-    const payload = options.hitlEscalator?.getWhisperPayload(escalationId);
+    const payload = await options.hitlEscalator?.getWhisperPayload(escalationId);
     if (payload === undefined) {
       return reply.status(404).type('application/xml').send(EmptyTwiml);
     }

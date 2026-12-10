@@ -144,7 +144,7 @@ export class HitlEscalationDialer {
       reason: request.questionForUser,
       ...(request.loadId !== undefined ? { loadId: request.loadId } : {}),
     };
-    if (!this.whisper.reserveUserPhone(whisperPayload)) {
+    if (!await this.whisper.reserveUserPhone(whisperPayload)) {
       await this.db.transaction(async (tx) => {
         await this.hitlRepo.releaseDialLease(tx, {
           campaignId: request.campaignId,
@@ -201,7 +201,7 @@ export class HitlEscalationDialer {
       this.whisper.releaseUserPhone(escalation.escalation_id);
       throw error;
     }
-    this.whisper.registerDialStarted(escalation.escalation_id, dialResult.callSid);
+    await this.whisper.registerDialStarted(escalation.escalation_id, dialResult.callSid);
 
     const expiresAtIso = toUtcIso(this.clock.nowMs() + this.ringTimeoutSec * 1000);
     await this.db.transaction(async (tx) => {

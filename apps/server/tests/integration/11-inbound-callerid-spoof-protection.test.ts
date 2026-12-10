@@ -4,6 +4,7 @@ import { CallCheckpointSchema } from '@swarm-voice/contracts';
 import { CheckpointRepo } from '../../src/infra/db/repositories/checkpoint.repo.js';
 import { CampaignRepo } from '../../src/infra/db/repositories/campaign.repo.js';
 import { HitlRepo } from '../../src/infra/db/repositories/hitl.repo.js';
+import { HitlDialRepo } from '../../src/infra/db/repositories/hitl-dial.repo.js';
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
 import { TimerRepo } from '../../src/infra/db/repositories/timer.repo.js';
 import { campaignPinDigest } from '../../src/infra/security/campaign-pin.js';
@@ -69,6 +70,7 @@ function makeService(
     clock: harness.clock,
     db: harness.db,
     hitlRepo: new HitlRepo(),
+    hitlDialRepo: new HitlDialRepo(),
     timerRepo: new TimerRepo(),
     twilio: harness.twilio,
     coordinator: harness.coordinator,

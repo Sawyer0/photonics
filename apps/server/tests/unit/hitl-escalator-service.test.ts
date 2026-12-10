@@ -102,7 +102,7 @@ describe('HitlEscalatorService', () => {
     });
 
     expect(result.status).toBe('DIALING_USER');
-    expect(service.getWhisperPayload(result.escalationId)?.loadId).toBe('1042');
+    expect((await service.getWhisperPayload(result.escalationId))?.loadId).toBe('1042');
     // Warm transfer does not hold the driver before the AI announcement.
     expect(twilio.calls.hold).toEqual([]);
 
@@ -111,7 +111,31 @@ describe('HitlEscalatorService', () => {
     expect(twilio.calls.hold).toEqual([
       { conferenceSid: 'CF_FREIGHT', callSid: 'CA_DRIVER', hold: false },
     ]);
-    expect(service.getWhisperPayload(result.escalationId)).toBeUndefined();
+    expect(await service.getWhisperPayload(result.escalationId)).toBeUndefined();
+  });
+
+  it('recovers the whisper context after a process restart', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const twilio = createMockTwilio();
+    const dependencies = createInMemoryHitlDeps();
+    const coordinator = createMockCoordinator();
+    const before = createHitlService(clock, dependencies, twilio, coordinator);
+    const result = await before.escalate({
+      campaignId: 'camp_restart',
+      targetCallId: 'call_restart',
+      conferenceSid: 'CF_RESTART',
+      businessCallSid: 'CA_RESTART',
+      missingFactKeys: ['breakdown'],
+      questionForUser: 'Driver reported breakdown',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+      warmTransfer: true,
+      loadId: '2048',
+    });
+
+    const after = createHitlService(clock, dependencies, twilio, coordinator);
+    expect((await after.getWhisperPayload(result.escalationId))?.loadId).toBe('2048');
+    expect(await after.acceptWhisper(result.escalationId)).toBe('CF_RESTART');
   });
 
   it('returns BUSY_SMS_FALLBACK when another campaign holds the user phone', async () => {

@@ -9,6 +9,7 @@ import { CheckpointRepo } from '../../src/infra/db/repositories/checkpoint.repo.
 import { CommandInboxRepo } from '../../src/infra/db/repositories/command-inbox.repo.js';
 import { CampaignRepo } from '../../src/infra/db/repositories/campaign.repo.js';
 import { HitlRepo } from '../../src/infra/db/repositories/hitl.repo.js';
+import { HitlDialRepo } from '../../src/infra/db/repositories/hitl-dial.repo.js';
 import { OutboxRepo } from '../../src/infra/db/repositories/outbox.repo.js';
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
@@ -120,6 +121,7 @@ function makeService(
     clock: harness.clock,
     db: harness.db,
     hitlRepo: new HitlRepo(),
+    hitlDialRepo: new HitlDialRepo(),
     timerRepo: new TimerRepo(),
     twilio: harness.twilio,
     coordinator: harness.coordinator,

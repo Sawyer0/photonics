@@ -5,6 +5,7 @@ import { TimerScheduler } from "../../src/modules/channel-router/timer-scheduler
 import { TimerRepo } from "../../src/infra/db/repositories/timer.repo.js";
 import { CheckpointRepo } from "../../src/infra/db/repositories/checkpoint.repo.js";
 import { HitlRepo } from "../../src/infra/db/repositories/hitl.repo.js";
+import { HitlDialRepo } from "../../src/infra/db/repositories/hitl-dial.repo.js";
 
 describe("Integration: Missed HITL callback flow", () => {
   it("handles hold -> 14s timeout -> AWAITING_USER_INFO -> Control Room answer -> hydrated callback", async () => {
@@ -19,6 +20,7 @@ describe("Integration: Missed HITL callback flow", () => {
         coordinator: harness.coordinator,
         twilio: harness.twilio,
         hitlRepo: new HitlRepo(),
+        hitlDialRepo: new HitlDialRepo(),
         timerRepo,
         fromNumber: "+15550001111",
         twimlBaseUrl: "https://example.ngrok.io",

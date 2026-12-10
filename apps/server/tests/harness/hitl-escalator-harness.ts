@@ -9,6 +9,7 @@ import type {
   HitlEscalationRow,
   HitlRepo,
 } from '../../src/infra/db/repositories/hitl.repo.js';
+import type { HitlDialRepo } from '../../src/infra/db/repositories/hitl-dial.repo.js';
 import type {
   ScheduledTimerRow,
   TimerRepo,
@@ -17,6 +18,7 @@ import { createLogger, type Logger } from '../../src/infra/logger.js';
 import type { TwilioGateway } from '../../src/infra/twilio/twilio-gateway.js';
 import type { HitlCoordinatorPort } from '../../src/modules/hitl-escalator/hitl-escalator-contracts.js';
 import { HitlEscalatorService } from '../../src/modules/hitl-escalator/hitl-escalator.service.js';
+import { createInMemoryHitlDialRepo } from './hitl-dial-test-deps.js';
 
 export function createMockLogger(): Logger {
   return createLogger('silent');
@@ -77,6 +79,7 @@ export function createInMemoryHitlDeps(seed?: {
 }): {
   readonly db: DbClient;
   readonly hitlRepo: HitlRepo;
+  readonly hitlDialRepo: HitlDialRepo;
   readonly timerRepo: TimerRepo;
   readonly rows: Map<string, HitlEscalationRow>;
 } {
@@ -236,7 +239,9 @@ export function createInMemoryHitlDeps(seed?: {
     cancelByCallAndType: async () => {},
   };
 
-  return { db, hitlRepo, timerRepo, rows };
+  const { hitlDialRepo } = createInMemoryHitlDialRepo();
+
+  return { db, hitlRepo, hitlDialRepo, timerRepo, rows };
 }
 
 export function createMockCoordinator(): HitlCoordinatorPort & {
@@ -282,6 +287,7 @@ export function createHitlService(
     clock,
     db: dependencies.db,
     hitlRepo: dependencies.hitlRepo,
+    hitlDialRepo: dependencies.hitlDialRepo,
     timerRepo: dependencies.timerRepo,
     twilio,
     coordinator,
