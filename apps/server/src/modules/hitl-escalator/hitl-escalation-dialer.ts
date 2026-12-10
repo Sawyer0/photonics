@@ -198,7 +198,7 @@ export class HitlEscalationDialer {
         timeoutSeconds: this.ringTimeoutSec,
       });
     } catch (error: unknown) {
-      this.whisper.releaseUserPhone(escalation.escalation_id);
+      await this.whisper.releaseUserPhone(escalation.escalation_id);
       throw error;
     }
     await this.whisper.registerDialStarted(escalation.escalation_id, dialResult.callSid);
