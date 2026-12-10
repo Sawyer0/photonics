@@ -3,18 +3,15 @@ import { LoadStatusSchema, type LoadStatus } from '@swarm-voice/contracts';
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { useBrowserLines } from '../hooks/use-browser-lines';
 import { useSwarmStream } from '../hooks/use-swarm-stream';
-import { loadStatusBadgeClass } from '../lib/formatters';
-import {
-  createSwarmClient,
-  getStoredApiKey,
-  saveStoredApiKey,
-} from '../lib/swarm-client';
+import { createSwarmClient, getStoredApiKey, saveStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
+import { ApiKeyForm } from './ApiKeyForm';
 import { BlackboardHeader } from './BlackboardHeader';
 import { BrowserLinePanel } from './BrowserLinePanel';
 import { CampaignSwitcher } from './CampaignSwitcher';
 import { CallCard } from './CallCard';
 import { EventTimeline } from './EventTimeline';
+import { FreightStatusStrip } from './FreightStatusStrip';
 import { HitlInbox } from './HitlInbox';
 import { LaunchBar } from './LaunchBar';
 import { NearMissCard } from './NearMissCard';
@@ -192,49 +189,16 @@ export function SwarmControlRoom() {
             <p className="text-xs text-ink-secondary">{UI_STRINGS.appSubtitle}</p>
           </div>
 
-          <form onSubmit={handleSaveApiKey} className="flex items-end gap-2">
-            <div>
-              <label
-                htmlFor="swarm-api-key"
-                className="mb-1 block text-xs font-medium text-ink-secondary"
-              >
-                {UI_STRINGS.apiKeyLabel}
-              </label>
-              <input
-                id="swarm-api-key"
-                type="password"
-                value={apiKeyDraft}
-                onChange={(e) => setApiKeyDraft(e.target.value)}
-                placeholder={UI_STRINGS.apiKeyPlaceholder}
-                className="w-56 rounded-lg border border-surface-muted bg-surface-canvas px-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-primary"
-              />
-            </div>
-            <button
-              type="submit"
-              className="rounded-lg border border-surface-muted bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-accent-primary"
-            >
-              {UI_STRINGS.apiKeySave}
-            </button>
-            {apiKeyReady ? (
-              <span className="rounded bg-status-active/20 px-2 py-1 text-xs font-semibold text-status-active">
-                {UI_STRINGS.apiKeySavedBadge}
-              </span>
-            ) : null}
-          </form>
+          <ApiKeyForm
+            apiKeyDraft={apiKeyDraft}
+            apiKeyReady={apiKeyReady}
+            onDraftChange={setApiKeyDraft}
+            onSubmit={handleSaveApiKey}
+          />
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 p-4">
-        {!apiKeyReady ? (
-          <p
-            role="status"
-            aria-live="polite"
-            className="rounded-lg border border-status-locked/40 bg-status-locked/10 px-3 py-2 text-xs text-status-locked"
-          >
-            {UI_STRINGS.apiKeyMissingWarning}
-          </p>
-        ) : null}
-
         {actionError !== null || stream.error !== null ? (
           <p
             role="status"
@@ -292,25 +256,7 @@ export function SwarmControlRoom() {
             <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-secondary">
               {UI_STRINGS.callsSectionTitle}
             </h2>
-            {freightCounts !== null ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-muted bg-surface-panel px-3 py-2"
-              >
-                <span className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
-                  {UI_STRINGS.freightBoardTitle}
-                </span>
-                {(['GREEN', 'YELLOW', 'RED'] as const).map((status) => (
-                  <span
-                    key={status}
-                    className={`rounded px-2 py-0.5 text-xs font-semibold ${loadStatusBadgeClass(status)}`}
-                  >
-                    {status} {freightCounts[status]}
-                  </span>
-                ))}
-              </div>
-            ) : null}
+            <FreightStatusStrip counts={freightCounts} />
             {stream.calls.length === 0 ? (
               <p className="rounded-xl border border-surface-muted bg-surface-panel p-4 text-xs text-ink-muted">
                 {UI_STRINGS.noCallsYet}
