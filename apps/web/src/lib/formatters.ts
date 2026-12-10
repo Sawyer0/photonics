@@ -13,3 +13,25 @@ export function formatTimeShort(isoTimestamp: string): string {
 export function assertNever(value: never): never {
   throw new Error(`Unhandled discriminated union member: ${JSON.stringify(value)}`);
 }
+
+const LOAD_STATUS_CLASSES: Readonly<Record<'GREEN' | 'YELLOW' | 'RED', string>> = {
+  GREEN: 'bg-status-active/20 text-status-active',
+  YELLOW: 'bg-status-hold/20 text-status-hold',
+  RED: 'bg-status-danger/20 text-status-danger',
+};
+
+/** Static Tailwind classes per load status (never a dynamic class name). */
+export function loadStatusBadgeClass(status: 'GREEN' | 'YELLOW' | 'RED'): string {
+  return LOAD_STATUS_CLASSES[status];
+}
+
+export function formatEta(isoTimestamp: unknown): string | null {
+  if (typeof isoTimestamp !== 'string' || isoTimestamp.trim().length === 0) {
+    return null;
+  }
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) {
+    return isoTimestamp;
+  }
+  return date.toISOString().slice(0, 16).replace('T', ' ');
+}

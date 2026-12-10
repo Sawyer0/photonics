@@ -1,13 +1,20 @@
 import { useState, type FormEvent } from 'react';
+import type { LoadStatus } from '@swarm-voice/contracts';
 import type { HitlPrompt } from '../hooks/use-swarm-stream';
+import { loadStatusBadgeClass } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
 export interface HitlInboxProps {
   readonly prompts: readonly HitlPrompt[];
   readonly onSubmitFacts: (facts: Record<string, unknown>) => Promise<void>;
+  readonly loadStatusByCall?: Readonly<Record<string, LoadStatus>>;
 }
 
-export function HitlInbox({ prompts, onSubmitFacts }: HitlInboxProps) {
+export function HitlInbox({
+  prompts,
+  onSubmitFacts,
+  loadStatusByCall = {},
+}: HitlInboxProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [submittingHash, setSubmittingHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,14 +92,24 @@ export function HitlInbox({ prompts, onSubmitFacts }: HitlInboxProps) {
         <div className="space-y-3">
           {prompts.map((prompt) => {
             const isSubmitting = submittingHash === prompt.factKeyHash;
+            const loadStatus = loadStatusByCall[prompt.targetCallId];
             return (
               <form
                 key={prompt.factKeyHash}
                 onSubmit={(e) => handleSubmit(e, prompt)}
                 className="space-y-2 rounded-lg border border-surface-muted bg-surface-elevated p-3"
               >
-                <p className="font-mono text-xs text-ink-secondary">
-                  {prompt.targetCallId}
+                <p className="flex items-center justify-between gap-2 font-mono text-xs text-ink-secondary">
+                  <span>{prompt.targetCallId}</span>
+                  {loadStatus !== undefined ? (
+                    <span
+                      className={`rounded px-2 py-0.5 font-sans font-semibold ${
+                        loadStatusBadgeClass(loadStatus)
+                      }`}
+                    >
+                      {loadStatus}
+                    </span>
+                  ) : null}
                 </p>
                 {prompt.missingFactKeys.map((factKey) => {
                   const inputId = `hitl-${prompt.factKeyHash}-${factKey}`;

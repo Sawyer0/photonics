@@ -1,7 +1,9 @@
 import type { CreateSwarmRequest } from '@swarm-voice/contracts';
+import { LoadStatusSchema, type LoadStatus } from '@swarm-voice/contracts';
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { useBrowserLines } from '../hooks/use-browser-lines';
 import { useSwarmStream } from '../hooks/use-swarm-stream';
+import { loadStatusBadgeClass } from '../lib/formatters';
 import {
   createSwarmClient,
   getStoredApiKey,
@@ -36,6 +38,29 @@ export function SwarmControlRoom() {
 
   const stream = useSwarmStream(client, campaignId);
   const browserLines = useBrowserLines();
+
+  const loadStatusByCall = useMemo(() => {
+    const statuses: Record<string, LoadStatus> = {};
+    for (const call of stream.calls) {
+      const parsed = LoadStatusSchema.safeParse(call.facts['load_status']);
+      if (parsed.success) {
+        statuses[call.target_call_id] = parsed.data;
+      }
+    }
+    return statuses;
+  }, [stream.calls]);
+
+  const freightCounts = useMemo(() => {
+    const values = Object.values(loadStatusByCall);
+    if (values.length === 0) {
+      return null;
+    }
+    return {
+      GREEN: values.filter((status) => status === 'GREEN').length,
+      YELLOW: values.filter((status) => status === 'YELLOW').length,
+      RED: values.filter((status) => status === 'RED').length,
+    };
+  }, [loadStatusByCall]);
 
   const handleSaveApiKey = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -267,6 +292,25 @@ export function SwarmControlRoom() {
             <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-secondary">
               {UI_STRINGS.callsSectionTitle}
             </h2>
+            {freightCounts !== null ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-surface-muted bg-surface-panel px-3 py-2"
+              >
+                <span className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+                  {UI_STRINGS.freightBoardTitle}
+                </span>
+                {(['GREEN', 'YELLOW', 'RED'] as const).map((status) => (
+                  <span
+                    key={status}
+                    className={`rounded px-2 py-0.5 text-xs font-semibold ${loadStatusBadgeClass(status)}`}
+                  >
+                    {status} {freightCounts[status]}
+                  </span>
+                ))}
+              </div>
+            ) : null}
             {stream.calls.length === 0 ? (
               <p className="rounded-xl border border-surface-muted bg-surface-panel p-4 text-xs text-ink-muted">
                 {UI_STRINGS.noCallsYet}
@@ -296,6 +340,7 @@ export function SwarmControlRoom() {
             <HitlInbox
               prompts={stream.pendingHitl}
               onSubmitFacts={handleSubmitFacts}
+              loadStatusByCall={loadStatusByCall}
             />
             <EventTimeline events={stream.events} />
           </aside>
