@@ -341,6 +341,12 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       });
       return result.status === 'DIALING_USER' ? 'DIALING' : 'BUSY_SMS_FALLBACK';
     },
+    holdForTransfer: async (input) => {
+      await hitlEscalator.holdWaitingLegForTransfer(
+        input.campaignId,
+        input.targetCallId,
+      );
+    },
     scheduleCallback: async (input) => {
       await coordinator.scheduleCallback({
         campaignId: input.campaignId,
@@ -512,6 +518,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         sendFrame,
         eventBus,
         enableFreightExceptionGate: binding.pluginId === 'freight-swarm',
+        ...(binding.milestone !== undefined ? { milestone: binding.milestone } : {}),
       }),
   });
 

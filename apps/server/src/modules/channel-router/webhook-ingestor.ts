@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CampaignSpecSchema, type CallStatus, type CampaignSpec } from '@swarm-voice/contracts';
+import type { CallStatus } from '@swarm-voice/contracts';
 import { toUtcIso, type Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { CampaignRepo } from '../../infra/db/repositories/campaign.repo.js';
@@ -8,6 +8,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import type { ActorRegistry } from '../call-actor/actor-registry.js';
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
+import { handleFreightMachineStart } from './freight-voicemail.js';
 
 export const twilioVoiceStatusSchema = z.object({
   CallSid: z.string().min(1),
@@ -116,7 +117,30 @@ export class WebhookIngestor {
     if (payload.AnsweredBy !== undefined && MACHINE_AMD_RESULTS.has(payload.AnsweredBy)) {
       if (
         payload.AnsweredBy === 'machine_start'
-        && await this.handleFreightMachineStart(context, payload.CallSid)
+        && await handleFreightMachineStart(
+          {
+            db: this.db,
+            logger: this.logger,
+            coordinator: this.coordinator,
+            ...(this.actorRegistry !== undefined
+              ? { actorRegistry: this.actorRegistry }
+              : {}),
+            ...(this.twilioGateway !== undefined
+              ? { twilioGateway: this.twilioGateway }
+              : {}),
+            ...(this.campaignRepo !== undefined
+              ? { campaignRepo: this.campaignRepo }
+              : {}),
+            ...(this.fromNumber !== undefined
+              ? { fromNumber: this.fromNumber }
+              : {}),
+          },
+          {
+            campaignId: context.campaignId,
+            targetCallId: context.targetCallId,
+          },
+          payload.CallSid,
+        )
       ) {
         return { accepted: true, duplicate: false, action: 'machine_hangup_sms' };
       }
@@ -159,76 +183,6 @@ export class WebhookIngestor {
     const key = `sms:${payload.MessageSid}`;
     const claimed = await this.claimIdempotencyKey(key, 'twilio_sms');
     return { claimed, payload };
-  }
-
-  private async loadFreightSpec(
-    campaignId: string,
-  ): Promise<CampaignSpec | undefined> {
-    const repo = this.campaignRepo;
-    if (repo === undefined) {
-      return undefined;
-    }
-    const row = await this.db.transaction((tx) => repo.findById(tx, campaignId));
-    if (row === null) {
-      return undefined;
-    }
-    const parsed = CampaignSpecSchema.safeParse(JSON.parse(row.spec_json));
-    return parsed.success && parsed.data.plugin_id === 'freight-swarm'
-      ? parsed.data
-      : undefined;
-  }
-
-  /**
-   * On a freight voicemail: abort the AI stream, hang up the machine leg, and
-   * text the driver so the check-call is not lost. Returns false when the
-   * campaign is not freight-swarm (existing retry behavior then applies).
-   */
-  private async handleFreightMachineStart(
-    context: CallWebhookContext,
-    callSid: string,
-  ): Promise<boolean> {
-    const spec = await this.loadFreightSpec(context.campaignId);
-    if (spec === undefined) {
-      return false;
-    }
-    this.actorRegistry?.getByCallId(context.targetCallId)?.onMachineDetected?.();
-    const gateway = this.twilioGateway;
-    if (gateway === undefined) {
-      return true;
-    }
-    try {
-      await gateway.cancelCall(callSid);
-    } catch (err: unknown) {
-      this.logger.warn(
-        { event: 'freight_machine_hangup_failed', err, campaign_id: context.campaignId },
-        'Failed to hang up the machine leg',
-      );
-    }
-    const target =
-      spec.targets.find(
-        (item) => `${context.campaignId}:${item.id}` === context.targetCallId,
-      ) ?? spec.targets[0];
-    const from = this.fromNumber ?? spec.twilio_from_number;
-    if (target !== undefined && from !== undefined) {
-      const loadId = target.metadata?.['load_id'];
-      const loadLabel = typeof loadId === 'string' ? ` for Load ${loadId}` : '';
-      try {
-        await gateway.sendSms({
-          to: target.phone,
-          from,
-          body:
-            `Freight check-call${loadLabel} reached voicemail. ` +
-            'Reply with your milestone, current city, ETA, and any issue, ' +
-            'or call us back.',
-        });
-      } catch (err: unknown) {
-        this.logger.error(
-          { event: 'freight_driver_sms_failed', err, campaign_id: context.campaignId },
-          'Failed to send driver SMS fallback',
-        );
-      }
-    }
-    return true;
   }
 
   private async claimIdempotencyKey(key: string, source: string): Promise<boolean> {

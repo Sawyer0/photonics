@@ -103,17 +103,14 @@ describe('HitlEscalatorService', () => {
 
     expect(result.status).toBe('DIALING_USER');
     expect(service.getWhisperPayload(result.escalationId)?.loadId).toBe('1042');
-    expect(twilio.calls.hold).toEqual([
-      { conferenceSid: 'CF_FREIGHT', callSid: 'CA_DRIVER', hold: true },
-    ]);
+    // Warm transfer does not hold the driver before the AI announcement.
+    expect(twilio.calls.hold).toEqual([]);
 
     const conferenceName = await service.acceptWhisper(result.escalationId);
     expect(conferenceName).toBe('CF_FREIGHT');
-    expect(twilio.calls.hold).toContainEqual({
-      conferenceSid: 'CF_FREIGHT',
-      callSid: 'CA_DRIVER',
-      hold: false,
-    });
+    expect(twilio.calls.hold).toEqual([
+      { conferenceSid: 'CF_FREIGHT', callSid: 'CA_DRIVER', hold: false },
+    ]);
     expect(service.getWhisperPayload(result.escalationId)).toBeUndefined();
   });
 

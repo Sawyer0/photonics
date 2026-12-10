@@ -1,5 +1,5 @@
 import type { CallActorToolCall, SharedBlackboard } from '@swarm-voice/contracts';
-import { spellReadback } from './prompt-assembler.js';
+import { confirmCriticalReadback } from './critical-readback.js';
 
 export interface ToolExecutionContext {
   readonly campaignId: string;
@@ -61,6 +61,11 @@ export interface CoordinatorPort {
     readonly missingFactKeys: readonly string[];
     readonly reason: string;
   }): Promise<'DIALING' | 'BUSY_SMS_FALLBACK'>;
+  /** Holds the driver leg after the AI transfer announcement completes. */
+  holdForTransfer?(input: {
+    readonly campaignId: string;
+    readonly targetCallId: string;
+  }): Promise<void>;
   scheduleCallback(input: {
     readonly campaignId: string;
     readonly targetCallId: string;
@@ -126,7 +131,7 @@ export class SequentialToolExecutor {
         ctx.sendDtmf(call.digits);
         return { tool: 'send_dtmf', ok: true, detail: call.digits };
       case 'confirm_critical_readback':
-        return this.confirmCriticalReadback(call, ctx);
+        return confirmCriticalReadback(call, ctx);
       case 'end_call':
         return this.endCall(call, ctx);
     }
@@ -267,21 +272,6 @@ export class SequentialToolExecutor {
       reason: call.reason,
     });
     return { tool: 'schedule_callback', ok: true, detail: 'scheduled' };
-  }
-
-  private async confirmCriticalReadback(
-    call: Extract<CallActorToolCall, { tool: 'confirm_critical_readback' }>,
-    ctx: ToolExecutionContext,
-  ): Promise<ToolExecutionResult> {
-    ctx.sendNonInterruptibleText(
-      `I will read that back to confirm. ${spellReadback(call.value)}. ` +
-      'Please say correct if that matches.',
-    );
-    return {
-      tool: 'confirm_critical_readback',
-      ok: true,
-      detail: `${call.field}=${call.value}`,
-    };
   }
 
   private async endCall(

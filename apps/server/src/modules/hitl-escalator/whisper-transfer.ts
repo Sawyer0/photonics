@@ -1,5 +1,5 @@
 import type { Clock } from '../../infra/clock.js';
-import type { DbClient } from '../../infra/db/client.js';
+import type { DbClient, DbTransaction } from '../../infra/db/client.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
@@ -97,32 +97,33 @@ export class WhisperTransfer {
     if (payload === undefined) {
       return undefined;
     }
-    const nowIso = this.deps.clock.now().toISOString();
-    await this.deps.twilio.setParticipantHold({
-      conferenceSid: payload.conferenceSid,
-      callSid: payload.businessCallSid,
-      hold: false,
-    });
-    await this.deps.db.transaction(async (tx) => {
-      await this.deps.hitlRepo.resolve(tx, escalationId, JSON.stringify({}), nowIso);
-      const rows = await tx.query<{ hitl_dial_lease_token: string | null }>(
-        'SELECT hitl_dial_lease_token FROM campaigns WHERE campaign_id = $1',
-        [payload.campaignId],
-      );
-      const leaseToken = rows[0]?.hitl_dial_lease_token;
-      if (leaseToken !== null && leaseToken !== undefined) {
-        await this.deps.hitlRepo.releaseDialLease(tx, {
-          campaignId: payload.campaignId,
-          leaseToken,
-          nowIso,
-        });
-      }
-    });
-    await this.disconnectAiParticipant(payload.conferenceSid);
-    this.releaseUserPhone(escalationId);
-    this.payloads.delete(escalationId);
-    this.userCallSids.delete(escalationId);
-    return payload.conferenceSid;
+    try {
+      await this.deps.twilio
+        .setParticipantHold({
+          conferenceSid: payload.conferenceSid,
+          callSid: payload.businessCallSid,
+          hold: false,
+        })
+        .catch(() => undefined);
+      const nowIso = this.deps.clock.now().toISOString();
+      await this.deps.db.transaction(async (tx) => {
+        await this.deps.hitlRepo.resolve(tx, escalationId, JSON.stringify({}), nowIso);
+        const leaseToken = await this.readDialLease(tx, payload.campaignId);
+        if (leaseToken !== null) {
+          await this.deps.hitlRepo.releaseDialLease(tx, {
+            campaignId: payload.campaignId,
+            leaseToken,
+            nowIso,
+          });
+        }
+      });
+      await this.disconnectAiParticipant(payload.conferenceSid);
+      return payload.conferenceSid;
+    } finally {
+      this.releaseUserPhone(escalationId);
+      this.payloads.delete(escalationId);
+      this.userCallSids.delete(escalationId);
+    }
   }
 
   /** Broker declined or pressed the wrong digit: text the owner and close. */
@@ -131,35 +132,48 @@ export class WhisperTransfer {
     if (payload === undefined) {
       return;
     }
-    const userCallSid = this.userCallSids.get(escalationId);
-    if (userCallSid !== undefined) {
-      await this.deps.twilio.cancelCall(userCallSid).catch(() => undefined);
+    try {
+      const userCallSid = this.userCallSids.get(escalationId);
+      if (userCallSid !== undefined) {
+        await this.deps.twilio.cancelCall(userCallSid).catch(() => undefined);
+      }
+      await this.deps.twilio
+        .sendSms({
+          to: payload.userPhone,
+          from: this.deps.fromNumber,
+          body:
+            `Freight RED alert on Load ${payload.loadId ?? 'unknown'}: ` +
+            `${payload.reason}. You declined the call; the driver was told you ` +
+            'will call back.',
+        })
+        .catch(() => undefined);
+      await this.deps.twilio
+        .setParticipantHold({
+          conferenceSid: payload.conferenceSid,
+          callSid: payload.businessCallSid,
+          hold: false,
+        })
+        .catch(() => undefined);
+      await this.deps.twilio
+        .redirectCall({ callSid: payload.businessCallSid, twiml: CLOSURE_TWIML })
+        .catch(() => undefined);
+      const nowIso = this.deps.clock.now().toISOString();
+      await this.deps.db.transaction(async (tx) => {
+        await this.deps.hitlRepo.resolve(tx, escalationId, JSON.stringify({}), nowIso);
+        const leaseToken = await this.readDialLease(tx, payload.campaignId);
+        if (leaseToken !== null) {
+          await this.deps.hitlRepo.releaseDialLease(tx, {
+            campaignId: payload.campaignId,
+            leaseToken,
+            nowIso,
+          });
+        }
+      });
+    } finally {
+      this.releaseUserPhone(escalationId);
+      this.payloads.delete(escalationId);
+      this.userCallSids.delete(escalationId);
     }
-    await this.deps.twilio
-      .sendSms({
-        to: payload.userPhone,
-        from: this.deps.fromNumber,
-        body:
-          `Freight RED alert on Load ${payload.loadId ?? 'unknown'}: ` +
-          `${payload.reason}. You declined the call; the driver was told you ` +
-          'will call back.',
-      })
-      .catch(() => undefined);
-    await this.deps.twilio.setParticipantHold({
-      conferenceSid: payload.conferenceSid,
-      callSid: payload.businessCallSid,
-      hold: false,
-    });
-    await this.deps.twilio
-      .redirectCall({ callSid: payload.businessCallSid, twiml: CLOSURE_TWIML })
-      .catch(() => undefined);
-    const nowIso = this.deps.clock.now().toISOString();
-    await this.deps.db.transaction(async (tx) => {
-      await this.deps.hitlRepo.resolve(tx, escalationId, JSON.stringify({}), nowIso);
-    });
-    this.releaseUserPhone(escalationId);
-    this.payloads.delete(escalationId);
-    this.userCallSids.delete(escalationId);
   }
 
   /** Ring timeout: alert the owner by SMS and close the waiting driver legs. */
@@ -196,6 +210,17 @@ export class WhisperTransfer {
         .redirectCall({ callSid: leg.businessCallSid, twiml: CLOSURE_TWIML })
         .catch(() => undefined);
     }
+  }
+
+  private async readDialLease(
+    tx: DbTransaction,
+    campaignId: string,
+  ): Promise<string | null> {
+    const rows = await tx.query<{ hitl_dial_lease_token: string | null }>(
+      'SELECT hitl_dial_lease_token FROM campaigns WHERE campaign_id = $1',
+      [campaignId],
+    );
+    return rows[0]?.hitl_dial_lease_token ?? null;
   }
 
   private async disconnectAiParticipant(conferenceSid: string): Promise<void> {

@@ -66,8 +66,7 @@ export function spellReadback(value: string): string {
     .trim();
 }
 
-export function buildRollingSummary(overflow: readonly LocalTurn[]): string {
-  const sentences: string[] = [];
+export function buildRollingSummary(overflow: readonly LocalTurn[]): string {  const sentences: string[] = [];
   for (const turn of overflow) {
     for (const part of turn.content.split(/(?<=[.!?])\s+/u)) {
       const sentence = part.trim();
@@ -82,8 +81,22 @@ export function buildRollingSummary(overflow: readonly LocalTurn[]): string {
   return [...sentences.slice(0, 2), sentences[sentences.length - 1] ?? ''].join(' ');
 }
 
-export interface AssembledPrompt {
-  readonly zone1System: string;
+/** Combines the rehydration summary with the overflow rolling summary. */
+export function buildRollingContext(
+  resumeSummary: string | undefined,
+  turns: readonly LocalTurn[],
+): string | undefined {
+  const parts: string[] = [];
+  if (resumeSummary !== undefined) {
+    parts.push(resumeSummary);
+  }
+  if (turns.length > MAX_LOCAL_TURNS) {
+    parts.push(buildRollingSummary(turns.slice(0, turns.length - MAX_LOCAL_TURNS)));
+  }
+  return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+export interface AssembledPrompt {  readonly zone1System: string;
   readonly zone2Summary: string | undefined;
   readonly zone2Turns: readonly LocalTurn[];
   readonly zone3BlackboardJson: string;

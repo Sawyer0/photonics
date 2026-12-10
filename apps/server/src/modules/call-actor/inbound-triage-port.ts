@@ -1,6 +1,7 @@
 import type {
   CallCheckpoint,
   CampaignStatus,
+  FreightMilestone,
   SharedBlackboard,
 } from "@swarm-voice/contracts";
 
@@ -21,6 +22,7 @@ export interface CallbackRecoveryView {
   readonly hardConstraints?: readonly string[];
   readonly pluginId?: string;
   readonly sttHints?: readonly string[];
+  readonly milestone?: FreightMilestone;
 }
 
 export interface PinVerificationView {
@@ -82,6 +84,7 @@ export interface CounterpartyRebindBinding {
   readonly hardConstraints: readonly string[];
   readonly sttHints: readonly string[];
   readonly pluginId?: string;
+  readonly milestone?: FreightMilestone;
 }
 
 export type CounterpartyActorFactory = (

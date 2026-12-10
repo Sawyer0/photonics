@@ -7,41 +7,29 @@ import {
 import type { Clock } from '../../infra/clock.js';
 import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
 import type { Logger } from '../../infra/logger.js';
-import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
 import type { EventBus } from '../coordinator/event-bus.js';
+import { CallToolFlow } from './call-tool-flow.js';
+import { FreightCallFlow } from './freight-call-flow.js';
 import { classifyOpener, type OpenerCategory } from './opener-classifier.js';
-import { isRemoteHoldPhrase } from './remote-hold-detector.js';
 import {
-  detectFreightException,
-  type FreightExceptionMatch,
-} from './freight-exception-detector.js';
-import {
-  assemblePrompt, buildRollingSummary, MAX_LOCAL_TURNS, type LocalTurn,
+  assemblePrompt, buildRollingContext, type LocalTurn,
 } from './prompt-assembler.js';
+import { applyInterruptTruncation } from './interrupt-truncation.js';
 import {
   isKnownRelayErrorCode, isTokensPlayedInfoFrame, parseIncomingRelayFrame,
   parseLlmStreamChunk, serializeOutgoingRelayFrame, type RelayIncomingFrame,
   type RelayOutgoingFrame,
 } from './relay-protocol.js';
+import { RelaySessionFlow } from './relay-session-flow.js';
+import { RemoteHoldFlow } from './remote-hold-flow.js';
+import { isRemoteHoldPhrase } from './remote-hold-detector.js';
 import { SilenceWatchdog } from './silence-watchdog.js';
-import {
-  SequentialToolExecutor, type CoordinatorPort, type ToolExecutionContext,
-  type ToolExecutionResult,
-} from './tool-executor.js';
+import { SequentialToolExecutor, type CoordinatorPort, type ToolExecutionResult } from './tool-executor.js';
 
-export const DISCLOSURE_SETTLE_MS = 1500;
+export { DISCLOSURE_SETTLE_MS } from './relay-session-flow.js';
+export { EXCEPTION_TTS_SAFETY_MS } from './freight-call-flow.js';
+
 export const DEFAULT_SILENCE_TIMEOUT_MS = 8000;
-/** Fallback wait for `tokens-played` after a RED closing line. */
-export const EXCEPTION_TTS_SAFETY_MS = 3000;
-
-const FREIGHT_ESCALATION_CLOSING: Readonly<
-  Record<'DIALING' | 'BUSY_SMS_FALLBACK', string>
-> = {
-  DIALING: 'I am transferring you to a dispatcher now. Please hold.',
-  BUSY_SMS_FALLBACK:
-    'Our dispatcher is on another line. I sent them a message and they will ' +
-    'call you back shortly. Goodbye.',
-};
 
 export interface CallActorOptions {
   readonly campaignId: string;
@@ -73,21 +61,15 @@ export class CallActor {
   private readonly toolExecutor: SequentialToolExecutor;
   private readonly turns: LocalTurn[] = [];
   private readonly unsubscribeEventBus: (() => void) | undefined;
+  private readonly sessionFlow: RelaySessionFlow;
+  private readonly remoteHold: RemoteHoldFlow;
+  private readonly toolFlow: CallToolFlow;
+  private readonly freightFlow: FreightCallFlow | undefined;
   private blackboard: SharedBlackboard;
-  private relaySessionId: string | undefined;
-  private disclosureSent = false;
-  private settleDeadlineMs: number | undefined;
   private openerCategory: OpenerCategory | undefined;
   private activeStreamAbort: AbortController | undefined;
   private inFlightAssistantIndex: number | undefined;
   private resumeSummary: string | undefined;
-  private onRemoteHold = false;
-  private holdUtterances: string[] = [];
-  private exceptionEscalated = false;
-  private escalationDispatched = false;
-  private transferTtsPending = false;
-  private tokensPlayedDeadlineMs: number | undefined;
-  private escalationOutcome: 'DIALING' | 'BUSY_SMS_FALLBACK' | undefined;
 
   public constructor(options: CallActorOptions) {
     this.options = options;
@@ -97,35 +79,73 @@ export class CallActor {
       silenceTimeoutMs: options.silenceTimeoutMs ?? DEFAULT_SILENCE_TIMEOUT_MS,
     });
     this.toolExecutor = new SequentialToolExecutor(options.coordinator);
+    this.sessionFlow = new RelaySessionFlow({
+      clock: options.clock,
+      sttHints: options.sttHints,
+      disclosureText: options.disclosureText,
+      watchdog: this.watchdog,
+      emit: (frame) => { this.emit(frame); },
+    });
+    this.remoteHold = new RemoteHoldFlow({
+      campaignId: options.campaignId,
+      targetCallId: options.targetCallId,
+      coordinator: options.coordinator,
+      logger: options.logger,
+      watchdog: this.watchdog,
+      turns: this.turns,
+      emit: (frame) => { this.emit(frame); },
+    });
+    this.toolFlow = new CallToolFlow({
+      campaignId: options.campaignId,
+      targetCallId: options.targetCallId,
+      getBlackboard: () => this.blackboard,
+      setBlackboard: (next) => { this.blackboard = next; },
+      emit: (frame) => { this.emit(frame); },
+      beginRemoteHold: () => { this.remoteHold.begin(); },
+      executor: this.toolExecutor,
+    });
+    this.freightFlow = options.enableFreightExceptionGate === true
+      ? new FreightCallFlow({
+          campaignId: options.campaignId,
+          targetCallId: options.targetCallId,
+          clock: options.clock,
+          logger: options.logger,
+          coordinator: options.coordinator,
+          emit: (frame) => { this.emit(frame); },
+          getBlackboard: () => this.blackboard,
+          setBlackboard: (next) => { this.blackboard = next; },
+        })
+      : undefined;
     this.unsubscribeEventBus = options.eventBus?.subscribeBlackboard(
       options.campaignId,
       (nextBlackboard) => { this.updateBlackboard(nextBlackboard); },
     );
   }
-
   public close(): void { this.unsubscribeEventBus?.(); }
-  public getRelaySessionId(): string | undefined { return this.relaySessionId; }
+  public getRelaySessionId(): string | undefined { return this.sessionFlow.getRelaySessionId(); }
   public getTurns(): readonly LocalTurn[] { return this.turns; }
   public getOpenerCategory(): OpenerCategory | undefined { return this.openerCategory; }
   public getBlackboard(): SharedBlackboard { return this.blackboard; }
   public updateBlackboard(next: SharedBlackboard): void { this.blackboard = next; }
   public seedResumeSummary(summary: string): void { this.resumeSummary = summary; }
-  public isOnRemoteHold(): boolean { return this.onRemoteHold; }
-  public getHoldUtterances(): readonly string[] { return this.holdUtterances; }
+  public isOnRemoteHold(): boolean { return this.remoteHold.isOnRemoteHold(); }
+  public getHoldUtterances(): readonly string[] { return this.remoteHold.getHoldUtterances(); }
 
   public async handleFrame(raw: unknown): Promise<void> {
     const frame: RelayIncomingFrame = parseIncomingRelayFrame(raw);
     switch (frame.type) {
-      case 'setup': this.handleSetup(frame.sessionId, frame.connectionType); return;
+      case 'setup':
+        this.sessionFlow.handleSetup(frame.sessionId, frame.connectionType);
+        return;
       case 'prompt': await this.handlePrompt(frame.voicePrompt); return;
       case 'interrupt': this.handleInterrupt(frame.utteranceUntilInterrupt); return;
       case 'dtmf': this.watchdog.cancel(); return;
       case 'speaker-events':
-        this.handleSpeakerEvent(frame.event, frame.speaker, frame.status);
+        this.sessionFlow.handleSpeakerEvent(frame.event, frame.speaker, frame.status);
         return;
       case 'info':
         if (isTokensPlayedInfoFrame(frame)) {
-          this.handleTokensPlayed();
+          this.freightFlow?.handleTokensPlayed();
         }
         this.options.logger.debug(
           { ...this.correlation(), event: 'relay_info', name: frame.name },
@@ -144,7 +164,7 @@ export class CallActor {
     }
   }
 
-  public onAmdHumanDetected(): void { this.emitDisclosureIfNeeded(); }
+  public onAmdHumanDetected(): void { this.sessionFlow.onAmdHumanDetected(); }
 
   public onMachineDetected(): void {
     if (this.activeStreamAbort !== undefined) {
@@ -155,18 +175,8 @@ export class CallActor {
   }
 
   public tickTimers(): void {
-    if (
-      this.transferTtsPending
-      && !this.escalationDispatched
-      && this.tokensPlayedDeadlineMs !== undefined
-      && this.options.clock.nowMs() >= this.tokensPlayedDeadlineMs
-    ) {
-      this.finishEscalation();
-    }
-    if (!this.disclosureSent && this.settleDeadlineMs !== undefined &&
-        this.options.clock.nowMs() >= this.settleDeadlineMs) {
-      this.emitDisclosureIfNeeded();
-    }
+    this.freightFlow?.tick(this.options.clock.nowMs());
+    this.sessionFlow.tickDisclosure(this.options.clock.nowMs());
     const action = this.watchdog.tick();
     if (action === 'PROMPT_CHECK_IN') {
       this.emit({
@@ -178,49 +188,9 @@ export class CallActor {
     }
   }
 
-  public async executeTools(calls: readonly CallActorToolCall[]):
+  public executeTools(calls: readonly CallActorToolCall[]):
     Promise<readonly ToolExecutionResult[]> {
-    const directive = deriveCallDirective(this.blackboard.status,
-      this.blackboard.lock_state, this.blackboard.best_candidate,
-      this.options.targetCallId);
-    const refuseLock =
-      (directive === 'HOLD_OFF_PENDING_LOCK' || directive === 'WIND_DOWN') &&
-      calls.some((call) => call.tool === 'request_commit_lock');
-    const results: ToolExecutionResult[] = [];
-    for (const call of calls) {
-      if (refuseLock && call.tool === 'request_commit_lock') {
-        results.push({
-          tool: call.tool, ok: false,
-          detail: `Refused locally under directive ${directive}`,
-        });
-        continue;
-      }
-      const single = await this.toolExecutor.executeTurnTools([call], this.toolContext());
-      results.push(...single);
-      const enteredHold = single.some(
-        (result) => result.tool === 'enter_remote_hold' && result.ok,
-      );
-      if (enteredHold) {
-        this.beginRemoteHold();
-      }
-    }
-    return results;
-  }
-
-  private toolContext(): ToolExecutionContext {
-    return {
-      campaignId: this.options.campaignId,
-      targetCallId: this.options.targetCallId,
-      getBlackboard: () => this.blackboard,
-      updateBlackboard: (next) => { this.blackboard = next; },
-      sendDtmf: (digits) => { this.emit({ type: 'sendDigits', digits }); },
-      sendNonInterruptibleText: (text) => {
-        this.emit({
-          type: 'text', token: text, last: true,
-          interruptible: false, preemptible: false,
-        });
-      },
-    };
+    return this.toolFlow.executeTools(calls);
   }
 
   private correlation(): Record<string, string> {
@@ -230,106 +200,14 @@ export class CallActor {
     };
   }
 
-  private handleSetup(sessionId: string,
-    connectionType: 'initial' | 'reconnect' | undefined): void {
-    this.relaySessionId = sessionId;
-    if (this.options.sttHints.length > 0) {
-      this.emit({ type: 'hints', hints: this.options.sttHints.join(',') });
-    }
-    if (connectionType === 'reconnect') {
-      this.disclosureSent = true;
-      this.settleDeadlineMs = undefined;
-      return;
-    }
-    if (!this.disclosureSent) {
-      this.settleDeadlineMs = this.options.clock.nowMs() + DISCLOSURE_SETTLE_MS;
-    }
-  }
-
-  private rollingSummary(): string | undefined {
-    const parts: string[] = [];
-    if (this.resumeSummary !== undefined) { parts.push(this.resumeSummary); }
-    if (this.turns.length > MAX_LOCAL_TURNS) {
-      const overflow = this.turns.slice(0, this.turns.length - MAX_LOCAL_TURNS);
-      parts.push(buildRollingSummary(overflow));
-    }
-    return parts.length > 0 ? parts.join(' ') : undefined;
-  }
-
-  private async handleHoldPrompt(
-    voicePrompt: string,
-    holdPhrase: boolean,
-  ): Promise<boolean> {
-    if (!this.onRemoteHold && !holdPhrase) { return false; }
-    this.watchdog.cancel();
-    this.turns.push({ role: 'user', content: voicePrompt });
-    this.holdUtterances.push(voicePrompt);
-    if (holdPhrase) {
-      if (!this.onRemoteHold) {
-        this.beginRemoteHold();
-        try {
-          await this.options.coordinator.enterRemoteHold({
-            campaignId: this.options.campaignId,
-            targetCallId: this.options.targetCallId,
-            reason: voicePrompt.slice(0, 200),
-          });
-        } catch (err: unknown) {
-          this.options.logger.warn(
-            { ...this.correlation(), err, event: 'remote_hold_entry_failed' },
-            'Failed to persist remote hold entry',
-          );
-        }
-      }
-      return true;
-    }
-    this.onRemoteHold = false;
-    this.emitConfig(false);
-    try {
-      await this.options.coordinator.resumeRemoteHold({
-        campaignId: this.options.campaignId,
-        targetCallId: this.options.targetCallId,
-      });
-    } catch (err: unknown) {
-      this.options.logger.warn(
-        { ...this.correlation(), err, event: 'remote_hold_resume_failed' },
-        'Failed to persist remote hold resume',
-      );
-    }
-    this.emit({
-      type: 'text',
-      token: 'Thanks for holding. I am still here; let us continue.',
-      last: true,
-      interruptible: true,
-      preemptible: true,
-    });
-    return true;
-  }
-
-  private beginRemoteHold(): void {
-    if (this.onRemoteHold) { return; }
-    this.onRemoteHold = true;
-    this.watchdog.cancel();
-    this.emitConfig(true);
-  }
-
-  private emitConfig(hold: boolean): void {
-    this.emit({
-      type: 'config',
-      session: {
-        speechTimeout: hold ? '5000' : '2000',
-        turnMinSilence: hold ? '1500' : '300',
-      },
-    });
-  }
-
   private async handlePrompt(voicePrompt: string): Promise<void> {
     const holdPhrase = isRemoteHoldPhrase(voicePrompt);
-    if (this.onRemoteHold || holdPhrase) {
-      await this.handleHoldPrompt(voicePrompt, holdPhrase);
+    if (this.remoteHold.isOnRemoteHold() || holdPhrase) {
+      await this.remoteHold.handlePrompt(voicePrompt, holdPhrase);
       return;
     }
     this.watchdog.cancel();
-    this.emitDisclosureIfNeeded();
+    this.sessionFlow.emitDisclosureIfNeeded();
     if (this.activeStreamAbort !== undefined) {
       this.activeStreamAbort.abort();
       this.activeStreamAbort = undefined;
@@ -339,20 +217,10 @@ export class CallActor {
       this.openerCategory = classifyOpener(voicePrompt);
     }
     this.turns.push({ role: 'user', content: voicePrompt });
-    if (this.exceptionEscalated) {
+    if (this.freightFlow !== undefined && await this.freightFlow.maybeHandle(this.turns)) {
       return;
     }
-    if (
-      this.options.enableFreightExceptionGate === true
-      && !this.exceptionEscalated
-    ) {
-      const detected = detectFreightException(this.turns);
-      if (detected !== null) {
-        await this.escalateFreightException(detected);
-        return;
-      }
-    }
-    const summary = this.rollingSummary();
+    const summary = buildRollingContext(this.resumeSummary, this.turns);
     const o = this.options;
     const assembled = assemblePrompt({
       goal: o.goal, targetName: o.targetName, targetCallId: o.targetCallId,
@@ -419,112 +287,10 @@ export class CallActor {
       this.activeStreamAbort.abort();
       this.activeStreamAbort = undefined;
     }
-    if (this.inFlightAssistantIndex !== undefined) {
-      this.turns[this.inFlightAssistantIndex] = {
-        role: 'assistant', content: utteranceUntilInterrupt,
-      };
-      this.inFlightAssistantIndex = undefined;
-    } else if (this.turns.length > 0) {
-      const lastIdx = this.turns.length - 1;
-      if (this.turns[lastIdx]?.role === 'assistant') {
-        this.turns[lastIdx] = { role: 'assistant', content: utteranceUntilInterrupt };
-      }
-    }
-  }
-
-  private async escalateFreightException(
-    detected: FreightExceptionMatch,
-  ): Promise<void> {
-    this.exceptionEscalated = true;
-    const options = this.options;
-    const facts: ReadonlyArray<readonly [string, string]> = [
-      ['load_status', 'RED'],
-      ['escalation_reason', detected.category],
-    ];
-    for (const [factKey, factValue] of facts) {
-      try {
-        const reported = await options.coordinator.reportFact({
-          campaignId: options.campaignId,
-          targetCallId: options.targetCallId,
-          factKey,
-          factValue,
-          confidence: 1,
-        });
-        this.blackboard = reported.blackboard;
-      } catch (err: unknown) {
-        options.logger.warn(
-          { ...this.correlation(), err, event: 'freight_fact_report_failed', factKey },
-          'Failed to report freight exception fact',
-        );
-      }
-    }
-
-    let outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' = 'BUSY_SMS_FALLBACK';
-    try {
-      outcome = await options.coordinator.escalateToUser({
-        campaignId: options.campaignId,
-        targetCallId: options.targetCallId,
-        missingFactKeys: [detected.category],
-        reason: `Driver reported ${detected.category}: ${detected.evidence}`,
-      });
-    } catch (err: unknown) {
-      options.logger.warn(
-        { ...this.correlation(), err, event: 'freight_escalation_failed' },
-        'Failed to escalate freight exception to the broker',
-      );
-    }
-
-    this.escalationOutcome = outcome;
-    this.transferTtsPending = true;
-    this.tokensPlayedDeadlineMs =
-      options.clock.nowMs() + EXCEPTION_TTS_SAFETY_MS;
-    this.emit({
-      type: 'text',
-      token: FREIGHT_ESCALATION_CLOSING[outcome],
-      last: true,
-      interruptible: false,
-      preemptible: false,
-    });
-  }
-
-  private handleTokensPlayed(): void {
-    if (this.transferTtsPending) {
-      this.finishEscalation();
-    }
-  }
-
-  private finishEscalation(): void {
-    if (this.escalationDispatched) {
-      return;
-    }
-    this.escalationDispatched = true;
-    this.transferTtsPending = false;
-    this.tokensPlayedDeadlineMs = undefined;
-    if (this.escalationOutcome === 'BUSY_SMS_FALLBACK') {
-      this.emit({ type: 'end' });
-    }
-  }
-
-  private handleSpeakerEvent(
-    event: 'agentSpeaking' | 'agentSpeechEnd' | 'clientSpeaking' | 'clientSpeechEnd' | undefined,
-    speaker: 'agent' | 'client' | undefined,
-    status: 'started' | 'ended' | undefined,
-  ): void {
-    const isAgentEnded =
-      event === 'agentSpeechEnd' || (speaker === 'agent' && status === 'ended');
-    if (isAgentEnded) { this.watchdog.arm(); return; }
-    const isClientSpeaking =
-      event === 'clientSpeaking' || (speaker === 'client' && status === 'started');
-    if (isClientSpeaking) { this.watchdog.cancel(); }
-  }
-
-  private emitDisclosureIfNeeded(): void {
-    if (this.disclosureSent) { return; }
-    this.disclosureSent = true;
-    this.settleDeadlineMs = undefined;
-    this.emit({
-      type: 'text', token: this.options.disclosureText, last: true,
-      interruptible: false, preemptible: false,
+    this.inFlightAssistantIndex = applyInterruptTruncation({
+      utteranceUntilInterrupt,
+      turns: this.turns,
+      inFlightAssistantIndex: this.inFlightAssistantIndex,
     });
   }
 

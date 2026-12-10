@@ -286,6 +286,7 @@ export class InboundTriageActor implements RebindableRelayActor {
           hardConstraints: view.hardConstraints ?? [],
           sttHints: view.sttHints ?? [],
           ...(view.pluginId !== undefined ? { pluginId: view.pluginId } : {}),
+          ...(view.milestone !== undefined ? { milestone: view.milestone } : {}),
         },
         this.options.sendFrame,
       );

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { FreightMilestoneSchema } from "@swarm-voice/contracts";
 import type { CampaignSpec, TargetSpec } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
@@ -77,6 +78,13 @@ export class InboundTriageService implements InboundTriagePort {
       const spec = await this.deps.coordinator.getCampaignSpec(
         result.candidates[0]?.campaignId ?? "",
       );
+      const milestoneTarget =
+        spec.targets.find(
+          (target) => target.id === result.checkpoint?.target_id,
+        ) ?? spec.targets[0];
+      const milestone = FreightMilestoneSchema.safeParse(
+        milestoneTarget?.metadata?.["milestone"],
+      );
       return {
         kind: result.kind,
         candidates,
@@ -89,6 +97,7 @@ export class InboundTriageService implements InboundTriagePort {
         ),
         pluginId: spec.plugin_id,
         sttHints: spec.stt_hints ?? [],
+        ...(milestone.success ? { milestone: milestone.data } : {}),
       };
     }
     return { kind: result.kind, candidates };

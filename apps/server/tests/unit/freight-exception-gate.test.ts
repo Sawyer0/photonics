@@ -35,6 +35,11 @@ interface Counters {
   llmCalls: number;
   escalations: number;
   reportedKeys: string[];
+  transferHolds: number;
+}
+
+function makeCounters(): Counters {
+  return { llmCalls: 0, escalations: 0, reportedKeys: [], transferHolds: 0 };
 }
 
 function makeCoordinator(
@@ -67,6 +72,9 @@ function makeCoordinator(
     async escalateToUser() {
       counters.escalations += 1;
       return outcome;
+    },
+    async holdForTransfer() {
+      counters.transferHolds += 1;
     },
     async scheduleCallback() {},
     async endCall() {},
@@ -120,7 +128,7 @@ async function buildActor(
 
 describe('CallActor freight exception gate', () => {
   it('bypasses the LLM and escalates once on a RED exception', async () => {
-    const counters: Counters = { llmCalls: 0, escalations: 0, reportedKeys: [] };
+    const counters = makeCounters();
     const { actor, sent } = await buildActor(counters);
 
     await actor.handleFrame({ type: 'prompt', voicePrompt: 'I blew a tire' });
@@ -140,7 +148,7 @@ describe('CallActor freight exception gate', () => {
   });
 
   it('latches so rapid prompts cannot double-fire', async () => {
-    const counters: Counters = { llmCalls: 0, escalations: 0, reportedKeys: [] };
+    const counters = makeCounters();
     const { actor } = await buildActor(counters);
 
     await actor.handleFrame({ type: 'prompt', voicePrompt: 'The rate changed' });
@@ -151,7 +159,7 @@ describe('CallActor freight exception gate', () => {
   });
 
   it('ends the call after tokens-played on a busy fallback', async () => {
-    const counters: Counters = { llmCalls: 0, escalations: 0, reportedKeys: [] };
+    const counters = makeCounters();
     const { actor, sent } = await buildActor(counters, 'BUSY_SMS_FALLBACK');
 
     await actor.handleFrame({ type: 'prompt', voicePrompt: 'I have a breakdown' });
@@ -161,7 +169,7 @@ describe('CallActor freight exception gate', () => {
   });
 
   it('ends the call via the safety timer when tokens-played never arrives', async () => {
-    const counters: Counters = { llmCalls: 0, escalations: 0, reportedKeys: [] };
+    const counters = makeCounters();
     const { actor, clock, sent } = await buildActor(counters, 'BUSY_SMS_FALLBACK');
 
     await actor.handleFrame({ type: 'prompt', voicePrompt: 'I have a breakdown' });
@@ -171,8 +179,22 @@ describe('CallActor freight exception gate', () => {
     expect(sent[sent.length - 1]).toEqual({ type: 'end' });
   });
 
+  it('holds the driver only after the transfer line finishes on DIALING', async () => {
+    const counters = makeCounters();
+    const { actor } = await buildActor(counters, 'DIALING');
+
+    await actor.handleFrame({ type: 'prompt', voicePrompt: 'I have a breakdown' });
+    expect(counters.transferHolds).toBe(0);
+
+    await actor.handleFrame({ type: 'info', name: 'tokens-played' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(counters.transferHolds).toBe(1);
+  });
+
   it('does not run the gate when disabled', async () => {
-    const counters: Counters = { llmCalls: 0, escalations: 0, reportedKeys: [] };
+    const counters = makeCounters();
     const clock = new FakeClock();
     const actor = new CallActor({
       campaignId: 'camp-1',
