@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../harness/test-harness.js";
 import { WebhookIngestor } from "../../src/modules/channel-router/webhook-ingestor.js";
 import { InboundRouter } from "../../src/modules/channel-router/inbound-router.js";
-import { SmsFactParser } from "../../src/modules/channel-router/sms-fact-parser.js";
 import { TimerScheduler } from "../../src/modules/channel-router/timer-scheduler.js";
 import { HitlEscalatorService } from "../../src/modules/hitl-escalator/hitl-escalator.service.js";
 import { TimerRepo } from "../../src/infra/db/repositories/timer.repo.js";
@@ -96,14 +95,12 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
           created_at: harness.clock.now().toISOString(),
         }),
       );
-      const smsParser = new SmsFactParser({ logger: harness.logger });
       const inboundRouter = new InboundRouter({
         db: harness.db,
         clock: harness.clock,
         coordinator: harness.coordinator,
         webhookIngestor: ingestor,
         routingRepo,
-        smsFactParser: smsParser,
         conversationRelayWsUrl: "wss://example.ngrok.io/ws",
         nearMissSmsApprovalEnabled: false,
         logger: harness.logger,

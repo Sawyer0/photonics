@@ -6,6 +6,7 @@ import {
   ApproveNearMissResponseSchema,
   InjectFactsRequestSchema,
   InjectFactsResponseSchema,
+  ListSwarmsResponseSchema,
   SharedBlackboardSchema,
   SwarmStatusResponseSchema,
   type CreateSwarmRequest,
@@ -15,6 +16,7 @@ import {
   type ApproveNearMissResponse,
   type InjectFactsRequest,
   type InjectFactsResponse,
+  type ListSwarmsResponse,
   type SwarmStatusResponse,
 } from '@swarm-voice/contracts';
 import { z } from 'zod';
@@ -75,6 +77,11 @@ export class SwarmClient {
     const idempotencyKey = options?.idempotencyKey ?? globalThis.crypto.randomUUID();
     const data = await this.requestJson('POST', '/v1/swarms', validated, idempotencyKey);
     return CreateSwarmResponseSchema.parse(data);
+  }
+
+  async listSwarms(): Promise<ListSwarmsResponse> {
+    const data = await this.requestJson('GET', '/v1/swarms');
+    return ListSwarmsResponseSchema.parse(data);
   }
 
   async getSwarm(campaignId: string): Promise<SwarmStatusResponse> {

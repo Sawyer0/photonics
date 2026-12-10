@@ -1,6 +1,5 @@
 import type { CampaignRepo } from "../../infra/db/repositories/campaign.repo.js";
 import type { DbClient } from "../../infra/db/client.js";
-import type { Clock } from "../../infra/clock.js";
 import { campaignPinDigestsMatch } from "../../infra/security/campaign-pin.js";
 
 const MAX_FAILED_ATTEMPTS = 3;
@@ -13,7 +12,6 @@ export interface PinVerificationResult {
 
 type PinCoordinatorDeps = {
   readonly db: DbClient;
-  readonly clock: Clock;
   readonly campaignRepo: CampaignRepo;
 };
 
@@ -39,7 +37,7 @@ export class PinCoordinator {
         if (state === null || state.pinHash === null) {
           return { verified: false, locked: false };
         }
-        if (state.lockedAt !== null) {
+        if (state.failedAttempts >= MAX_FAILED_ATTEMPTS) {
           return { verified: false, locked: true };
         }
         if (campaignPinDigestsMatch(state.pinHash, pinDigest)) {
@@ -53,8 +51,6 @@ export class PinCoordinator {
         const recorded = await this.deps.campaignRepo.recordPinFailure(tx, {
           campaignId,
           expectedAttempts: state.failedAttempts,
-          lockAfterAttempts: MAX_FAILED_ATTEMPTS,
-          nowIso: this.deps.clock.now().toISOString(),
         });
         if (recorded) {
           return {

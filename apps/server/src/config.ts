@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ConfigError } from "./infra/errors.js";
+import { isValidVoiceTargetEndpoint } from "./modules/channel-router/voice-launch-targets.js";
 
 const EnvSchema = z.object({
   SWARM_API_KEY: z.string().min(1, "SWARM_API_KEY is required"),
@@ -26,6 +27,7 @@ const EnvSchema = z.object({
   CALLING_WINDOW_START_HOUR: z.coerce.number().int().min(0).max(23).default(8),
   CALLING_WINDOW_END_HOUR: z.coerce.number().int().min(1).max(24).default(21),
   POLICY_ALLOWLIST_NUMBERS: z.string().optional(),
+  VOICE_DEFAULT_TARGETS: z.string().optional(),
   NEAR_MISS_SMS_APPROVAL_ENABLED: z
     .enum(["true", "false"])
     .default("false")
@@ -37,6 +39,7 @@ const E164_PATTERN = /^\+[1-9]\d{1,14}$/;
 export type ServerConfig = Readonly<z.infer<typeof EnvSchema>> & {
   readonly twilioNumberPoolList: readonly string[];
   readonly policyAllowlistNumbers: readonly string[];
+  readonly voiceDefaultTargetsList: readonly string[];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -59,6 +62,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
         .map((s) => s.trim())
         .filter((s) => s.length > 0)
     : [];
+  const voiceDefaultTargetsList = data.VOICE_DEFAULT_TARGETS
+    ? data.VOICE_DEFAULT_TARGETS.split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+    : [];
+  for (const endpoint of voiceDefaultTargetsList) {
+    if (!isValidVoiceTargetEndpoint(endpoint)) {
+      throw new ConfigError(
+        `Invalid server configuration: VOICE_DEFAULT_TARGETS contains invalid endpoint "${endpoint}"`,
+      );
+    }
+  }
   for (const num of policyAllowlistNumbers) {
     if (!E164_PATTERN.test(num)) {
       throw new ConfigError(
@@ -70,5 +85,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ...data,
     twilioNumberPoolList: pool,
     policyAllowlistNumbers,
+    voiceDefaultTargetsList,
   };
 }

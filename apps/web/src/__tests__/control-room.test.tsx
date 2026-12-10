@@ -1,9 +1,11 @@
 import type { CallCheckpoint, SharedBlackboard } from '@swarm-voice/contracts';
+import type { SwarmClient } from '@swarm-voice/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { BlackboardHeader } from '../components/BlackboardHeader';
 import { BrowserLinePanel } from '../components/BrowserLinePanel';
 import { CallCard } from '../components/CallCard';
+import { CampaignSwitcher } from '../components/CampaignSwitcher';
 import { HitlInbox } from '../components/HitlInbox';
 import { LaunchBar } from '../components/LaunchBar';
 import { NearMissCard } from '../components/NearMissCard';
@@ -31,6 +33,37 @@ describe('LaunchBar', () => {
     await waitFor(() => {
       expect(onLaunch).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('CampaignSwitcher', () => {
+  it('lists recent campaigns and selects one', async () => {
+    const onSelect = vi.fn();
+    const client = {
+      listSwarms: vi.fn(async () => ({
+        swarms: [
+          {
+            campaign_id: 'cmp-1',
+            status: 'ACTIVE',
+            plugin_id: 'quote-swarm',
+            goal: 'Find quote',
+            active_call_count: 1,
+            created_at: '2026-12-02T12:00:00.000Z',
+            updated_at: '2026-12-02T12:00:00.000Z',
+          },
+        ],
+      })),
+    } as unknown as SwarmClient;
+    render(
+      <CampaignSwitcher
+        client={client}
+        selectedCampaignId={null}
+        onSelect={onSelect}
+      />,
+    );
+    const button = await screen.findByRole('button', { name: /cmp-1/ });
+    fireEvent.click(button);
+    expect(onSelect).toHaveBeenCalledWith('cmp-1');
   });
 });
 
@@ -314,6 +347,7 @@ describe('SwarmControlRoom', () => {
         events: [],
       })),
       subscribe: vi.fn(() => mockHandle),
+      listSwarms: vi.fn(async () => ({ swarms: [] })),
       cancelSwarm: vi.fn(async () => {}),
       takeoverCall: vi.fn(async () => {}),
       submitFacts: vi.fn(async () => {}),

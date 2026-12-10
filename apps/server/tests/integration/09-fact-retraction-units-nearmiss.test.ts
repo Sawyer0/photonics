@@ -11,7 +11,6 @@ import { IdempotencyRepo } from '../../src/infra/db/repositories/idempotency.rep
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
 import { campaignPinDigest } from '../../src/infra/security/campaign-pin.js';
 import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
-import { SmsFactParser } from '../../src/modules/channel-router/sms-fact-parser.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import { createTestHarness, type TestHarness } from '../harness/test-harness.js';
 import { setupServer, TEST_API_KEY } from '../harness/http-api-test-harness.js';
@@ -444,7 +443,7 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
     const harness = await createTestHarness();
     try {
       const campaignId = 'cmp_sms_pin';
-      const pin = '123456';
+      const pin = '1234';
       const userPhone = '+15559990000';
       const twilioNumber = '+15550001111';
       await harness.coordinator.createCampaign(
@@ -485,10 +484,6 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
             coordinator: harness.coordinator,
             logger: harness.logger,
           }),
-          smsFactParser: new SmsFactParser({
-            llmGateway: harness.llm,
-            logger: harness.logger,
-          }),
           conversationRelayWsUrl: 'wss://example.test/relay',
           nearMissSmsApprovalEnabled: enabled,
           logger: harness.logger,
@@ -500,16 +495,16 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
         Body: body,
       });
 
-      await router(false).routeInboundSms(message('APPROVE price 123456', 'SM1'));
+      await router(false).routeInboundSms(message('APPROVE price 1234', 'SM1'));
       expect(
         (await harness.coordinator.getBlackboard(campaignId)).best_candidate,
       ).toBeNull();
 
       const enabled = router(true);
-      await enabled.routeInboundSms(message('APPROVE price 000000', 'SM2'));
-      await enabled.routeInboundSms(message('APPROVE price 000000', 'SM3'));
-      await enabled.routeInboundSms(message('APPROVE price 000000', 'SM4'));
-      await enabled.routeInboundSms(message('APPROVE price 123456', 'SM5'));
+      await enabled.routeInboundSms(message('APPROVE price 0000', 'SM2'));
+      await enabled.routeInboundSms(message('APPROVE price 0000', 'SM3'));
+      await enabled.routeInboundSms(message('APPROVE price 0000', 'SM4'));
+      await enabled.routeInboundSms(message('APPROVE price 1234', 'SM5'));
       expect(
         (await harness.coordinator.getBlackboard(campaignId)).best_candidate,
       ).toBeNull();
@@ -542,7 +537,7 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
           created_at: '2026-12-02T12:00:00.000Z',
         });
       });
-      await enabled.routeInboundSms(message('APPROVE price 123456', 'SM6'));
+      await enabled.routeInboundSms(message('APPROVE price 1234', 'SM6'));
       expect(
         (await harness.coordinator.getBlackboard(secondId)).best_candidate
           ?.target_call_id,

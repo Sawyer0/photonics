@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CallerIdRouteRow, RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
 import { FakeClock } from '../../src/infra/clock.js';
 import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
-import { SmsFactParser } from '../../src/modules/channel-router/sms-fact-parser.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import type { SwarmCoordinator } from '../../src/modules/coordinator/swarm-coordinator.js';
 import {
@@ -13,11 +12,12 @@ import {
 } from '../harness/channel-router-test-harness.js';
 
 describe('InboundRouter', () => {
-  it('routes inbound calls and parses SMS replies', async () => {
+  it('routes inbound calls and refuses SMS fact replies', async () => {
     const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const route: CallerIdRouteRow = {
       twilio_number: '+15559990000',
       remote_endpoint: '+15551112222',
+      route_role: 'COUNTERPARTY',
       route_kind: 'voice',
       campaign_id: 'cmp_1',
       target_call_id: 'call_1',
@@ -26,6 +26,7 @@ describe('InboundRouter', () => {
     };
     const routingRepo = {
       findActiveRoute: vi.fn().mockResolvedValue(route),
+      findActiveRoutes: vi.fn().mockResolvedValue([route]),
     } as unknown as RoutingRepo;
     const getBlackboard = vi
       .fn()
@@ -51,14 +52,12 @@ describe('InboundRouter', () => {
       coordinator,
       logger,
     });
-    const smsFactParser = new SmsFactParser({ logger });
     const router = new InboundRouter({
       db: createFakeDb(),
       clock,
       routingRepo,
       coordinator,
       webhookIngestor,
-      smsFactParser,
       conversationRelayWsUrl: 'wss://example.com/ws/relay',
       nearMissSmsApprovalEnabled: false,
       logger,
@@ -85,8 +84,8 @@ describe('InboundRouter', () => {
       Body: 'vehicle_vin: 1HGCM82633A004352',
     });
     expect(smsResult.routed).toBe(true);
-    expect(smsResult.facts).toEqual({ vehicle_vin: '1HGCM82633A004352' });
-    expect(reportFact).toHaveBeenCalledTimes(1);
-    expect(getCallCheckpoint).toHaveBeenCalledWith('call_1');
+    expect(smsResult.facts).toEqual({});
+    expect(reportFact).not.toHaveBeenCalled();
+    expect(applyVerifiedUserFacts).not.toHaveBeenCalled();
   });
 });

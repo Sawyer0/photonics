@@ -13,9 +13,8 @@ export interface CampaignRow extends Record<string, unknown> {
   readonly winner_call_id: string | null;
   readonly confirmation_ref: string | null;
   readonly near_misses_json?: string;
-  readonly pin_hash?: string | null;
-  readonly pin_failed_attempts?: number;
-  readonly pin_locked_at?: string | null;
+  readonly user_pin_hash?: string | null;
+  readonly failed_pin_attempts?: number;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -45,7 +44,7 @@ export class CampaignRepo {
         campaign_id, status, blackboard_version, spec_json, blackboard_json,
         verified_user_facts_json,
         lock_holder_call_id, lock_lease_token, lock_expires_at,
-        winner_call_id, confirmation_ref, created_at, updated_at, pin_hash
+        winner_call_id, confirmation_ref, created_at, updated_at, user_pin_hash
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
         row.campaign_id,
@@ -61,7 +60,7 @@ export class CampaignRepo {
         row.confirmation_ref,
         row.created_at,
         row.updated_at,
-        row.pin_hash ?? null,
+        row.user_pin_hash ?? null,
       ],
     );
   }
@@ -72,6 +71,19 @@ export class CampaignRepo {
       [campaignId],
     );
     return rows[0] ?? null;
+  }
+
+  public async listRecent(
+    tx: DbTransaction,
+    limit = 20,
+  ): Promise<readonly CampaignRow[]> {
+    const bounded = Math.min(Math.max(limit, 1), 20);
+    return tx.query<CampaignRow>(
+      `SELECT * FROM campaigns
+       ORDER BY created_at DESC, campaign_id DESC
+       LIMIT $1`,
+      [bounded],
+    );
   }
 
   public async updateBlackboardAndStatus(
@@ -244,11 +256,10 @@ export class CampaignRepo {
     campaignId: string,
   ): Promise<PinState | null> {
     const rows = await tx.query<{
-      pin_hash: string | null;
-      pin_failed_attempts: number | null;
-      pin_locked_at: string | null;
+      user_pin_hash: string | null;
+      failed_pin_attempts: number | null;
     }>(
-      `SELECT pin_hash, pin_failed_attempts, pin_locked_at
+      `SELECT user_pin_hash, failed_pin_attempts
        FROM campaigns WHERE campaign_id = $1`,
       [campaignId],
     );
@@ -257,9 +268,8 @@ export class CampaignRepo {
       return null;
     }
     return {
-      pinHash: row.pin_hash ?? null,
-      failedAttempts: row.pin_failed_attempts ?? 0,
-      lockedAt: row.pin_locked_at ?? null,
+      pinHash: row.user_pin_hash ?? null,
+      failedAttempts: row.failed_pin_attempts ?? 0,
     };
   }
 
@@ -270,8 +280,8 @@ export class CampaignRepo {
   ): Promise<void> {
     await tx.execute(
       `UPDATE campaigns
-       SET pin_failed_attempts = 0, pin_locked_at = NULL
-       WHERE campaign_id = $1 AND pin_hash = $2`,
+       SET failed_pin_attempts = 0
+       WHERE campaign_id = $1 AND user_pin_hash = $2`,
       [campaignId, pinHash],
     );
   }
@@ -281,18 +291,13 @@ export class CampaignRepo {
     params: {
       readonly campaignId: string;
       readonly expectedAttempts: number;
-      readonly lockAfterAttempts: number;
-      readonly nowIso: string;
     },
   ): Promise<boolean> {
-    const nextAttempts = params.expectedAttempts + 1;
-    const lockedAt =
-      nextAttempts >= params.lockAfterAttempts ? params.nowIso : null;
     const result = await tx.execute(
       `UPDATE campaigns
-       SET pin_failed_attempts = $1, pin_locked_at = $2
-       WHERE campaign_id = $3 AND pin_failed_attempts = $4`,
-      [nextAttempts, lockedAt, params.campaignId, params.expectedAttempts],
+       SET failed_pin_attempts = $1
+       WHERE campaign_id = $2 AND failed_pin_attempts = $3`,
+      [params.expectedAttempts + 1, params.campaignId, params.expectedAttempts],
     );
     return result.rowCount > 0;
   }
@@ -301,5 +306,4 @@ export class CampaignRepo {
 export interface PinState {
   readonly pinHash: string | null;
   readonly failedAttempts: number;
-  readonly lockedAt: string | null;
 }

@@ -34,7 +34,7 @@ export const CreateSwarmResponseSchema = z.object({
   campaign_id: z.string().min(1),
   status: CampaignStatusSchema,
   spec: CampaignSpecSchema,
-  pin: z.string().regex(/^\d{6}$/).optional(),
+  pin: z.string().regex(/^\d{4}$/).optional(),
 });
 export type CreateSwarmResponse = z.infer<typeof CreateSwarmResponseSchema>;
 
@@ -79,6 +79,22 @@ export const SwarmStatusResponseSchema = z.object({
   events: z.array(CoordinatorEventSchema).default([]),
 });
 export type SwarmStatusResponse = z.infer<typeof SwarmStatusResponseSchema>;
+
+export const RecentCampaignSummarySchema = z.object({
+  campaign_id: z.string().min(1),
+  status: CampaignStatusSchema,
+  plugin_id: z.string().min(1),
+  goal: z.string().min(1),
+  active_call_count: z.number().int().nonnegative(),
+  created_at: z.string().datetime({ offset: true }),
+  updated_at: z.string().datetime({ offset: true }),
+});
+export type RecentCampaignSummary = z.infer<typeof RecentCampaignSummarySchema>;
+
+export const ListSwarmsResponseSchema = z.object({
+  swarms: z.array(RecentCampaignSummarySchema).max(20),
+});
+export type ListSwarmsResponse = z.infer<typeof ListSwarmsResponseSchema>;
 
 export const WsTicketResponseSchema = z.object({
   ticket: z.string().min(1),

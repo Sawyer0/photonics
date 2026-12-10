@@ -8,6 +8,7 @@ import {
   type CampaignSpec,
   type CoordinatorEvent,
   type NearMissSummary,
+  type RecentCampaignSummary,
   type SharedBlackboard,
 } from "@swarm-voice/contracts";
 import { z } from "zod";
@@ -18,7 +19,7 @@ import type { ReplayedCampaignState } from "./state-replayer.js";
 
 type CampaignQueriesDeps = Pick<
   SwarmCoordinatorDeps,
-  "db" | "eventLogRepo" | "checkpointRepo" | "replayer"
+  "db" | "eventLogRepo" | "checkpointRepo" | "campaignRepo" | "replayer"
 > & {
   readonly campaignStateStore: CampaignStateStore;
 };
@@ -96,6 +97,29 @@ export class CampaignQueries {
       return rows.map((row) =>
         CoordinatorEventSchema.parse(JSON.parse(row.payload_json)),
       );
+    });
+  }
+
+  public async listRecentCampaigns(
+    limit = 20,
+  ): Promise<readonly RecentCampaignSummary[]> {
+    return this.deps.db.transaction(async (tx) => {
+      const rows = await this.deps.campaignRepo.listRecent(tx, limit);
+      return rows.map((row) => {
+        const spec = CampaignSpecSchema.parse(JSON.parse(row.spec_json));
+        const blackboard = SharedBlackboardSchema.parse(
+          JSON.parse(row.blackboard_json),
+        );
+        return {
+          campaign_id: row.campaign_id,
+          status: blackboard.status,
+          plugin_id: spec.plugin_id,
+          goal: spec.goal,
+          active_call_count: blackboard.active_call_count,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        };
+      });
     });
   }
 

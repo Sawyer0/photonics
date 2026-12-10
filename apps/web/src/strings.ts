@@ -91,6 +91,12 @@ export const UI_STRINGS = {
   nearMissApproving: 'Relaxing...',
   nearMissApproveFailedError: 'Failed to approve near-miss relaxation',
 
+  campaignSwitcherTitle: 'Recent Campaigns',
+  campaignSwitcherRefresh: 'Refresh',
+  campaignSwitcherRefreshing: 'Refreshing...',
+  campaignSwitcherFailedError: 'Failed to load recent campaigns',
+  noRecentCampaigns: 'No campaigns yet.',
+
   registerBrowserLineFailedError: 'Failed to register browser line',
   cancelSwarmFailedError: 'Failed to cancel swarm',
   takeoverCallFailedError: 'Failed to take over call',

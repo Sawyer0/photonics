@@ -10,6 +10,7 @@ import {
 import { UI_STRINGS } from '../strings';
 import { BlackboardHeader } from './BlackboardHeader';
 import { BrowserLinePanel } from './BrowserLinePanel';
+import { CampaignSwitcher } from './CampaignSwitcher';
 import { CallCard } from './CallCard';
 import { EventTimeline } from './EventTimeline';
 import { HitlInbox } from './HitlInbox';
@@ -220,6 +221,12 @@ export function SwarmControlRoom() {
         ) : null}
 
         <LaunchBar disabled={!apiKeyReady} onLaunch={handleLaunch} />
+
+        <CampaignSwitcher
+          client={client}
+          selectedCampaignId={campaignId}
+          onSelect={setCampaignId}
+        />
 
         <BrowserLinePanel
           lines={browserLines.lines}

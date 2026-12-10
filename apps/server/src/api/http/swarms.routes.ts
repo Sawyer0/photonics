@@ -85,8 +85,11 @@ export function registerSwarmsRoutes(
       });
     }
     const campaignId = `cmp_${randomUUID()}`;
-    const pin = generateCampaignPin();
-    const pinHash = campaignPinDigest(campaignId, pin);
+    const ownerPhone = parsed.data.hitl_policy?.user_phone;
+    const pin =
+      ownerPhone !== undefined ? generateCampaignPin() : undefined;
+    const pinHash =
+      pin !== undefined ? campaignPinDigest(campaignId, pin) : undefined;
     const spec = await options.goalCompiler.compile({
       campaign_id: campaignId,
       plugin_id: parsed.data.plugin_id,
@@ -131,8 +134,16 @@ export function registerSwarmsRoutes(
       campaign_id: blackboard.campaign_id,
       status: blackboard.status,
       spec: persistedSpec,
-      ...(blackboard.campaign_id === campaignId ? { pin } : {}),
+      ...(pin !== undefined && blackboard.campaign_id === campaignId
+        ? { pin }
+        : {}),
     });
+  });
+
+  app.get('/v1/swarms', async (request, reply) => {
+    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    const swarms = await options.coordinator.listRecentCampaigns(20);
+    return reply.status(200).send({ swarms: [...swarms] });
   });
 
   app.get('/v1/swarms/:id', async (request, reply) => {

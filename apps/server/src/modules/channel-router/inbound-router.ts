@@ -6,7 +6,6 @@ import type { Logger } from '../../infra/logger.js';
 import { buildConversationRelayTwiml } from '../../infra/twilio/twiml-builder.js';
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
 import { campaignPinDigest } from '../../infra/security/campaign-pin.js';
-import type { SmsFactParser } from './sms-fact-parser.js';
 import type { WebhookIngestor } from './webhook-ingestor.js';
 
 export interface InboundRouterOptions {
@@ -15,7 +14,6 @@ export interface InboundRouterOptions {
   readonly routingRepo: RoutingRepo;
   readonly coordinator: SwarmCoordinator;
   readonly webhookIngestor: WebhookIngestor;
-  readonly smsFactParser: SmsFactParser;
   readonly conversationRelayWsUrl: string;
   readonly nearMissSmsApprovalEnabled: boolean;
   readonly logger: Logger;
@@ -24,6 +22,7 @@ export interface InboundRouterOptions {
 export interface InboundCallRouteResult {
   readonly routed: boolean;
   readonly twiml: string;
+  readonly actorMode?: 'COUNTERPARTY' | 'USER_HITL' | 'INBOUND_TRIAGE';
   readonly campaignId?: string;
   readonly targetCallId?: string;
   readonly blackboard?: SharedBlackboard;
@@ -39,7 +38,7 @@ export interface InboundSmsRouteResult {
 
 const TERMINAL_STATUSES = new Set(['BOOKED', 'EXPIRED', 'CANCELLED', 'FAILED']);
 const NEAR_MISS_APPROVAL_PATTERN =
-  /^\s*approve\s+([A-Za-z0-9_.-]+)\s+(\d{6})\s*$/iu;
+  /^\s*approve\s+([A-Za-z0-9_.-]+)\s+(\d{4})\s*$/iu;
 
 interface NearMissApprovalCommand {
   readonly constraintField: string;
@@ -69,7 +68,6 @@ export class InboundRouter {
   private readonly routingRepo: RoutingRepo;
   private readonly coordinator: SwarmCoordinator;
   private readonly webhookIngestor: WebhookIngestor;
-  private readonly smsFactParser: SmsFactParser;
   private readonly conversationRelayWsUrl: string;
   private readonly nearMissSmsApprovalEnabled: boolean;
   private readonly logger: Logger;
@@ -80,7 +78,6 @@ export class InboundRouter {
     this.routingRepo = options.routingRepo;
     this.coordinator = options.coordinator;
     this.webhookIngestor = options.webhookIngestor;
-    this.smsFactParser = options.smsFactParser;
     this.conversationRelayWsUrl = options.conversationRelayWsUrl;
     this.nearMissSmsApprovalEnabled = options.nearMissSmsApprovalEnabled;
     this.logger = options.logger;
@@ -91,8 +88,8 @@ export class InboundRouter {
     readonly toNumber: string;
   }): Promise<InboundCallRouteResult> {
     const nowIso = this.clock.now().toISOString();
-    const route = await this.db.transaction(async (tx) => {
-      return this.routingRepo.findActiveRoute(
+    const routes = await this.db.transaction(async (tx) => {
+      return this.routingRepo.findActiveRoutes(
         tx,
         params.toNumber,
         params.fromNumber,
@@ -101,49 +98,118 @@ export class InboundRouter {
       );
     });
 
-    if (route === null) {
-      return {
-        routed: false,
-        twiml: buildPoliteClosureTwiml(
-          'Thank you for calling. This request is no longer active. Goodbye.',
-        ),
-      };
-    }
-
-    const blackboard = await this.coordinator.getBlackboard(route.campaign_id);
-    if (TERMINAL_STATUSES.has(blackboard.status)) {
-      this.logger.info(
-        {
-          event: 'inbound_call_terminal_closure',
-          campaign_id: route.campaign_id,
-          target_call_id: route.target_call_id,
-          status: blackboard.status,
-        },
-        'Delivering polite closure for terminal campaign',
+    const userRoutes = routes.filter(
+      (route) => route.route_role === 'USER_HITL',
+    );
+    if (userRoutes.length > 0) {
+      const distinctTargets = new Set(
+        userRoutes.map((route) => route.target_call_id),
       );
+      const route = userRoutes[0];
+      if (distinctTargets.size > 1 || route === undefined) {
+        return this.buildTriageResult(params);
+      }
+      const blackboard = await this.coordinator.getBlackboard(route.campaign_id);
+      if (TERMINAL_STATUSES.has(blackboard.status)) {
+        return this.buildClosureResult(
+          route.campaign_id,
+          route.target_call_id,
+          blackboard,
+        );
+      }
       return {
-        routed: false,
+        routed: true,
+        actorMode: 'USER_HITL',
         campaignId: route.campaign_id,
         targetCallId: route.target_call_id,
         blackboard,
-        twiml: buildPoliteClosureTwiml(
-          'Thank you for calling back. Our request has already been completed. Goodbye.',
-        ),
+        twiml: buildConversationRelayTwiml({
+          wsUrl: this.conversationRelayWsUrl,
+          targetCallId: route.target_call_id,
+          campaignId: route.campaign_id,
+          actorMode: 'USER_HITL',
+          callerNumber: params.fromNumber,
+          twilioNumber: params.toNumber,
+        }),
       };
+    }
+
+    const counterparty = routes.find(
+      (route) => route.route_role === 'COUNTERPARTY',
+    );
+    if (counterparty === undefined) {
+      return this.buildTriageResult(params);
+    }
+
+    const blackboard = await this.coordinator.getBlackboard(
+      counterparty.campaign_id,
+    );
+    if (TERMINAL_STATUSES.has(blackboard.status)) {
+      return this.buildClosureResult(
+        counterparty.campaign_id,
+        counterparty.target_call_id,
+        blackboard,
+      );
     }
 
     const twiml = buildConversationRelayTwiml({
       wsUrl: this.conversationRelayWsUrl,
-      targetCallId: route.target_call_id,
-      campaignId: route.campaign_id,
+      targetCallId: counterparty.target_call_id,
+      campaignId: counterparty.campaign_id,
+      actorMode: 'COUNTERPARTY',
+      callerNumber: params.fromNumber,
+      twilioNumber: params.toNumber,
     });
 
     return {
       routed: true,
-      campaignId: route.campaign_id,
-      targetCallId: route.target_call_id,
+      actorMode: 'COUNTERPARTY',
+      campaignId: counterparty.campaign_id,
+      targetCallId: counterparty.target_call_id,
       blackboard,
       twiml,
+    };
+  }
+
+  private buildTriageResult(params: {
+    readonly fromNumber: string;
+    readonly toNumber: string;
+  }): InboundCallRouteResult {
+    return {
+      routed: true,
+      actorMode: 'INBOUND_TRIAGE',
+      twiml: buildConversationRelayTwiml({
+        wsUrl: this.conversationRelayWsUrl,
+        actorMode: 'INBOUND_TRIAGE',
+        callerNumber: params.fromNumber,
+        twilioNumber: params.toNumber,
+      }),
+    };
+  }
+
+  private buildClosureResult(
+    campaignId: string,
+    targetCallId: string,
+    blackboard: SharedBlackboard,
+  ): InboundCallRouteResult {
+    this.logger.info(
+      {
+        event: 'inbound_call_terminal_closure',
+        campaign_id: campaignId,
+        target_call_id: targetCallId,
+        status: blackboard.status,
+      },
+      'Delivering polite closure for terminal campaign',
+    );
+    return {
+      routed: false,
+      actorMode: 'COUNTERPARTY',
+      campaignId,
+      targetCallId,
+      blackboard,
+      twiml: buildPoliteClosureTwiml(
+        'Thank you for calling back. Our request has already been completed. Goodbye.',
+      ),
     };
   }
 
@@ -173,7 +239,6 @@ export class InboundRouter {
       };
     }
 
-    const checkpoint = await this.coordinator.getCallCheckpoint(route.target_call_id);
     const approval = parseNearMissApproval(payload.Body);
     if (approval !== null) {
       return this.handleNearMissSmsApproval(
@@ -182,25 +247,14 @@ export class InboundRouter {
         approval,
       );
     }
-    const facts = await this.smsFactParser.parseReply(
-      payload.Body,
-      checkpoint?.missing_fact_keys ?? [],
-    );
-    if (Object.keys(facts).length > 0) {
-      await this.coordinator.reportFact({
-        campaignId: route.campaign_id,
-        targetCallId: route.target_call_id,
-        facts,
-      });
-      await this.coordinator.applyVerifiedUserFacts(route.campaign_id, facts);
-    }
-
+    // Inbound SMS is limited to opt-in near-miss approval: status questions
+    // and HITL fact replies are never disclosed or applied over SMS.
     return {
       duplicate: false,
       routed: true,
       campaignId: route.campaign_id,
       targetCallId: route.target_call_id,
-      facts,
+      facts: {},
     };
   }
 

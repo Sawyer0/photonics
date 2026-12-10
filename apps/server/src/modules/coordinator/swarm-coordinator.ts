@@ -1,4 +1,4 @@
-import type { CallCheckpoint, CampaignSpec, CallStatus, CoordinatorEvent, NearMissSummary, SharedBlackboard } from "@swarm-voice/contracts";
+import type { CallCheckpoint, CampaignSpec, CallStatus, CoordinatorEvent, NearMissSummary, RecentCampaignSummary, SharedBlackboard } from "@swarm-voice/contracts";
 import { CallCheckpointCoordinator } from "./call-checkpoint-coordinator.js";
 import { CallLifecycleCoordinator, type EndCallInput, type EnterRemoteHoldParams } from "./call-lifecycle-coordinator.js";
 import { CallbackCoordinator } from "./callback-coordinator.js";
@@ -155,7 +155,7 @@ export class SwarmCoordinator {
         this.callbackCoordinator.scheduleCallback(params),
     });
     this.pinCoordinator = new PinCoordinator({
-      db: deps.db, clock: deps.clock, campaignRepo: deps.campaignRepo,
+      db: deps.db, campaignRepo: deps.campaignRepo,
     });
   }
   public async createCampaign(
@@ -272,6 +272,7 @@ export class SwarmCoordinator {
       twilioCallSid,
     );
   }
+  public async listRecentCampaigns(limit = 20): Promise<readonly RecentCampaignSummary[]> { return this.campaignQueries.listRecentCampaigns(limit); }
   public async replayCampaign(campaignId: string): Promise<ReplayedCampaignState> {
     return this.campaignQueries.replayCampaign(campaignId);
   }

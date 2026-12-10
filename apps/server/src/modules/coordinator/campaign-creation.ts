@@ -98,7 +98,7 @@ export class CampaignCreation {
           lock_expires_at: null,
           winner_call_id: null,
           confirmation_ref: null,
-          ...(pinHash !== undefined ? { pin_hash: pinHash } : {}),
+          ...(pinHash !== undefined ? { user_pin_hash: pinHash } : {}),
           created_at: nowIso,
           updated_at: nowIso,
         });

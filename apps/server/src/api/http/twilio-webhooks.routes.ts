@@ -10,6 +10,7 @@ import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import type { InboundRouter } from '../../modules/channel-router/inbound-router.js';
 import type { WebhookIngestor } from '../../modules/channel-router/webhook-ingestor.js';
 import type { HitlEscalatorService } from '../../modules/hitl-escalator/hitl-escalator.service.js';
+import type { Logger } from '../../infra/logger.js';
 import type { SwarmCoordinator } from '../../modules/coordinator/swarm-coordinator.js';
 import { buildTerminalCallSummary } from '../../modules/channel-router/terminal-call-summary.js';
 
@@ -20,6 +21,8 @@ const TwilioBodySchema = z.record(z.string(), z.unknown());
 const InboundVoiceBodySchema = z.object({
   From: z.string().trim().min(1),
   To: z.string().trim().min(1),
+  CallSid: z.string().trim().min(1).optional(),
+  StirVerstat: z.string().trim().min(1).optional(),
 });
 
 const VoiceStatusBodySchema = z.object({
@@ -126,6 +129,7 @@ export interface TwilioWebhookRoutesOptions {
   readonly actorRegistry?: ActorRegistry;
   readonly hitlEscalator?: HitlEscalatorService;
   readonly coordinator?: SwarmCoordinator;
+  readonly logger: Logger;
   readonly conversationRelayWsUrl?: string;
 }
 
@@ -172,6 +176,16 @@ export function registerTwilioWebhookRoutes(
       options.signatureVerifier,
     );
     const voiceBody = InboundVoiceBodySchema.parse(params);
+    if (voiceBody.StirVerstat !== undefined) {
+      options.logger.info(
+        {
+          event: 'inbound_voice_attestation',
+          stir_verstat: voiceBody.StirVerstat,
+          twilio_call_sid: voiceBody.CallSid,
+        },
+        'Inbound voice STIR/SHAKEN attestation recorded',
+      );
+    }
     const result = await options.inboundRouter.routeInboundCall({
       fromNumber: voiceBody.From,
       toNumber: voiceBody.To,

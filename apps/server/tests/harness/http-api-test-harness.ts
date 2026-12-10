@@ -7,7 +7,6 @@ import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
 import { createTwilioSignatureVerifier } from '../../src/infra/twilio/signature.js';
 import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
-import { SmsFactParser } from '../../src/modules/channel-router/sms-fact-parser.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import { GoalCompilerService } from '../../src/modules/goal-compiler/goal-compiler.service.js';
 import { PluginRegistry } from '../../src/modules/plugins/plugin-registry.js';
@@ -66,10 +65,6 @@ export async function setupServer(): Promise<HttpApiTestServer> {
     routingRepo: new RoutingRepo(),
     coordinator: harness.coordinator,
     webhookIngestor,
-    smsFactParser: new SmsFactParser({
-      llmGateway: harness.llm,
-      logger: harness.logger,
-    }),
     conversationRelayWsUrl: 'wss://example.ngrok.io/v1/twilio/conversation-relay',
     nearMissSmsApprovalEnabled: false,
     logger: harness.logger,

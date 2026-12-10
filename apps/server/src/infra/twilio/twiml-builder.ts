@@ -1,7 +1,12 @@
+export type RelayActorMode = "COUNTERPARTY" | "USER_HITL" | "INBOUND_TRIAGE";
+
 export interface ConversationRelayTwimlOptions {
   readonly wsUrl: string;
-  readonly targetCallId: string;
-  readonly campaignId: string;
+  readonly targetCallId?: string;
+  readonly campaignId?: string;
+  readonly actorMode?: RelayActorMode;
+  readonly callerNumber?: string;
+  readonly twilioNumber?: string;
 }
 
 export function escapeXml(value: string): string {
@@ -22,10 +27,20 @@ export function buildBusinessConferenceTwiml(conferenceName: string): string {
   );
 }
 
+function buildParameter(name: string, value: string | undefined): string {
+  return value === undefined
+    ? ''
+    : `<Parameter name="${escapeXml(name)}" value="${escapeXml(value)}" />`;
+}
+
 export function buildConversationRelayTwiml(options: ConversationRelayTwimlOptions): string {
   const escapedUrl = escapeXml(options.wsUrl);
-  const escapedTargetCallId = escapeXml(options.targetCallId);
-  const escapedCampaignId = escapeXml(options.campaignId);
+  const parameters =
+    buildParameter('targetCallId', options.targetCallId) +
+    buildParameter('campaignId', options.campaignId) +
+    buildParameter('actorMode', options.actorMode) +
+    buildParameter('callerNumber', options.callerNumber) +
+    buildParameter('twilioNumber', options.twilioNumber);
 
   return (
     '<Response><Connect>' +
@@ -40,8 +55,7 @@ export function buildConversationRelayTwiml(options: ConversationRelayTwimlOptio
     'deepgramSmartFormat="true" ' +
     'applicationReconnect="true" ' +
     'events="speaker-events tokens-played config-updated">' +
-    `<Parameter name="targetCallId" value="${escapedTargetCallId}" />` +
-    `<Parameter name="campaignId" value="${escapedCampaignId}" />` +
+    parameters +
     '</ConversationRelay>' +
     '</Connect></Response>'
   );

@@ -24,7 +24,6 @@ import type { RelayRehydrationSource } from '../api/ws/conversation-relay.ws.js'
 import { ActorRegistry } from '../modules/call-actor/actor-registry.js';
 import type { CoordinatorPort } from '../modules/call-actor/tool-executor.js';
 import { InboundRouter } from '../modules/channel-router/inbound-router.js';
-import { SmsFactParser } from '../modules/channel-router/sms-fact-parser.js';
 import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
 import { EventBus } from '../modules/coordinator/event-bus.js';
@@ -185,7 +184,6 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     routingRepo: new RoutingRepo(),
     coordinator,
     webhookIngestor,
-    smsFactParser: new SmsFactParser({ llmGateway: llm, logger }),
     conversationRelayWsUrl,
     nearMissSmsApprovalEnabled: config.NEAR_MISS_SMS_APPROVAL_ENABLED,
     logger,

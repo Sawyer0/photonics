@@ -85,6 +85,50 @@ describe('HTTP and WebSocket swarm API integration', () => {
     expect(created.campaign_id).toMatch(/^cmp_/);
     expect(created.status).toBe('ACTIVE');
 
+    const createdWithPin = createRes.json<{ pin?: string }>();
+    expect(createdWithPin.pin).toMatch(/^\d{4}$/);
+
+    harness.llm.enqueueStructuredResponse({
+      hard_constraints: [],
+      ranking_rules: [],
+      stt_hints: [],
+    });
+    const retryRes = await app.inject({
+      method: 'POST',
+      url: '/v1/swarms',
+      headers: {
+        ...authHeaders,
+        'idempotency-key': 'test-create-1',
+      },
+      payload: {
+        plugin_id: 'appointment_booking',
+        goal: 'Book a haircut tomorrow afternoon',
+        targets: [
+          { id: 'call_1', name: 'Salon A', phone: '+15551112222' },
+        ],
+        hitl_policy: {
+          mode: 'CALL_OR_SMS',
+          user_phone: '+15559998888',
+          ring_timeout_sec: 14,
+          allow_proactive_sms: true,
+        },
+      },
+    });
+    expect(retryRes.statusCode, retryRes.body).toBe(201);
+    expect(retryRes.json<{ pin?: string }>().pin).toBeUndefined();
+
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/v1/swarms',
+      headers: authHeaders,
+    });
+    expect(listRes.statusCode).toBe(200);
+    const listed = listRes.json<{
+      swarms: Array<{ campaign_id: string; status: string }>;
+    }>();
+    expect(listed.swarms[0]?.campaign_id).toBe(created.campaign_id);
+    expect(listed.swarms.length).toBeLessThanOrEqual(20);
+
     const factsRes = await app.inject({
       method: 'POST',
       url: `/v1/swarms/${created.campaign_id}/facts`,
