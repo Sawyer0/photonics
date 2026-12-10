@@ -66,6 +66,15 @@ export const ReleaseCommitLockToolSchema = z.object({
 });
 export type ReleaseCommitLockToolInput = z.infer<typeof ReleaseCommitLockToolSchema>;
 
+export const ConfirmCriticalReadbackToolSchema = z.object({
+  tool: z.literal('confirm_critical_readback'),
+  field: z.enum(['bol_number', 'seal_number']),
+  value: z.string().min(1),
+});
+export type ConfirmCriticalReadbackToolInput = z.infer<
+  typeof ConfirmCriticalReadbackToolSchema
+>;
+
 export const EnterRemoteHoldToolSchema = z.object({
   tool: z.literal('enter_remote_hold'),
   reason: z.string().min(1).optional(),
@@ -80,6 +89,7 @@ export const CallActorToolCallSchema = z.discriminatedUnion('tool', [
   RenewCommitLockToolSchema,
   ReleaseCommitLockToolSchema,
   EnterRemoteHoldToolSchema,
+  ConfirmCriticalReadbackToolSchema,
   EscalateToUserToolSchema,
   ScheduleCallbackToolSchema,
   SendDtmfToolSchema,

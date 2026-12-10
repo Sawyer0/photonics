@@ -5,8 +5,11 @@ import {
   CampaignSpecSchema,
   CoordinatorEventSchema,
   CreateSwarmRequestSchema,
+  FreightFactsSchema,
+  FreightMilestoneSchema,
   InboundTriageToolCallSchema,
   ListSwarmsResponseSchema,
+  LoadStatusSchema,
   SharedBlackboardSchema,
 } from '../index.js';
 
@@ -161,6 +164,50 @@ describe('CoordinatorEventSchema', () => {
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe('Freight contracts', () => {
+  it('accepts every milestone and load status', () => {
+    for (const milestone of FreightMilestoneSchema.options) {
+      expect(FreightFactsSchema.parse({ milestone }).milestone).toBe(milestone);
+    }
+    for (const loadStatus of LoadStatusSchema.options) {
+      expect(FreightFactsSchema.parse({ load_status: loadStatus }).load_status)
+        .toBe(loadStatus);
+    }
+  });
+
+  it('parses structured load facts and rejects a non-ISO eta', () => {
+    const facts = FreightFactsSchema.parse({
+      milestone: 'in_transit',
+      current_city: 'Denver',
+      eta_iso: '2026-12-10T18:30:00.000Z',
+      bol_number: 'BOL-99120',
+      seal_status: 'intact',
+      load_status: 'YELLOW',
+      escalation_reason: 'Detention at dock',
+    });
+    expect(facts.load_status).toBe('YELLOW');
+    expect(FreightFactsSchema.safeParse({ eta_iso: 'tomorrow noon' }).success)
+      .toBe(false);
+  });
+
+  it('parses confirm_critical_readback for BOL and seal digits', () => {
+    expect(
+      CallActorToolCallSchema.parse({
+        tool: 'confirm_critical_readback',
+        field: 'bol_number',
+        value: '99120',
+      }).tool,
+    ).toBe('confirm_critical_readback');
+    expect(
+      CallActorToolCallSchema.safeParse({
+        tool: 'confirm_critical_readback',
+        field: 'driver_license',
+        value: 'X1',
+      }).success,
+    ).toBe(false);
   });
 });
 
