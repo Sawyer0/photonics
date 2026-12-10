@@ -177,7 +177,7 @@ describe('CallActor & ConversationRelay protocol', () => {
       customParameters: { targetCallId: 'call-1', campaignId: 'camp-1' },
     });
 
-    expect(sent[0]).toEqual({ type: 'hints', hints: ['Acme Auto', 'synthetic oil'] });
+    expect(sent[0]).toEqual({ type: 'hints', hints: 'Acme Auto,synthetic oil' });
     expect(sent).toHaveLength(1);
 
     clock.advanceByMs(DISCLOSURE_SETTLE_MS);

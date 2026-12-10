@@ -90,7 +90,7 @@ export const RelayOutgoingPlayFrameSchema = z
   .object({
     type: z.literal('play'),
     source: z.string().min(1),
-    loop: z.number().int().positive().optional(),
+    loop: z.number().int().nonnegative().optional(),
     interruptible: z.boolean(),
     preemptible: z.boolean(),
   })
@@ -100,7 +100,8 @@ export type RelayOutgoingPlayFrame = z.infer<typeof RelayOutgoingPlayFrameSchema
 export const RelayOutgoingHintsFrameSchema = z
   .object({
     type: z.literal('hints'),
-    hints: z.array(z.string().min(1)),
+    // Twilio expects one comma-separated string; an empty string clears hints.
+    hints: z.string(),
   })
   .strict();
 export type RelayOutgoingHintsFrame = z.infer<typeof RelayOutgoingHintsFrameSchema>;
@@ -124,8 +125,12 @@ export type RelayOutgoingEndFrame = z.infer<typeof RelayOutgoingEndFrameSchema>;
 export const RelayOutgoingConfigFrameSchema = z
   .object({
     type: z.literal('config'),
-    speechTimeout: z.string().min(1),
-    turnMinSilence: z.string().min(1),
+    session: z
+      .object({
+        speechTimeout: z.string().min(1).optional(),
+        turnMinSilence: z.string().min(1).optional(),
+      })
+      .strict(),
   })
   .strict();
 export type RelayOutgoingConfigFrame = z.infer<typeof RelayOutgoingConfigFrameSchema>;

@@ -183,7 +183,7 @@ export class CallActor {
     connectionType: 'initial' | 'reconnect' | undefined): void {
     this.relaySessionId = sessionId;
     if (this.options.sttHints.length > 0) {
-      this.emit({ type: 'hints', hints: [...this.options.sttHints] });
+      this.emit({ type: 'hints', hints: this.options.sttHints.join(',') });
     }
     if (connectionType === 'reconnect') {
       this.disclosureSent = true;
@@ -264,8 +264,10 @@ export class CallActor {
   private emitConfig(hold: boolean): void {
     this.emit({
       type: 'config',
-      speechTimeout: hold ? '5000' : '2000',
-      turnMinSilence: hold ? '1500' : '300',
+      session: {
+        speechTimeout: hold ? '5000' : '2000',
+        turnMinSilence: hold ? '1500' : '300',
+      },
     });
   }
 

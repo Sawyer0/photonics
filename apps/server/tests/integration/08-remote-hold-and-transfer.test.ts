@@ -209,8 +209,7 @@ describe('Integration: remote hold and transfer', () => {
       .find((frame) => frame['type'] === 'config');
     expect(holdFrame).toEqual({
       type: 'config',
-      speechTimeout: '5000',
-      turnMinSilence: '1500',
+      session: { speechTimeout: '5000', turnMinSilence: '1500' },
     });
     expect(
       frames.map((frame) => JSON.parse(frame) as Record<string, unknown>)
@@ -228,8 +227,7 @@ describe('Integration: remote hold and transfer', () => {
       .filter((frame) => frame['type'] === 'config');
     expect(restored[restored.length - 1]).toEqual({
       type: 'config',
-      speechTimeout: '2000',
-      turnMinSilence: '300',
+      session: { speechTimeout: '2000', turnMinSilence: '300' },
     });
     expect(
       frames.map((frame) => JSON.parse(frame) as Record<string, unknown>)
