@@ -60,7 +60,7 @@ export interface CoordinatorPort {
     readonly targetCallId: string;
     readonly missingFactKeys: readonly string[];
     readonly reason: string;
-  }): Promise<void>;
+  }): Promise<'DIALING' | 'BUSY_SMS_FALLBACK'>;
   scheduleCallback(input: {
     readonly campaignId: string;
     readonly targetCallId: string;
@@ -247,13 +247,13 @@ export class SequentialToolExecutor {
     call: Extract<CallActorToolCall, { tool: 'escalate_to_user' }>,
     ctx: ToolExecutionContext,
   ): Promise<ToolExecutionResult> {
-    await this.coordinator.escalateToUser({
+    const outcome = await this.coordinator.escalateToUser({
       campaignId: ctx.campaignId,
       targetCallId: ctx.targetCallId,
       missingFactKeys: call.missing_fact_keys,
       reason: call.reason,
     });
-    return { tool: 'escalate_to_user', ok: true, detail: 'escalated' };
+    return { tool: 'escalate_to_user', ok: true, detail: outcome };
   }
 
   private async scheduleCallback(

@@ -181,7 +181,7 @@ function makeCoordinatorPort(blackboard: SharedBlackboard): {
     releaseCommitLock: async () => ({ released: false, blackboard }),
     enterRemoteHold: async () => ({ blackboard }),
     resumeRemoteHold: async () => ({ blackboard }),
-    escalateToUser: async () => {},
+    escalateToUser: async () => 'DIALING',
     scheduleCallback: async () => {},
     endCall: async () => {},
   };

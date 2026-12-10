@@ -19,6 +19,8 @@ export interface CallbackRecoveryView {
   readonly blackboard?: SharedBlackboard;
   readonly goal?: string;
   readonly hardConstraints?: readonly string[];
+  readonly pluginId?: string;
+  readonly sttHints?: readonly string[];
 }
 
 export interface PinVerificationView {
@@ -79,6 +81,7 @@ export interface CounterpartyRebindBinding {
   readonly goal: string;
   readonly hardConstraints: readonly string[];
   readonly sttHints: readonly string[];
+  readonly pluginId?: string;
 }
 
 export type CounterpartyActorFactory = (

@@ -296,7 +296,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       ),
     }),
     escalateToUser: async (input) => {
-      await hitlEscalator.escalate({
+      const result = await hitlEscalator.escalate({
         campaignId: input.campaignId,
         targetCallId: input.targetCallId,
         missingFactKeys: [...input.missingFactKeys],
@@ -306,6 +306,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         userPhone: null,
         allowHoldAndCallUser: false,
       });
+      return result.status === 'DIALING_USER' ? 'DIALING' : 'BUSY_SMS_FALLBACK';
     },
     scheduleCallback: async (input) => {
       await coordinator.scheduleCallback({
@@ -477,6 +478,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         coordinator: coordinatorPort,
         sendFrame,
         eventBus,
+        enableFreightExceptionGate: binding.pluginId === 'freight-swarm',
       }),
   });
 

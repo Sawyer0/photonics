@@ -114,7 +114,7 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
         reportFact: async () => ({ blackboard: initialBb }),
         requestCommitLock,
         confirmCommit: async () => ({ confirmed: true, blackboard: initialBb }),
-        escalateToUser: async () => undefined,
+        escalateToUser: async () => 'DIALING',
         scheduleCallback: async () => undefined,
         endCall: async () => undefined,
         renewCommitLock: async () => ({ renewed: false, blackboard: initialBb }),

@@ -57,6 +57,13 @@ export const RelayInfoFrameSchema = z.object({
 });
 export type RelayInfoFrame = z.infer<typeof RelayInfoFrameSchema>;
 
+export const TOKENS_PLAYED_INFO_NAME = 'tokens-played';
+
+/** True when ConversationRelay finished playing the queued TTS. */
+export function isTokensPlayedInfoFrame(frame: RelayIncomingFrame): boolean {
+  return frame.type === 'info' && frame.name === TOKENS_PLAYED_INFO_NAME;
+}
+
 export const RelayErrorFrameSchema = z.object({
   type: z.literal('error'),
   description: z.string(),

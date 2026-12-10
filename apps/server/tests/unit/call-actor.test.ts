@@ -65,7 +65,9 @@ function makeMockCoordinator(initialVersion = 1): CoordinatorPort {
     async confirmCommit() {
       return { confirmed: true, blackboard: makeBlackboard(version) };
     },
-    async escalateToUser() {},
+    async escalateToUser() {
+      return 'DIALING';
+    },
     async scheduleCallback() {},
     async endCall() {},
     async renewCommitLock() {

@@ -11,11 +11,16 @@ import type { EventBus } from '../coordinator/event-bus.js';
 import { classifyOpener, type OpenerCategory } from './opener-classifier.js';
 import { isRemoteHoldPhrase } from './remote-hold-detector.js';
 import {
+  detectFreightException,
+  type FreightExceptionMatch,
+} from './freight-exception-detector.js';
+import {
   assemblePrompt, buildRollingSummary, MAX_LOCAL_TURNS, type LocalTurn,
 } from './prompt-assembler.js';
 import {
-  isKnownRelayErrorCode, parseIncomingRelayFrame, parseLlmStreamChunk,
-  serializeOutgoingRelayFrame, type RelayIncomingFrame, type RelayOutgoingFrame,
+  isKnownRelayErrorCode, isTokensPlayedInfoFrame, parseIncomingRelayFrame,
+  parseLlmStreamChunk, serializeOutgoingRelayFrame, type RelayIncomingFrame,
+  type RelayOutgoingFrame,
 } from './relay-protocol.js';
 import { SilenceWatchdog } from './silence-watchdog.js';
 import {
@@ -25,6 +30,17 @@ import {
 
 export const DISCLOSURE_SETTLE_MS = 1500;
 export const DEFAULT_SILENCE_TIMEOUT_MS = 8000;
+/** Fallback wait for `tokens-played` after a RED closing line. */
+export const EXCEPTION_TTS_SAFETY_MS = 3000;
+
+const FREIGHT_ESCALATION_CLOSING: Readonly<
+  Record<'DIALING' | 'BUSY_SMS_FALLBACK', string>
+> = {
+  DIALING: 'I am transferring you to a dispatcher now. Please hold.',
+  BUSY_SMS_FALLBACK:
+    'Our dispatcher is on another line. I sent them a message and they will ' +
+    'call you back shortly. Goodbye.',
+};
 
 export interface CallActorOptions {
   readonly campaignId: string;
@@ -44,6 +60,8 @@ export interface CallActorOptions {
   readonly eventBus?: EventBus;
   readonly callerIdE164?: string;
   readonly collectContactDetails?: boolean;
+  /** Enables the deterministic pre-LLM freight exception gate. */
+  readonly enableFreightExceptionGate?: boolean;
 }
 
 export class CallActor {
@@ -62,6 +80,11 @@ export class CallActor {
   private resumeSummary: string | undefined;
   private onRemoteHold = false;
   private holdUtterances: string[] = [];
+  private exceptionEscalated = false;
+  private escalationDispatched = false;
+  private transferTtsPending = false;
+  private tokensPlayedDeadlineMs: number | undefined;
+  private escalationOutcome: 'DIALING' | 'BUSY_SMS_FALLBACK' | undefined;
 
   public constructor(options: CallActorOptions) {
     this.options = options;
@@ -98,6 +121,9 @@ export class CallActor {
         this.handleSpeakerEvent(frame.event, frame.speaker, frame.status);
         return;
       case 'info':
+        if (isTokensPlayedInfoFrame(frame)) {
+          this.handleTokensPlayed();
+        }
         this.options.logger.debug(
           { ...this.correlation(), event: 'relay_info', name: frame.name },
           'ConversationRelay info frame');
@@ -118,6 +144,14 @@ export class CallActor {
   public onAmdHumanDetected(): void { this.emitDisclosureIfNeeded(); }
 
   public tickTimers(): void {
+    if (
+      this.transferTtsPending
+      && !this.escalationDispatched
+      && this.tokensPlayedDeadlineMs !== undefined
+      && this.options.clock.nowMs() >= this.tokensPlayedDeadlineMs
+    ) {
+      this.finishEscalation();
+    }
     if (!this.disclosureSent && this.settleDeadlineMs !== undefined &&
         this.options.clock.nowMs() >= this.settleDeadlineMs) {
       this.emitDisclosureIfNeeded();
@@ -294,6 +328,19 @@ export class CallActor {
       this.openerCategory = classifyOpener(voicePrompt);
     }
     this.turns.push({ role: 'user', content: voicePrompt });
+    if (this.exceptionEscalated) {
+      return;
+    }
+    if (
+      this.options.enableFreightExceptionGate === true
+      && !this.exceptionEscalated
+    ) {
+      const detected = detectFreightException(this.turns);
+      if (detected !== null) {
+        await this.escalateFreightException(detected);
+        return;
+      }
+    }
     const summary = this.rollingSummary();
     const o = this.options;
     const assembled = assemblePrompt({
@@ -370,6 +417,79 @@ export class CallActor {
       if (this.turns[lastIdx]?.role === 'assistant') {
         this.turns[lastIdx] = { role: 'assistant', content: utteranceUntilInterrupt };
       }
+    }
+  }
+
+  private async escalateFreightException(
+    detected: FreightExceptionMatch,
+  ): Promise<void> {
+    this.exceptionEscalated = true;
+    const options = this.options;
+    const facts: ReadonlyArray<readonly [string, string]> = [
+      ['load_status', 'RED'],
+      ['escalation_reason', detected.category],
+    ];
+    for (const [factKey, factValue] of facts) {
+      try {
+        const reported = await options.coordinator.reportFact({
+          campaignId: options.campaignId,
+          targetCallId: options.targetCallId,
+          factKey,
+          factValue,
+          confidence: 1,
+        });
+        this.blackboard = reported.blackboard;
+      } catch (err: unknown) {
+        options.logger.warn(
+          { ...this.correlation(), err, event: 'freight_fact_report_failed', factKey },
+          'Failed to report freight exception fact',
+        );
+      }
+    }
+
+    let outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' = 'BUSY_SMS_FALLBACK';
+    try {
+      outcome = await options.coordinator.escalateToUser({
+        campaignId: options.campaignId,
+        targetCallId: options.targetCallId,
+        missingFactKeys: [detected.category],
+        reason: `Driver reported ${detected.category}: ${detected.evidence}`,
+      });
+    } catch (err: unknown) {
+      options.logger.warn(
+        { ...this.correlation(), err, event: 'freight_escalation_failed' },
+        'Failed to escalate freight exception to the broker',
+      );
+    }
+
+    this.escalationOutcome = outcome;
+    this.transferTtsPending = true;
+    this.tokensPlayedDeadlineMs =
+      options.clock.nowMs() + EXCEPTION_TTS_SAFETY_MS;
+    this.emit({
+      type: 'text',
+      token: FREIGHT_ESCALATION_CLOSING[outcome],
+      last: true,
+      interruptible: false,
+      preemptible: false,
+    });
+  }
+
+  private handleTokensPlayed(): void {
+    if (this.transferTtsPending) {
+      this.finishEscalation();
+    }
+  }
+
+  private finishEscalation(): void {
+    if (this.escalationDispatched) {
+      return;
+    }
+    this.escalationDispatched = true;
+    this.transferTtsPending = false;
+    this.tokensPlayedDeadlineMs = undefined;
+    if (this.escalationOutcome === 'BUSY_SMS_FALLBACK') {
+      this.emit({ type: 'end' });
     }
   }
 

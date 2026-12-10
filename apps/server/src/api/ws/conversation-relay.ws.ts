@@ -157,6 +157,7 @@ async function rehydrateCallActor(
     ...(spec.fan_in_mode === 'COLLECT_AND_RANK'
       ? { collectContactDetails: true }
       : {}),
+    enableFreightExceptionGate: spec.plugin_id === 'freight-swarm',
   });
   if (checkpoint.resume_anchor !== null) {
     actor.seedResumeSummary(checkpoint.resume_anchor.summary);

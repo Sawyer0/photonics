@@ -142,7 +142,7 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
             });
             return { confirmed: blackboard.status === "BOOKED", blackboard };
           },
-          escalateToUser: async () => undefined,
+          escalateToUser: async () => 'DIALING',
           scheduleCallback: async (params) => {
             await coordinator.scheduleCallback({
               campaignId: params.campaignId,

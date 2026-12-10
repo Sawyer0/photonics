@@ -87,6 +87,8 @@ export class InboundTriageService implements InboundTriagePort {
           (constraint) =>
             `${constraint.field} ${constraint.operator} ${String(constraint.value)}`,
         ),
+        pluginId: spec.plugin_id,
+        sttHints: spec.stt_hints ?? [],
       };
     }
     return { kind: result.kind, candidates };
