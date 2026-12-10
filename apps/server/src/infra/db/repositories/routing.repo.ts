@@ -90,4 +90,18 @@ export class RoutingRepo {
       [twilioNumber, remoteEndpoint, routeKind, nowIso],
     );
   }
+
+  public async findRoutesByTwilioNumber(
+    tx: DbTransaction,
+    twilioNumber: string,
+    routeKind: RouteKind,
+  ): Promise<readonly CallerIdRouteRow[]> {
+    return tx.query<CallerIdRouteRow>(
+      `SELECT * FROM caller_id_routes
+       WHERE twilio_number = $1
+         AND route_kind = $2
+       ORDER BY created_at DESC`,
+      [twilioNumber, routeKind],
+    );
+  }
 }
