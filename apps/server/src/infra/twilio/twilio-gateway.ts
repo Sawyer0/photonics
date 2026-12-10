@@ -49,6 +49,20 @@ export interface SendSmsOptions {
   readonly body: string;
 }
 
+export interface RedirectCallOptions {
+  readonly callSid: string;
+  readonly twiml: string;
+}
+
+export interface ConferenceParticipant {
+  readonly callSid: string;
+  readonly to: string | null;
+}
+
+export interface ListParticipantsOptions {
+  readonly conferenceSid: string;
+}
+
 export interface DialCallResult {
   readonly callSid: string;
 }
@@ -69,6 +83,10 @@ export interface TwilioGateway {
   disconnectParticipant(options: DisconnectParticipantOptions): Promise<void>;
   dialUserHitl(options: DialUserHitlOptions): Promise<DialCallResult>;
   cancelCall(callSid: string): Promise<void>;
+  redirectCall(options: RedirectCallOptions): Promise<void>;
+  listConferenceParticipants(
+    options: ListParticipantsOptions,
+  ): Promise<readonly ConferenceParticipant[]>;
   sendSms(options: SendSmsOptions): Promise<SendSmsResult>;
   mintVoiceToken(identity: string): Promise<string>;
 }

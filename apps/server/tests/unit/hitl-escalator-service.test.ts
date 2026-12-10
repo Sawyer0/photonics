@@ -54,8 +54,7 @@ describe('HitlEscalatorService', () => {
     expect(twilio.calls.cancelCall).toEqual(['CA_USER_1']);
   });
 
-  it('skips voice dial and SMS when user_phone is null', async () => {
-    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+  it('skips voice dial and SMS when user_phone is null', async () => {    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const twilio = createMockTwilio();
     const dependencies = createInMemoryHitlDeps();
     const coordinator = createMockCoordinator();
@@ -79,5 +78,77 @@ describe('HitlEscalatorService', () => {
     expect(twilio.calls.hold).toHaveLength(0);
     expect(coordinator.events.some((event) => event.type === 'HITL_ESCALATED')).toBe(true);
     expect(coordinator.checkpoints).toHaveLength(1);
+  });
+
+  it('dials the whisper TwiML and bridges the conference on accept', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const twilio = createMockTwilio();
+    const dependencies = createInMemoryHitlDeps();
+    const coordinator = createMockCoordinator();
+    const service = createHitlService(clock, dependencies, twilio, coordinator);
+
+    const result = await service.escalate({
+      campaignId: 'camp_freight',
+      targetCallId: 'call_freight',
+      conferenceSid: 'CF_FREIGHT',
+      businessCallSid: 'CA_DRIVER',
+      missingFactKeys: ['breakdown'],
+      questionForUser: 'Driver reported breakdown',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+      warmTransfer: true,
+      driverName: 'Driver Mike',
+      loadId: '1042',
+    });
+
+    expect(result.status).toBe('DIALING_USER');
+    expect(service.getWhisperPayload(result.escalationId)?.loadId).toBe('1042');
+    expect(twilio.calls.hold).toEqual([
+      { conferenceSid: 'CF_FREIGHT', callSid: 'CA_DRIVER', hold: true },
+    ]);
+
+    const conferenceName = await service.acceptWhisper(result.escalationId);
+    expect(conferenceName).toBe('CF_FREIGHT');
+    expect(twilio.calls.hold).toContainEqual({
+      conferenceSid: 'CF_FREIGHT',
+      callSid: 'CA_DRIVER',
+      hold: false,
+    });
+    expect(service.getWhisperPayload(result.escalationId)).toBeUndefined();
+  });
+
+  it('returns BUSY_SMS_FALLBACK when another campaign holds the user phone', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const twilio = createMockTwilio();
+    const dependencies = createInMemoryHitlDeps();
+    const coordinator = createMockCoordinator();
+    const service = createHitlService(clock, dependencies, twilio, coordinator);
+
+    const first = await service.escalate({
+      campaignId: 'camp_a',
+      targetCallId: 'call_a',
+      conferenceSid: 'CF_A',
+      businessCallSid: 'CA_A',
+      missingFactKeys: ['breakdown'],
+      questionForUser: 'Driver A breakdown',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+    });
+    const second = await service.escalate({
+      campaignId: 'camp_b',
+      targetCallId: 'call_b',
+      conferenceSid: 'CF_B',
+      businessCallSid: 'CA_B',
+      missingFactKeys: ['detention'],
+      questionForUser: 'Driver B detention',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+    });
+
+    expect(first.status).toBe('DIALING_USER');
+    expect(second.status).toBe('BUSY_SMS_FALLBACK');
+    expect(second.dialInitiated).toBe(false);
+    expect(twilio.calls.dialUserHitl).toBe(1);
+    expect(twilio.calls.sendSms).toHaveLength(1);
   });
 });

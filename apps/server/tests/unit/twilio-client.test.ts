@@ -51,6 +51,7 @@ describe('TwilioClient', () => {
               participantsCreated.push(params);
               return { callSid: 'CA_PARTICIPANT' };
             },
+            list: async () => [],
           },
         ),
       }),
@@ -147,7 +148,7 @@ describe('TwilioClient', () => {
       conferences: () => ({
         participants: Object.assign(
           () => ({ update: async () => ({}), remove: async () => ({}) }),
-          { create: async () => ({ callSid: 'CA_1' }) },
+          { create: async () => ({ callSid: 'CA_1' }), list: async () => [] },
         ),
       }),
       messages: {

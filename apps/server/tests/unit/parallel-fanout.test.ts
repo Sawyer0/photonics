@@ -46,6 +46,8 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
       disconnectParticipant: vi.fn(async () => undefined),
       dialUserHitl: vi.fn(async () => ({ callSid: "CA_HITL" })),
       cancelCall: vi.fn(async () => undefined),
+      redirectCall: vi.fn(async () => undefined),
+      listConferenceParticipants: vi.fn(async () => []),
       sendSms: vi.fn(async () => ({ messageSid: "SM_1" })),
       mintVoiceToken: vi.fn(async () => "token"),
     };

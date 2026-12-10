@@ -62,6 +62,8 @@ export function createMockTwilio(): TwilioGateway & {
     cancelCall: async (callSid) => {
       calls.cancelCall.push(callSid);
     },
+    redirectCall: async () => {},
+    listConferenceParticipants: async () => [],
     sendSms: async (options) => {
       calls.sendSms.push({ to: options.to, body: options.body });
       return { messageSid: 'SM_1' };

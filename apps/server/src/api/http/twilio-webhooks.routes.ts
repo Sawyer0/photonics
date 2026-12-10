@@ -74,6 +74,14 @@ const TerminalParamsSchema = z.object({
   campaignId: z.string().min(1),
 });
 
+const WhisperParamsSchema = z.object({
+  escalationId: z.string().min(1),
+});
+
+const WhisperDigitsSchema = z.object({
+  Digits: z.string().optional(),
+});
+
 function escapeXmlText(value: string): string {
   return value
     .replace(/&/gu, '&amp;')
@@ -246,6 +254,60 @@ export function registerTwilioWebhookRoutes(
       await options.hitlEscalator.handleUserAnswered(parsedParams.campaignId, {});
     }
     return reply.status(200).type('application/xml').send(EmptyTwiml);
+  });
+
+  app.post('/twiml/whisper/:escalationId', async (request, reply) => {
+    verifyTwilioSignatureOrThrow(
+      request,
+      options.publicBaseUrl,
+      options.signatureVerifier,
+    );
+    const { escalationId } = WhisperParamsSchema.parse(request.params);
+    const payload = options.hitlEscalator?.getWhisperPayload(escalationId);
+    if (payload === undefined) {
+      return reply.status(404).type('application/xml').send(EmptyTwiml);
+    }
+    const load =
+      payload.loadId !== undefined ? `Load ${payload.loadId}` : 'a freight load';
+    const say =
+      `${escapeXmlText(load)}, driver ${escapeXmlText(payload.driverName)}, ` +
+      `RED alert: ${escapeXmlText(payload.reason)}. Press 1 to connect.`;
+    const base = options.publicBaseUrl.replace(/\/+$/u, '');
+    const action = `${base}/twiml/whisper/${encodeURIComponent(escalationId)}/accept`;
+    const twiml =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      `<Response><Say>${say}</Say>` +
+      `<Gather numDigits="1" action="${escapeXmlText(action)}" method="POST"/></Response>`;
+    return reply.status(200).type('application/xml').send(twiml);
+  });
+
+  app.post('/twiml/whisper/:escalationId/accept', async (request, reply) => {
+    verifyTwilioSignatureOrThrow(
+      request,
+      options.publicBaseUrl,
+      options.signatureVerifier,
+    );
+    const { escalationId } = WhisperParamsSchema.parse(request.params);
+    const digits = WhisperDigitsSchema.parse(request.body ?? {});
+    if (digits.Digits === '1' && options.hitlEscalator !== undefined) {
+      const conferenceName = await options.hitlEscalator.acceptWhisper(escalationId);
+      if (conferenceName !== undefined) {
+        const twiml =
+          '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<Response><Dial>' +
+          `<Conference endConferenceOnExit="true">${escapeXmlText(conferenceName)}` +
+          '</Conference></Dial></Response>';
+        return reply.status(200).type('application/xml').send(twiml);
+      }
+    }
+    if (options.hitlEscalator !== undefined) {
+      await options.hitlEscalator.declineWhisper(escalationId);
+    }
+    const twiml =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<Response><Say>No dispatcher connected. The driver has been notified. ' +
+      'Goodbye.</Say><Hangup/></Response>';
+    return reply.status(200).type('application/xml').send(twiml);
   });
 
   app.post('/twiml/terminal/:campaignId', async (request, reply) => {

@@ -16,6 +16,8 @@ function createMockTwilioGateway(): TwilioGateway {
     disconnectParticipant: vi.fn().mockResolvedValue(undefined),
     sendSms: vi.fn().mockResolvedValue(undefined),
     cancelCall: vi.fn().mockResolvedValue(undefined),
+    redirectCall: vi.fn().mockResolvedValue(undefined),
+    listConferenceParticipants: vi.fn().mockResolvedValue([]),
     mintVoiceToken: vi.fn().mockReturnValue("token"),
   };
 }

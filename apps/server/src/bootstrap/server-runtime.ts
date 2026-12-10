@@ -302,15 +302,27 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       ),
     }),
     escalateToUser: async (input) => {
+      const spec = await coordinator.getCampaignSpec(input.campaignId);
+      const row = await checkpointRepo.findById(db, input.targetCallId);
+      const checkpoint = row === null
+        ? undefined
+        : CallCheckpointSchema.parse(JSON.parse(row.checkpoint_json));
+      const target = spec.targets.find((item) => item.id === checkpoint?.target_id)
+        ?? spec.targets[0];
+      const loadId = target?.metadata?.['load_id'];
+      const userPhone = spec.hitl_policy.user_phone ?? null;
       const result = await hitlEscalator.escalate({
         campaignId: input.campaignId,
         targetCallId: input.targetCallId,
         missingFactKeys: [...input.missingFactKeys],
         questionForUser: input.reason,
-        conferenceSid: '',
-        businessCallSid: '',
-        userPhone: null,
-        allowHoldAndCallUser: false,
+        conferenceSid: row?.conference_name ?? '',
+        businessCallSid: row?.twilio_call_sid ?? '',
+        userPhone,
+        allowHoldAndCallUser: userPhone !== null,
+        warmTransfer: spec.plugin_id === 'freight-swarm',
+        driverName: row?.target_name ?? 'the driver',
+        ...(typeof loadId === 'string' ? { loadId } : {}),
       });
       return result.status === 'DIALING_USER' ? 'DIALING' : 'BUSY_SMS_FALLBACK';
     },

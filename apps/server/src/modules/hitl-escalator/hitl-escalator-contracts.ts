@@ -25,12 +25,20 @@ export interface HitlEscalationRequest {
   readonly questionForUser: string;
   readonly userPhone: string | null;
   readonly allowHoldAndCallUser: boolean;
+  /** Dials the broker whisper `<Gather>` flow instead of `/twiml/hitl`. */
+  readonly warmTransfer?: boolean;
+  readonly driverName?: string;
+  readonly loadId?: string;
 }
 
 export interface HitlEscalationResult {
   readonly escalationId: string;
   readonly factKeyHash: string;
-  readonly status: 'DIALING_USER' | 'COALESCED_TO_ACTIVE_DIAL' | 'AWAITING_USER_INFO';
+  readonly status:
+    | 'DIALING_USER'
+    | 'COALESCED_TO_ACTIVE_DIAL'
+    | 'AWAITING_USER_INFO'
+    | 'BUSY_SMS_FALLBACK';
   readonly coalesced: boolean;
   readonly dialInitiated: boolean;
 }

@@ -5,7 +5,7 @@ import type { DbClient, DbTransaction } from '../../infra/db/client.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
 import type { TimerRepo } from '../../infra/db/repositories/timer.repo.js';
 import type { Logger } from '../../infra/logger.js';
-import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import type { TwilioGateway, DialCallResult } from '../../infra/twilio/twilio-gateway.js';
 import type { WaitingBusinessLeg } from './active-hitl-dials.js';
 import type {
   HitlCoordinatorPort,
@@ -15,6 +15,7 @@ import type {
 } from './hitl-escalator-contracts.js';
 import { buildHitlEscalatedEvent } from './hitl-escalation-events.js';
 import { hashFactKeys, normalizeFactKeys } from './fact-key-normalizer.js';
+import { WhisperTransfer, type WhisperPayload } from './whisper-transfer.js';
 
 const HITL_DIAL_LEASE_MS = 20_000;
 
@@ -43,6 +44,7 @@ export class HitlEscalatorService {
   private readonly twimlBaseUrl: string;
   private readonly statusCallbackUrl: string;
   private readonly ringTimeoutSec: number;
+  private readonly whisper: WhisperTransfer;
 
   public constructor(options: HitlEscalatorOptions) {
     this.clock = options.clock;
@@ -56,6 +58,15 @@ export class HitlEscalatorService {
     this.twimlBaseUrl = options.twimlBaseUrl;
     this.statusCallbackUrl = options.statusCallbackUrl;
     this.ringTimeoutSec = options.ringTimeoutSec ?? 14;
+    this.whisper = new WhisperTransfer({
+      clock: options.clock,
+      db: options.db,
+      hitlRepo: options.hitlRepo,
+      twilio: options.twilio,
+      logger: options.logger,
+      fromNumber: options.fromNumber,
+      ringTimeoutSec: this.ringTimeoutSec,
+    });
   }
 
   public async escalate(request: HitlEscalationRequest): Promise<HitlEscalationResult> {
@@ -69,6 +80,7 @@ export class HitlEscalatorService {
         request, normalizedKeys, factKeyHash, candidateId, nowIso,
       );
     }
+    const userPhone = request.userPhone;
 
     await this.twilio.setParticipantHold({
       conferenceSid: request.conferenceSid,
@@ -126,13 +138,66 @@ export class HitlEscalatorService {
       };
     }
 
-    const dialResult = await this.twilio.dialUserHitl({
-      to: request.userPhone,
-      from: this.fromNumber,
-      twimlUrl: `${this.twimlBaseUrl}/twiml/hitl/${request.campaignId}`,
-      statusCallbackUrl: this.statusCallbackUrl,
-      timeoutSeconds: this.ringTimeoutSec,
-    });
+    const whisperPayload: WhisperPayload = {
+      escalationId: escalation.escalation_id,
+      campaignId: request.campaignId,
+      targetCallId: request.targetCallId,
+      conferenceSid: request.conferenceSid,
+      businessCallSid: request.businessCallSid,
+      userPhone,
+      driverName: request.driverName ?? 'the driver',
+      reason: request.questionForUser,
+      ...(request.loadId !== undefined ? { loadId: request.loadId } : {}),
+    };
+    if (!this.whisper.reserveUserPhone(whisperPayload)) {
+      await this.db.transaction(async (tx) => {
+        await this.hitlRepo.releaseDialLease(tx, {
+          campaignId: request.campaignId,
+          leaseToken,
+          nowIso,
+        });
+        await this.hitlRepo.markSmsSent(tx, escalation.escalation_id, nowIso);
+      });
+      await this.twilio.sendSms({
+        to: userPhone,
+        from: this.fromNumber,
+        body:
+          'Freight RED alert: another broker call is active. We could not ' +
+          'reach you by phone. Please check the dispatch board.',
+      });
+      await this.coordinator.emitEvent(buildHitlEscalatedEvent({
+        campaignId: request.campaignId,
+        targetCallId: request.targetCallId,
+        missingFactKeys: normalizedKeys,
+        factKeyHash,
+        occurredAt: nowIso,
+      }));
+      return {
+        escalationId: escalation.escalation_id,
+        factKeyHash,
+        status: 'BUSY_SMS_FALLBACK',
+        coalesced: false,
+        dialInitiated: false,
+      };
+    }
+
+    const twimlUrl = request.warmTransfer === true
+      ? `${this.twimlBaseUrl}/twiml/whisper/${escalation.escalation_id}`
+      : `${this.twimlBaseUrl}/twiml/hitl/${request.campaignId}`;
+    let dialResult: DialCallResult;
+    try {
+      dialResult = await this.twilio.dialUserHitl({
+        to: userPhone,
+        from: this.fromNumber,
+        twimlUrl,
+        statusCallbackUrl: this.statusCallbackUrl,
+        timeoutSeconds: this.ringTimeoutSec,
+      });
+    } catch (error: unknown) {
+      this.whisper.releaseUserPhone(escalation.escalation_id);
+      throw error;
+    }
+    this.whisper.registerDialStarted(escalation.escalation_id, dialResult.callSid);
 
     const ringStartedAtMs = this.clock.nowMs();
     const expiresAtMs = ringStartedAtMs + this.ringTimeoutSec * 1000;
@@ -236,6 +301,9 @@ export class HitlEscalatorService {
       await this.twilio.cancelCall(state.dial.active_hitl_call_sid);
     }
     await this.unholdWaitingLegs(state.waitingLegs);
+    for (const item of state.openEscalations) {
+      this.whisper.releaseUserPhone(item.escalation_id);
+    }
   }
 
   public async checkRingTimeout(campaignId: string): Promise<boolean> {
@@ -304,6 +372,18 @@ export class HitlEscalatorService {
     const hasOwnerPhone =
       parsedSpec?.success === true &&
       parsedSpec.data.hitl_policy.user_phone !== undefined;
+    const userPhone = parsedSpec?.success === true
+      ? parsedSpec.data.hitl_policy.user_phone
+      : undefined;
+    const loadId = parsedSpec?.success === true
+      ? parsedSpec.data.targets[0]?.metadata?.['load_id']
+      : undefined;
+    await this.whisper.handleRingTimeout({
+      campaignId,
+      waitingLegs: state.waitingLegs,
+      ...(userPhone !== undefined ? { userPhone } : {}),
+      ...(typeof loadId === 'string' ? { loadId } : {}),
+    });
     if (hasOwnerPhone) {
       this.logger.info(
         { campaign_id: campaignId, has_owner_phone: true },
@@ -315,8 +395,20 @@ export class HitlEscalatorService {
     return true;
   }
 
-  public async getQueuedQuestions(campaignId: string): Promise<readonly string[]> {
-    const openEscalations = await this.db.transaction(async (tx) =>
+  public getWhisperPayload(escalationId: string): WhisperPayload | undefined {
+    return this.whisper.getPayload(escalationId);
+  }
+
+  /** Broker accepted: returns the driver conference name to bridge into. */
+  public async acceptWhisper(escalationId: string): Promise<string | undefined> {
+    return this.whisper.accept(escalationId);
+  }
+
+  public async declineWhisper(escalationId: string): Promise<void> {
+    await this.whisper.decline(escalationId);
+  }
+
+  public async getQueuedQuestions(campaignId: string): Promise<readonly string[]> {    const openEscalations = await this.db.transaction(async (tx) =>
       this.hitlRepo.listOpenByCampaign(tx, campaignId),
     );
     return openEscalations.flatMap((item) =>

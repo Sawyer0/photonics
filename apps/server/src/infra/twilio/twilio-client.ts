@@ -9,11 +9,14 @@ import {
 import type {
   AttachAiParticipantOptions,
   BridgeUserTakeoverOptions,
+  ConferenceParticipant,
   DialCallResult,
   DialConferenceTargetOptions,
   DialUserHitlOptions,
   DisconnectParticipantOptions,
+  ListParticipantsOptions,
   ParticipantCallResult,
+  RedirectCallOptions,
   SendSmsOptions,
   SendSmsResult,
   SetParticipantHoldOptions,
@@ -23,6 +26,11 @@ import type {
 export interface TwilioSdkParticipantContext {
   update(params: { readonly hold?: boolean; readonly holdUrl?: string }): Promise<unknown>;
   remove(): Promise<unknown>;
+}
+
+export interface TwilioSdkParticipantInstance {
+  readonly callSid: string;
+  readonly to?: string;
 }
 
 export interface TwilioSdkConferenceContext {
@@ -36,12 +44,16 @@ export interface TwilioSdkConferenceContext {
       readonly statusCallback?: string;
       readonly statusCallbackEvent?: string[];
     }): Promise<{ readonly callSid: string }>;
+    list(): Promise<readonly TwilioSdkParticipantInstance[]>;
   };
 }
 
 export interface TwilioSdkClient {
   calls: ((callSid: string) => {
-    update(params: { readonly status: 'canceled' | 'completed' }): Promise<unknown>;
+    update(params: {
+      readonly status?: 'canceled' | 'completed';
+      readonly twiml?: string;
+    }): Promise<unknown>;
   }) & {
     create(params: {
       readonly to: string;
@@ -192,6 +204,26 @@ export class TwilioClient implements TwilioGateway {
   public async cancelCall(callSid: string): Promise<void> {
     await this.runWithRetry('twilio.cancelCall', async () => {
       await this.sdk.calls(callSid).update({ status: 'canceled' });
+    });
+  }
+
+  public async redirectCall(options: RedirectCallOptions): Promise<void> {
+    await this.runWithRetry('twilio.redirectCall', async () => {
+      await this.sdk.calls(options.callSid).update({ twiml: options.twiml });
+    });
+  }
+
+  public async listConferenceParticipants(
+    options: ListParticipantsOptions,
+  ): Promise<readonly ConferenceParticipant[]> {
+    return this.runWithRetry('twilio.listConferenceParticipants', async () => {
+      const participants = await this.sdk
+        .conferences(options.conferenceSid)
+        .participants.list();
+      return participants.map((participant) => ({
+        callSid: participant.callSid,
+        to: participant.to ?? null,
+      }));
     });
   }
 

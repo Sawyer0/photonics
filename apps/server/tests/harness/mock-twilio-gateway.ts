@@ -1,11 +1,14 @@
 import type {
   AttachAiParticipantOptions,
   BridgeUserTakeoverOptions,
+  ConferenceParticipant,
   DialCallResult,
   DialConferenceTargetOptions,
   DialUserHitlOptions,
   DisconnectParticipantOptions,
+  ListParticipantsOptions,
   ParticipantCallResult,
+  RedirectCallOptions,
   SendSmsOptions,
   SendSmsResult,
   SetParticipantHoldOptions,
@@ -32,11 +35,18 @@ export interface RecordedHoldChange {
   readonly hold: boolean;
 }
 
+export interface RecordedRedirect {
+  readonly callSid: string;
+  readonly twiml: string;
+}
+
 export class MockTwilioGateway implements TwilioGateway {
   public readonly outboundCalls: RecordedOutboundCall[] = [];
   public readonly sentSms: RecordedSms[] = [];
   public readonly holdChanges: RecordedHoldChange[] = [];
   public readonly cancelledCalls: string[] = [];
+  public readonly redirectedCalls: RecordedRedirect[] = [];
+  public readonly conferenceParticipants: ConferenceParticipant[] = [];
   private seq = 0;
 
   private nextSid(prefix: string): string {
@@ -106,6 +116,16 @@ export class MockTwilioGateway implements TwilioGateway {
 
   public async cancelCall(callSid: string): Promise<void> {
     this.cancelledCalls.push(callSid);
+  }
+
+  public async redirectCall(options: RedirectCallOptions): Promise<void> {
+    this.redirectedCalls.push({ callSid: options.callSid, twiml: options.twiml });
+  }
+
+  public async listConferenceParticipants(
+    _options: ListParticipantsOptions,
+  ): Promise<readonly ConferenceParticipant[]> {
+    return this.conferenceParticipants;
   }
 
   public async sendSms(options: SendSmsOptions): Promise<SendSmsResult> {
