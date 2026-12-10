@@ -7,6 +7,7 @@ import {
   type SharedBlackboard,
 } from "@swarm-voice/contracts";
 import { toUtcIso } from "../../infra/clock.js";
+import { PolicyViolationError } from "../../infra/errors.js";
 import type { RouteKind } from "../../infra/db/repositories/routing.repo.js";
 import { buildSharedBlackboard } from "./blackboard-builder.js";
 import { CampaignEventStore } from "./campaign-event-store.js";
@@ -30,6 +31,7 @@ type CampaignCreationDeps = Pick<
   | "publicBaseUrl"
   | "twilioFromNumber"
   | "policyGate"
+  | "pluginRegistry"
 > & {
   readonly campaignExpireSec: number;
   readonly campaignEventStore: CampaignEventStore;
@@ -103,7 +105,15 @@ export class CampaignCreation {
           updated_at: nowIso,
         });
 
+        const plugin = this.deps.pluginRegistry?.get(validatedSpec.plugin_id);
         for (const target of validatedSpec.targets) {
+          const rejection = plugin?.validateTarget?.(target);
+          if (rejection !== undefined && rejection !== null) {
+            throw new PolicyViolationError(rejection, {
+              target_id: target.id,
+              campaign_id: validatedSpec.campaign_id,
+            });
+          }
           const targetCallId = `${validatedSpec.campaign_id}:${target.id}`;
           const checkpoint: CallCheckpoint = {
             target_call_id: targetCallId,

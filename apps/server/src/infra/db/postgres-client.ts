@@ -24,6 +24,11 @@ class PostgresTransaction implements DbTransaction {
   }
 }
 
+// Keep timestamps as ISO strings: repository interfaces expect strings and
+// node-postgres otherwise returns Date objects for TIMESTAMP/TIMESTAMPTZ.
+pg.types.setTypeParser(1114, (value: string) => value);
+pg.types.setTypeParser(1184, (value: string) => value);
+
 export class PostgresClient implements DbClient {
   public readonly dialect: SqlDialect = "postgres";
   private readonly pool: pg.Pool;

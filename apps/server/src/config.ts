@@ -70,14 +70,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   for (const endpoint of voiceDefaultTargetsList) {
     if (!isValidVoiceTargetEndpoint(endpoint)) {
       throw new ConfigError(
-        `Invalid server configuration: VOICE_DEFAULT_TARGETS contains invalid endpoint "${endpoint}"`,
+        'Invalid server configuration: VOICE_DEFAULT_TARGETS contains ' +
+          `invalid endpoint "${endpoint}"`,
       );
     }
   }
   for (const num of policyAllowlistNumbers) {
     if (!E164_PATTERN.test(num)) {
       throw new ConfigError(
-        `Invalid server configuration: POLICY_ALLOWLIST_NUMBERS contains invalid E.164 number "${num}"`,
+        'Invalid server configuration: POLICY_ALLOWLIST_NUMBERS contains ' +
+          `invalid E.164 number "${num}"`,
       );
     }
   }

@@ -164,6 +164,14 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     if (event.type !== 'CAMPAIGN_COMPLETED') {
       return;
     }
+    void Promise.all([
+      coordinator.getCampaignSpec(event.campaign_id),
+      coordinator.getBlackboard(event.campaign_id),
+    ])
+      .then(([spec, blackboard]) =>
+        pluginRegistry.get(spec.plugin_id)?.onCampaignCompleted?.(blackboard),
+      )
+      .catch(() => undefined);
     void ownerVoiceNotifier
       .notifyTerminal({
         campaignId: event.campaign_id,

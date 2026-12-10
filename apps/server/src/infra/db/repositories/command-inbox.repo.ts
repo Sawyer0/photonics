@@ -76,7 +76,10 @@ export class CommandInboxRepo {
           input_json, campaign_seq, status, worker_token, lease_expires_at,
           attempt_count, result_json, error_code, error_message,
           created_at, updated_at, completed_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING', NULL, NULL, 0, NULL, NULL, NULL, $8, $8, NULL)`,
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, 'PENDING', NULL, NULL, 0,
+          NULL, NULL, NULL, $8, $8, NULL
+        )`,
         [
           params.commandId,
           params.campaignId,

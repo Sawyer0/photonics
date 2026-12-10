@@ -1,5 +1,10 @@
 import type { BestCandidate, SharedBlackboard } from './blackboard.js';
-import type { CampaignSpec, HardConstraint, RankingRule } from './campaign-spec.js';
+import type {
+  CampaignSpec,
+  HardConstraint,
+  RankingRule,
+  TargetSpec,
+} from './campaign-spec.js';
 import type { CallCheckpoint } from './checkpoint.js';
 
 export interface PluginCompileContext {
@@ -33,4 +38,8 @@ export interface SwarmPlugin {
     spec: CampaignSpec,
     candidates: readonly BestCandidate[],
   ): BestCandidate | null;
+  /** Returns a human-readable rejection reason, or null when acceptable. */
+  validateTarget?(target: TargetSpec): string | null;
+  /** Called once when the campaign reaches a terminal state. */
+  onCampaignCompleted?(blackboard: SharedBlackboard): void | Promise<void>;
 }

@@ -176,7 +176,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       llm: options.llm,
       coordinator: options.coordinatorPort,
       disclosureText:
-        options.disclosureText ?? 'Hello, this is an automated assistant calling on behalf of a user.',
+        options.disclosureText ??
+        'Hello, this is an automated assistant calling on behalf of a user.',
       logger: options.logger,
       eventBus: options.eventBus,
       ...(options.createInboundTriagePort !== undefined

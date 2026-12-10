@@ -1,4 +1,4 @@
-import type { Clock } from '../../infra/clock.js';
+import { toUtcIso, type Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { ScheduledTimerRow, TimerRepo } from '../../infra/db/repositories/timer.repo.js';
 import type { Logger } from '../../infra/logger.js';
@@ -75,8 +75,8 @@ export class TimerScheduler {
     this.ticking = true;
     try {
       const nowMs = this.clock.nowMs();
-      const nowIso = new Date(nowMs).toISOString();
-      const claimExpiresAtIso = new Date(nowMs + this.claimLeaseMs).toISOString();
+      const nowIso = toUtcIso(nowMs);
+      const claimExpiresAtIso = toUtcIso(nowMs + this.claimLeaseMs);
       const claimed = await this.timerRepo.claimDueTimers(
         this.db,
         nowIso,

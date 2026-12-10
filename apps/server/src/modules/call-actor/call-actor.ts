@@ -1,4 +1,8 @@
-import { CallActorToolCallSchema, type CallActorToolCall, type SharedBlackboard } from '@swarm-voice/contracts';
+import {
+  CallActorToolCallSchema,
+  type CallActorToolCall,
+  type SharedBlackboard,
+} from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
 import type { Logger } from '../../infra/logger.js';

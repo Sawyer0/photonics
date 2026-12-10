@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { SharedBlackboard } from '@swarm-voice/contracts';
 import { FakeClock } from '../../src/infra/clock.js';
 import type {
@@ -165,7 +166,7 @@ describe('CallActor & ConversationRelay protocol', () => {
       logger: createLogger('silent'),
       coordinator: makeMockCoordinator(1),
       sendFrame: (raw) => {
-        sent.push(JSON.parse(raw) as Record<string, unknown>);
+        sent.push(z.record(z.string(), z.unknown()).parse(JSON.parse(raw)));
       },
     });
 
@@ -226,7 +227,7 @@ describe('CallActor & ConversationRelay protocol', () => {
       logger: createLogger('silent'),
       coordinator: makeMockCoordinator(1),
       sendFrame: (raw) => {
-        sent.push(JSON.parse(raw) as Record<string, unknown>);
+        sent.push(z.record(z.string(), z.unknown()).parse(JSON.parse(raw)));
       },
       silenceTimeoutMs: 5000,
     });

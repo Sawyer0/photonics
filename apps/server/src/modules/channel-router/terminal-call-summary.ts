@@ -25,12 +25,18 @@ export function buildTerminalCallSummary(
     return `Your campaign booked${candidate}.${reference} Details are in the Control Room.`;
   }
   if (input.status === "COMPLETED" && input.fanInMode === "INFO_ONLY") {
-    return 'Your information-only campaign finished gathering results. Details are in the Control Room.';
+    return (
+      'Your information-only campaign finished gathering results. ' +
+      'Details are in the Control Room.'
+    );
   }
   if (input.nearMisses.length > 0) {
     const closest = input.nearMisses[0];
     const name = closest?.target_name ?? "one offer";
-    return `Your campaign finished without an exact match. The closest offer was ${name}. Review it in the Control Room.`;
+    return (
+      'Your campaign finished without an exact match. ' +
+      `The closest offer was ${name}. Review it in the Control Room.`
+    );
   }
   if (input.status === "CANCELLED") {
     return 'Your campaign was cancelled. Details are in the Control Room.';

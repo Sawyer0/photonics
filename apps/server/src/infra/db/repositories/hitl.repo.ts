@@ -135,7 +135,8 @@ export class HitlRepo {
   ): Promise<readonly HitlEscalationRow[]> {
     return tx.query<HitlEscalationRow>(
       `SELECT * FROM hitl_escalations
-       WHERE campaign_id = $1 AND status IN ('PENDING', 'RINGING', 'SMS_SENT', 'AWAITING_ASYNC_REPLY')
+       WHERE campaign_id = $1
+         AND status IN ('PENDING', 'RINGING', 'SMS_SENT', 'AWAITING_ASYNC_REPLY')
        ORDER BY created_at ASC`,
       [campaignId],
     );
