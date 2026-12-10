@@ -378,12 +378,14 @@ export class HitlEscalatorService {
     const loadId = parsedSpec?.success === true
       ? parsedSpec.data.targets[0]?.metadata?.['load_id']
       : undefined;
-    await this.whisper.handleRingTimeout({
-      campaignId,
-      waitingLegs: state.waitingLegs,
-      ...(userPhone !== undefined ? { userPhone } : {}),
-      ...(typeof loadId === 'string' ? { loadId } : {}),
-    });
+    if (parsedSpec?.success === true && parsedSpec.data.plugin_id === 'freight-swarm') {
+      await this.whisper.handleRingTimeout({
+        campaignId,
+        waitingLegs: state.waitingLegs,
+        ...(userPhone !== undefined ? { userPhone } : {}),
+        ...(typeof loadId === 'string' ? { loadId } : {}),
+      });
+    }
     if (hasOwnerPhone) {
       this.logger.info(
         { campaign_id: campaignId, has_owner_phone: true },
