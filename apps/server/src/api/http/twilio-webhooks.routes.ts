@@ -93,7 +93,17 @@ export interface TwilioWebhookRoutesOptions {
   readonly coordinator?: SwarmCoordinator;
   readonly logger: Logger;
   readonly conversationRelayWsUrl?: string;
+  readonly freightHoldMusicUrl?: string;
 }
+
+const FREIGHT_CAB_NOISE = {
+  eotThreshold: '0.85',
+  turnMinSilence: '500',
+  speechTimeout: '2500',
+  interruptSensitivity: 'low',
+  ignoreBackchannel: true,
+  echoPromptFiltering: true,
+} as const;
 
 /**
  * Extracts raw status/AMD context from query and body parameters and validates
@@ -190,10 +200,16 @@ export function registerTwilioWebhookRoutes(
     );
     const ctx = parseConferenceContext(request, params);
     const conferenceName = ctx.conferenceName ?? `${ctx.campaignId}:${ctx.targetCallId}`;
+    const spec = options.coordinator !== undefined
+      ? await options.coordinator.getCampaignSpec(ctx.campaignId).catch(() => undefined)
+      : undefined;
+    const waitUrl = spec?.plugin_id === 'freight-swarm'
+      ? (options.freightHoldMusicUrl ?? '')
+      : '';
     return reply
       .status(200)
       .type('application/xml')
-      .send(buildBusinessConferenceTwiml(conferenceName));
+      .send(buildBusinessConferenceTwiml(conferenceName, waitUrl));
   });
 
   app.post('/v1/webhooks/twilio/ai-participant', async (request, reply) => {
@@ -206,10 +222,15 @@ export function registerTwilioWebhookRoutes(
     const wsUrl =
       options.conversationRelayWsUrl ??
       `${options.publicBaseUrl.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;
+    const spec = options.coordinator !== undefined
+      ? await options.coordinator.getCampaignSpec(ctx.campaignId).catch(() => undefined)
+      : undefined;
+    const isFreight = spec?.plugin_id === 'freight-swarm';
     const twiml = buildConversationRelayTwiml({
       wsUrl,
       targetCallId: ctx.targetCallId,
       campaignId: ctx.campaignId,
+      ...(isFreight ? FREIGHT_CAB_NOISE : {}),
     });
     return reply.status(200).type('application/xml').send(twiml);
   });

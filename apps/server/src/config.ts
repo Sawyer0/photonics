@@ -10,6 +10,7 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().optional(),
   SQLITE_PATH: z.string().default("./data/swarm-voice.db"),
   PUBLIC_BASE_URL: z.string().url().default("http://localhost:3001"),
+  CONFERENCE_HOLD_MUSIC_URL: z.string().optional(),
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_FROM_NUMBER: z.string().optional(),

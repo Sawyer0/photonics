@@ -1,6 +1,7 @@
-import type { SharedBlackboard } from '@swarm-voice/contracts';
+import type { FreightMilestone, SharedBlackboard } from '@swarm-voice/contracts';
 import type { LlmChatMessage } from '../../infra/llm/llm-gateway.js';
 import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
+import { buildFreightMilestoneScript } from './freight-milestone-scripts.js';
 
 export const MAX_LOCAL_TURNS = 8;
 
@@ -19,6 +20,7 @@ export interface PromptAssemblyInput {
   readonly blackboard: SharedBlackboard;
   readonly callerIdE164?: string;
   readonly collectContactDetails?: boolean;
+  readonly milestone?: FreightMilestone;
 }
 
 const SPOKEN_DIGITS: Readonly<Record<string, string>> = {
@@ -109,6 +111,7 @@ export function buildZone1SystemPrompt(
   hardConstraints: readonly string[],
   callerIdE164?: string,
   collectContactDetails?: boolean,
+  milestone?: FreightMilestone,
 ): string {
   const constraintsBlock =
     hardConstraints.length > 0
@@ -142,6 +145,10 @@ export function buildZone1SystemPrompt(
         'Record only details the counterparty actually provides; never invent them.',
       ].join('\n'),
     );
+  }
+
+  if (milestone !== undefined) {
+    blocks.push(buildFreightMilestoneScript(milestone));
   }
 
   return blocks.join('\n\n');
@@ -192,6 +199,7 @@ export function assemblePrompt(input: PromptAssemblyInput): AssembledPrompt {
     input.hardConstraints,
     input.callerIdE164,
     input.collectContactDetails,
+    input.milestone,
   );
 
   const zone2Turns =

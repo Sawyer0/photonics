@@ -5,6 +5,8 @@ export interface DialConferenceTargetOptions {
   readonly statusCallbackUrl: string;
   readonly twimlUrl: string;
   readonly machineDetection?: 'Enable' | 'DetectMessageEnd';
+  readonly asyncAmd?: boolean;
+  readonly asyncAmdStatusCallback?: string;
 }
 
 export interface AttachAiParticipantOptions {

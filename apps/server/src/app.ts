@@ -139,6 +139,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     ...(options.hitlEscalator !== undefined ? { hitlEscalator: options.hitlEscalator } : {}),
     coordinator: options.coordinator,
     logger: options.logger,
+    ...(options.config.CONFERENCE_HOLD_MUSIC_URL !== undefined
+      ? { freightHoldMusicUrl: options.config.CONFERENCE_HOLD_MUSIC_URL }
+      : {}),
   });
   if (options.voiceLaunchService !== undefined) {
     registerVoiceLaunchRoutes(app, {

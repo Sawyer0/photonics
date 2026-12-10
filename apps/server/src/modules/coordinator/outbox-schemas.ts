@@ -22,6 +22,9 @@ export const DialConferenceTargetPayloadSchema = z.object({
   statusCallbackUrl: z.string().min(1),
   twimlUrl: z.string().min(1),
   aiTwimlUrl: z.string().min(1),
+  machineDetection: z.enum(["Enable", "DetectMessageEnd"]).optional(),
+  asyncAmd: z.boolean().optional(),
+  asyncAmdStatusCallback: z.string().min(1).optional(),
 });
 
 export const DialUserHitlPayloadSchema = z.object({

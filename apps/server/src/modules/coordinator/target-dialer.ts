@@ -17,6 +17,7 @@ export interface DialTargetsParams {
   readonly publicBaseUrl: string;
   readonly fromNumber: string;
   readonly expiresAtIso: string;
+  readonly pluginId?: string;
 }
 
 type TargetDialerDeps = Pick<
@@ -42,15 +43,21 @@ export class TargetDialer {
         const baseUrl = params.publicBaseUrl.replace(/\/+$/, "");
         const attemptCount =
           await this.deps.campaignStateStore.nextAttemptCount(targetCallId);
-        const statusCallbackUrl =
-          `${baseUrl}/v1/webhooks/twilio/status` +
+        const contextQuery =
           `?campaignId=${encodeURIComponent(params.campaignId)}` +
           `&targetCallId=${encodeURIComponent(targetCallId)}` +
           `&attemptCount=${attemptCount}` +
           `&expiresAtIso=${encodeURIComponent(params.expiresAtIso)}`;
+        const statusCallbackUrl =
+          `${baseUrl}/v1/webhooks/twilio/status${contextQuery}`;
+        const amdStatusCallbackUrl =
+          `${baseUrl}/v1/webhooks/twilio/amd${contextQuery}`;
+        const isFreight = params.pluginId === "freight-swarm";
         const twimlUrl =
           `${baseUrl}/v1/webhooks/twilio/conference` +
-          `?conferenceName=${encodeURIComponent(conferenceName)}`;
+          `?conferenceName=${encodeURIComponent(conferenceName)}` +
+          `&campaignId=${encodeURIComponent(params.campaignId)}` +
+          `&targetCallId=${encodeURIComponent(targetCallId)}`;
         const aiTwimlUrl =
           `${baseUrl}/v1/webhooks/twilio/ai-participant` +
           `?campaignId=${encodeURIComponent(params.campaignId)}` +
@@ -61,6 +68,13 @@ export class TargetDialer {
           conferenceName,
           statusCallbackUrl,
           twimlUrl,
+          ...(isFreight
+            ? {
+                machineDetection: "Enable" as const,
+                asyncAmd: true,
+                asyncAmdStatusCallback: amdStatusCallbackUrl,
+              }
+            : {}),
         });
         await this.recordDialResult(
           params.campaignId,

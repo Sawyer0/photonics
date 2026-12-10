@@ -1,6 +1,7 @@
 import {
   CallActorToolCallSchema,
   type CallActorToolCall,
+  type FreightMilestone,
   type SharedBlackboard,
 } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
@@ -62,6 +63,8 @@ export interface CallActorOptions {
   readonly collectContactDetails?: boolean;
   /** Enables the deterministic pre-LLM freight exception gate. */
   readonly enableFreightExceptionGate?: boolean;
+  /** Freight milestone script injected into Zone 1. */
+  readonly milestone?: FreightMilestone;
 }
 
 export class CallActor {
@@ -142,6 +145,14 @@ export class CallActor {
   }
 
   public onAmdHumanDetected(): void { this.emitDisclosureIfNeeded(); }
+
+  public onMachineDetected(): void {
+    if (this.activeStreamAbort !== undefined) {
+      this.activeStreamAbort.abort();
+      this.activeStreamAbort = undefined;
+      this.inFlightAssistantIndex = undefined;
+    }
+  }
 
   public tickTimers(): void {
     if (
@@ -351,6 +362,7 @@ export class CallActor {
       ...(o.collectContactDetails !== undefined
         ? { collectContactDetails: o.collectContactDetails }
         : {}),
+      ...(o.milestone !== undefined ? { milestone: o.milestone } : {}),
     });
 
     const controller = new AbortController();

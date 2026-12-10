@@ -189,6 +189,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         );
       });
   });
+  const actorRegistry = new ActorRegistry();
   const webhookIngestor = new WebhookIngestor({
     db,
     clock,
@@ -197,6 +198,12 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     logger,
     maxCallAttempts: config.MAX_CALL_ATTEMPTS,
     baseBackoffMs: config.RETRY_BASE_SEC * 1000,
+    actorRegistry,
+    twilioGateway,
+    campaignRepo: new CampaignRepo(),
+    ...(twilioConfig.fromNumber.length > 0
+      ? { fromNumber: twilioConfig.fromNumber }
+      : {}),
   });
   const conversationRelayWsUrl =
     `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;
@@ -223,7 +230,6 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     statusCallbackUrl: `${config.PUBLIC_BASE_URL}/v1/webhooks/twilio/status`,
     ringTimeoutSec: config.HITL_RING_TIMEOUT_SEC,
   });
-  const actorRegistry = new ActorRegistry();
   const checkpointRepo = new CheckpointRepo();
   const rehydrationSource: RelayRehydrationSource = {
     getCheckpoint: async (targetCallId) => {

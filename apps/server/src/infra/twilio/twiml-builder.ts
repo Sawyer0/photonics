@@ -7,6 +7,12 @@ export interface ConversationRelayTwimlOptions {
   readonly actorMode?: RelayActorMode;
   readonly callerNumber?: string;
   readonly twilioNumber?: string;
+  readonly eotThreshold?: string;
+  readonly turnMinSilence?: string;
+  readonly speechTimeout?: string;
+  readonly interruptSensitivity?: 'low' | 'medium' | 'high';
+  readonly ignoreBackchannel?: boolean;
+  readonly echoPromptFiltering?: boolean;
 }
 
 export function escapeXml(value: string): string {
@@ -18,11 +24,16 @@ export function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
-export function buildBusinessConferenceTwiml(conferenceName: string): string {
+export function buildBusinessConferenceTwiml(
+  conferenceName: string,
+  waitUrl = '',
+): string {
   const escapedName = escapeXml(conferenceName);
+  const escapedWaitUrl = escapeXml(waitUrl);
   return (
     '<Response><Dial>' +
-    `<Conference beep="false" waitUrl="" endConferenceOnExit="true">${escapedName}</Conference>` +
+    `<Conference beep="false" waitUrl="${escapedWaitUrl}" ` +
+    `endConferenceOnExit="true">${escapedName}</Conference>` +
     '</Dial></Response>'
   );
 }
@@ -41,20 +52,23 @@ export function buildConversationRelayTwiml(options: ConversationRelayTwimlOptio
     buildParameter('actorMode', options.actorMode) +
     buildParameter('callerNumber', options.callerNumber) +
     buildParameter('twilioNumber', options.twilioNumber);
+  const attributes = [
+    `url="${escapedUrl}"`,
+    'turnDetection="true"',
+    `eotThreshold="${escapeXml(options.eotThreshold ?? '0.8')}"`,
+    `turnMinSilence="${escapeXml(options.turnMinSilence ?? '300')}"`,
+    `speechTimeout="${escapeXml(options.speechTimeout ?? '2000')}"`,
+    `ignoreBackchannel="${String(options.ignoreBackchannel ?? true)}"`,
+    `echoPromptFiltering="${String(options.echoPromptFiltering ?? true)}"`,
+    `interruptSensitivity="${options.interruptSensitivity ?? 'medium'}"`,
+    'deepgramSmartFormat="true"',
+    'applicationReconnect="true"',
+    'events="speaker-events tokens-played config-updated"',
+  ].join(' ');
 
   return (
     '<Response><Connect>' +
-    `<ConversationRelay url="${escapedUrl}" ` +
-    'turnDetection="true" ' +
-    'eotThreshold="0.8" ' +
-    'turnMinSilence="300" ' +
-    'speechTimeout="2000" ' +
-    'ignoreBackchannel="true" ' +
-    'echoPromptFiltering="true" ' +
-    'interruptSensitivity="medium" ' +
-    'deepgramSmartFormat="true" ' +
-    'applicationReconnect="true" ' +
-    'events="speaker-events tokens-played config-updated">' +
+    `<ConversationRelay ${attributes}>` +
     parameters +
     '</ConversationRelay>' +
     '</Connect></Response>'

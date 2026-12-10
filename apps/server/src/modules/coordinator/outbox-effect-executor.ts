@@ -89,6 +89,13 @@ export class OutboxEffectExecutor {
         conferenceName: p.conferenceName,
         statusCallbackUrl: p.statusCallbackUrl,
         twimlUrl: p.twimlUrl,
+        ...(p.machineDetection !== undefined
+          ? { machineDetection: p.machineDetection }
+          : {}),
+        ...(p.asyncAmd !== undefined ? { asyncAmd: p.asyncAmd } : {}),
+        ...(p.asyncAmdStatusCallback !== undefined
+          ? { asyncAmdStatusCallback: p.asyncAmdStatusCallback }
+          : {}),
       });
       callSid = res.callSid;
       // Persist the dial before attaching so a retry never redials.

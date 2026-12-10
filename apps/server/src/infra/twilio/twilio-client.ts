@@ -50,6 +50,8 @@ export interface TwilioSdkClient {
       readonly statusCallback?: string;
       readonly statusCallbackEvent?: string[];
       readonly machineDetection?: string;
+      readonly asyncAmd?: string;
+      readonly asyncAmdStatusCallback?: string;
       readonly timeout?: number;
     }): Promise<{ readonly sid: string }>;
   };
@@ -104,6 +106,12 @@ export class TwilioClient implements TwilioGateway {
         statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
         ...(options.machineDetection !== undefined
           ? { machineDetection: options.machineDetection }
+          : {}),
+        ...(options.asyncAmd !== undefined
+          ? { asyncAmd: String(options.asyncAmd) }
+          : {}),
+        ...(options.asyncAmdStatusCallback !== undefined
+          ? { asyncAmdStatusCallback: options.asyncAmdStatusCallback }
           : {}),
       });
       return { callSid: call.sid };

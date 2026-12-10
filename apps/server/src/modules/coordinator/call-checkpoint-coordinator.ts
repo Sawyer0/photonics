@@ -112,6 +112,7 @@ export class CallCheckpointCoordinator {
             Date.parse(row.created_at) +
               this.deps.campaignExpireSec * 1000,
           ),
+          pluginId: spec.plugin_id,
         };
       });
       if (campaign === undefined) {
@@ -124,6 +125,7 @@ export class CallCheckpointCoordinator {
         publicBaseUrl: this.deps.publicBaseUrl,
         fromNumber: this.deps.twilioFromNumber,
         expiresAtIso: campaign.expiresAtIso,
+        pluginId: campaign.pluginId,
       });
       await this.refreshActiveCallCount(campaignId);
     });

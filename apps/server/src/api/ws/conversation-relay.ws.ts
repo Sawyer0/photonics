@@ -9,6 +9,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
 import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import { CallActor } from '../../modules/call-actor/call-actor.js';
+import { resolveFreightMilestone } from '../../modules/call-actor/freight-milestone-scripts.js';
 import { InboundTriageActor } from '../../modules/call-actor/inbound-triage-actor.js';
 import type {
   CounterpartyActorFactory,
@@ -136,6 +137,9 @@ async function rehydrateCallActor(
   const spec = await options.rehydrationSource.getCampaignSpec(checkpoint.campaign_id);
   if (spec === undefined) { return undefined; }
   const blackboard = await options.rehydrationSource.getBlackboard(checkpoint.campaign_id);
+  const milestone = spec.plugin_id === 'freight-swarm'
+    ? resolveFreightMilestone(spec, checkpoint.target_id)
+    : undefined;
   const actor = new CallActor({
     campaignId: checkpoint.campaign_id,
     targetCallId,
@@ -158,6 +162,7 @@ async function rehydrateCallActor(
       ? { collectContactDetails: true }
       : {}),
     enableFreightExceptionGate: spec.plugin_id === 'freight-swarm',
+    ...(milestone !== undefined ? { milestone } : {}),
   });
   if (checkpoint.resume_anchor !== null) {
     actor.seedResumeSummary(checkpoint.resume_anchor.summary);
