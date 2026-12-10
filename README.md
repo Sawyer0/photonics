@@ -77,6 +77,20 @@ pnpm --filter @swarm-voice/web dev
 2. Use the **Browser Line** panel to mint a WebRTC voice token via `POST /v1/sandbox/voice-token` and register simulated counterparty lines in the browser.
 3. Launch a swarm from the **Launch Bar** targeting your browser lines (or real phone numbers) and monitor live `BlackboardHeader`, `CallCard`, `HitlInbox`, and `EventTimeline` updates over `@swarm-voice/sdk`.
 
+## Freight Swarm Demo (3-Load Wave)
+
+Freight check-calls run one campaign per load so winner selection never collides across loads.
+
+Manual prerequisites (Twilio Console):
+1. Register an A2P 10DLC campaign or a verified toll-free sender for US SMS fallback and shipper ETA updates. `TWILIO_FROM_NUMBER` is required.
+2. Route inbound driver callbacks and SMS for the shared number to `${PUBLIC_BASE_URL}/v1/webhooks/twilio/voice` and `${PUBLIC_BASE_URL}/v1/webhooks/twilio/sms`.
+3. Keep TAC Memory empty: remove voice capture rules. BOL numbers, ETAs, and milestone completion live only in Photonics.
+
+Running the wave:
+- Set `DEMO_SIMULATOR_ENABLED=true` to expose `/twiml/sim-driver/:scenario` and `/v1/ws/sim-driver/:scenario` (`in-transit`, `at-pickup`, `breakdown`).
+- Launch three `freight-swarm` campaigns. Load 1 targets the judge phone and reports a blown tire (`RED`), while Loads 2 and 3 target `sim:in-transit` and `sim:at-pickup`.
+- The Control Room shows the `GREEN`/`YELLOW`/`RED` board, and only the terminal shipper SMS is sent: ETA for `GREEN`, revised ETA for verified `YELLOW`, and a neutral holding line for `RED`.
+
 ## Verification
 
 Run the full milestone gate from the repository root:
