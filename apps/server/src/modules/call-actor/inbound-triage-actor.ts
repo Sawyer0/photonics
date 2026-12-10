@@ -284,6 +284,7 @@ export class InboundTriageActor implements RebindableRelayActor {
           blackboard: view.blackboard,
           goal: view.goal ?? view.checkpoint.target_name,
           hardConstraints: view.hardConstraints ?? [],
+          sttHints: [],
         },
         this.options.sendFrame,
       );

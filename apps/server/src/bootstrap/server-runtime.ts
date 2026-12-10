@@ -45,6 +45,7 @@ import { HitlEscalatorService } from '../modules/hitl-escalator/hitl-escalator.s
 import { PluginRegistry } from '../modules/plugins/plugin-registry.js';
 import { QuoteSwarmPlugin } from '../modules/plugins/presets/quote-swarm.plugin.js';
 import { SlotHuntPlugin } from '../modules/plugins/presets/slot-hunt.plugin.js';
+import { FreightSwarmPlugin } from '../modules/plugins/presets/freight-swarm.plugin.js';
 import { PolicyGateService } from '../modules/policy-gate/policy-gate.service.js';
 import { createCoordinatorRuntime } from './coordinator-runtime.js';
 
@@ -131,6 +132,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
   const pluginRegistry = new PluginRegistry([
     new QuoteSwarmPlugin(),
     new SlotHuntPlugin(),
+    new FreightSwarmPlugin(),
   ]);
   const goalCompiler = new GoalCompilerService(llm, pluginRegistry);
   const policyGate = new PolicyGateService({
@@ -467,7 +469,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         hardConstraints: [...binding.hardConstraints],
         disclosureText:
           'Hello, this is an automated assistant calling on behalf of a user.',
-        sttHints: [],
+        sttHints: [...binding.sttHints],
         initialBlackboard: binding.blackboard,
         clock,
         llm,

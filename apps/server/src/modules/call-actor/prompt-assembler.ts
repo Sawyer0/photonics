@@ -35,10 +35,33 @@ const SPOKEN_DIGITS: Readonly<Record<string, string>> = {
   '9': 'nine',
 };
 
+const SPOKEN_PUNCTUATION: Readonly<Record<string, string>> = {
+  '-': 'dash',
+  '_': 'underscore',
+  '.': 'dot',
+  '/': 'slash',
+  ' ': 'space',
+};
+
 export function spellPhoneDigits(e164: string): string {
   return [...e164]
     .map((character) => SPOKEN_DIGITS[character] ?? character)
     .join(' ');
+}
+
+/**
+ * Spells an alphanumeric identifier (BOL or seal number) for a critical
+ * readback: digits become words, letters are separated, punctuation is named.
+ */
+export function spellReadback(value: string): string {
+  return [...value.toUpperCase()]
+    .map((character) =>
+      SPOKEN_DIGITS[character]
+      ?? SPOKEN_PUNCTUATION[character]
+      ?? character)
+    .join(' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
 }
 
 export function buildRollingSummary(overflow: readonly LocalTurn[]): string {

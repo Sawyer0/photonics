@@ -169,6 +169,12 @@ export class CallActor {
       getBlackboard: () => this.blackboard,
       updateBlackboard: (next) => { this.blackboard = next; },
       sendDtmf: (digits) => { this.emit({ type: 'sendDigits', digits }); },
+      sendNonInterruptibleText: (text) => {
+        this.emit({
+          type: 'text', token: text, last: true,
+          interruptible: false, preemptible: false,
+        });
+      },
     };
   }
 

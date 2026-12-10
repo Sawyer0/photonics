@@ -78,6 +78,7 @@ export interface CounterpartyRebindBinding {
   readonly blackboard: SharedBlackboard;
   readonly goal: string;
   readonly hardConstraints: readonly string[];
+  readonly sttHints: readonly string[];
 }
 
 export type CounterpartyActorFactory = (
