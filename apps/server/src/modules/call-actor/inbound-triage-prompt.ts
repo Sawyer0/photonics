@@ -10,9 +10,11 @@ const TRIAGE_RULES = [
 
 const MODE_INTRO: Readonly<Record<ActorMode, string>> = {
   INBOUND_TRIAGE:
-    "The caller reached us without a direct route. Help them either recover an existing callback or start a new call swarm.",
+    "The caller reached us without a direct route. Help them either " +
+    "recover an existing callback or start a new call swarm.",
   USER_HITL:
-    "The caller is the campaign owner answering an open question. Require the campaign PIN before revealing anything or accepting facts.",
+    "The caller is the campaign owner answering an open question. " +
+    "Require the campaign PIN before revealing anything or accepting facts.",
   COUNTERPARTY:
     "The caller is a business counterparty continuing an existing conversation.",
 };
@@ -25,7 +27,8 @@ export function buildTriageSystemPrompt(params: {
 }): string {
   const authorization = params.pinVerified
     ? "The caller has verified the campaign PIN. Authorized tools are available."
-    : "The caller has NOT verified the campaign PIN. Do not reveal campaign details and do not accept facts.";
+    : "The caller has NOT verified the campaign PIN. " +
+      "Do not reveal campaign details and do not accept facts.";
   return [
     ...TRIAGE_RULES,
     MODE_INTRO[params.mode],
@@ -42,7 +45,10 @@ export function buildTriageGreeting(params: {
     return "Hi, this is Photonics. To continue, please enter the four-digit campaign PIN.";
   }
   if (params.bindingTargetName !== undefined) {
-    return `Thanks, I found your request with ${params.bindingTargetName}. Let us continue where we left off.`;
+    return (
+      `Thanks, I found your request with ${params.bindingTargetName}. ` +
+      "Let us continue where we left off."
+    );
   }
   return (
     "Hi, this is Photonics. Are you returning a call from us, " +
@@ -108,7 +114,9 @@ export function triageToolDeclarations(params: {
       },
       {
         name: "start_voice_launch",
-        description: "Start a policy-checked swarm launch after the caller confirms goal and targets.",
+        description:
+          "Start a policy-checked swarm launch after the caller " +
+          "confirms goal and targets.",
         parameters: objectSchema(
           {
             goal: { type: "string" },

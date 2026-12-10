@@ -143,6 +143,39 @@ describe('Voice launch verification routes', () => {
         'SELECT effect_type FROM effect_outbox',
       );
       expect(outbox).toHaveLength(1);
+
+      await voiceLaunchService.submitVoiceLaunchIntent({
+        intentId: 'intent-3',
+        idempotencyKey: 'idem-route-3',
+        spec: makeSpec(),
+        ownerPhone: '+15559990000',
+        fromNumber: '+15550001111',
+        twimlUrl: 'https://example.ngrok.io/twiml/voice-launch/intent-3',
+        statusCallbackUrl:
+          'https://example.ngrok.io/v1/webhooks/twilio/voice-launch-status/intent-3',
+      });
+      const voicemailParams = {
+        CallStatus: 'in-progress',
+        AnsweredBy: 'machine_start',
+        CallSid: 'CA_verify_3',
+      };
+      const voicemailRes = await server.app.inject({
+        method: 'POST',
+        url: '/v1/webhooks/twilio/voice-launch-status/intent-3',
+        headers: {
+          'x-twilio-signature': signTwilioParams(
+            '/v1/webhooks/twilio/voice-launch-status/intent-3',
+            voicemailParams,
+          ),
+        },
+        payload: voicemailParams,
+      });
+      expect(voicemailRes.statusCode).toBe(200);
+      const voicemailCommand = await inboxRepo.getByIdempotencyKey(
+        harness.db,
+        'idem-route-3',
+      );
+      expect(voicemailCommand?.status).toBe('FAILED');
       const durable = z
         .array(z.record(z.string(), z.unknown()))
         .parse(
