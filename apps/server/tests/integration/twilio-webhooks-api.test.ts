@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupServer, signTwilioParams } from '../harness/http-api-test-harness.js';
 
 describe('Twilio webhook API integration', () => {
@@ -118,6 +118,39 @@ describe('Twilio webhook API integration', () => {
     expect(smsRes.statusCode).toBe(200);
     expect(smsRes.headers['content-type']).toContain('application/xml');
     expect(smsRes.body).toContain('<Response></Response>');
+  });
+
+  it('records STIR/SHAKEN attestation without phone numbers or PINs', async () => {
+    const server = await setupServer();
+    cleanups.push(server.close);
+    const infoSpy = vi.spyOn(server.harness.logger, 'info');
+    const voiceParams = {
+      From: '+15551112222',
+      To: '+15550000001',
+      CallSid: 'CA_ATTEST_1',
+      StirVerstat: 'TN-Validation-Passed-A',
+    };
+    const res = await server.app.inject({
+      method: 'POST',
+      url: '/v1/webhooks/twilio/voice',
+      headers: {
+        'x-twilio-signature': signTwilioParams(
+          '/v1/webhooks/twilio/voice',
+          voiceParams,
+        ),
+      },
+      payload: voiceParams,
+    });
+    expect(res.statusCode).toBe(200);
+    const logged = infoSpy.mock.calls
+      .map((call) => JSON.stringify(call))
+      .find((entry) => entry.includes('inbound_voice_attestation'));
+    expect(logged).toBeDefined();
+    expect(logged).toContain('TN-Validation-Passed-A');
+    expect(logged).toContain('CA_ATTEST_1');
+    expect(logged).not.toContain('+15551112222');
+    expect(logged).not.toContain('+15550000001');
+    infoSpy.mockRestore();
   });
 
   it('rejects valid-signature malformed webhook payloads and missing context with 400', async () => {

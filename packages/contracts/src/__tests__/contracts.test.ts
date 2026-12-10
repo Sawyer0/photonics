@@ -5,6 +5,8 @@ import {
   CampaignSpecSchema,
   CoordinatorEventSchema,
   CreateSwarmRequestSchema,
+  InboundTriageToolCallSchema,
+  ListSwarmsResponseSchema,
   SharedBlackboardSchema,
 } from '../index.js';
 
@@ -389,5 +391,50 @@ describe('CallActorToolCallSchema & API DTOs', () => {
     for (const ev of events) {
       expect(CoordinatorEventSchema.safeParse(ev).success).toBe(true);
     }
+  });
+
+  it('validates inbound triage tool calls', () => {
+    expect(
+      InboundTriageToolCallSchema.safeParse({ tool: 'verify_user_pin', pin: '1234' })
+        .success,
+    ).toBe(true);
+    expect(
+      InboundTriageToolCallSchema.safeParse({ tool: 'verify_user_pin', pin: '12' })
+        .success,
+    ).toBe(false);
+    expect(
+      InboundTriageToolCallSchema.safeParse({
+        tool: 'recover_callback',
+        contact_name: 'Dana',
+      }).success,
+    ).toBe(true);
+    expect(
+      InboundTriageToolCallSchema.safeParse({
+        tool: 'start_voice_launch',
+        goal: 'Find a quote',
+        targets: ['client:browser-line-1'],
+        confirmed: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('caps the recent campaign list at twenty entries', () => {
+    const entry = {
+      campaign_id: 'cmp_1',
+      status: 'ACTIVE' as const,
+      plugin_id: 'quote-swarm',
+      goal: 'Find a quote',
+      active_call_count: 1,
+      created_at: NOW_UTC,
+      updated_at: NOW_UTC,
+    };
+    expect(
+      ListSwarmsResponseSchema.safeParse({ swarms: [entry, entry] }).success,
+    ).toBe(true);
+    expect(
+      ListSwarmsResponseSchema.safeParse({
+        swarms: Array.from({ length: 21 }, () => entry),
+      }).success,
+    ).toBe(false);
   });
 });
