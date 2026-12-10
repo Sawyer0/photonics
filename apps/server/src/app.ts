@@ -124,6 +124,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     inboundRouter: options.inboundRouter,
     ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
     ...(options.hitlEscalator !== undefined ? { hitlEscalator: options.hitlEscalator } : {}),
+    coordinator: options.coordinator,
   });
   registerBrowserTokenRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,

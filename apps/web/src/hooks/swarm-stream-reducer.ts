@@ -84,6 +84,26 @@ export function applyCoordinatorEvent(
       );
       return { ...previous, calls };
     }
+    case 'FACT_CHANGED': {
+      const calls = previous.calls.map((call) => {
+        if (call.target_call_id !== event.target_call_id) {
+          return call;
+        }
+        const facts: Record<string, unknown> = { ...call.facts };
+        if (event.fact_value === null) {
+          delete facts[event.fact_key];
+        } else {
+          facts[event.fact_key] = event.fact_value;
+        }
+        return {
+          ...call,
+          facts,
+          ...(event.caveats !== undefined ? { caveats: event.caveats } : {}),
+          updated_at: event.occurred_at,
+        };
+      });
+      return { ...previous, calls };
+    }
     case 'LOCK_GRANTED': {
       if (previous.blackboard === null) {
         return previous;
@@ -104,6 +124,65 @@ export function applyCoordinatorEvent(
         },
       };
     }
+    case 'LOCK_RENEWED': {
+      if (previous.blackboard === null) {
+        return previous;
+      }
+      return {
+        ...previous,
+        blackboard: {
+          ...previous.blackboard,
+          blackboard_version: event.blackboard_version,
+          lock_state: {
+            status: 'LOCKED',
+            holder_call_id: event.target_call_id,
+            lease_token: event.lease_token,
+            lock_expires_at: event.lock_expires_at,
+          },
+          updated_at: event.occurred_at,
+        },
+      };
+    }
+    case 'LOCK_RELEASED': {
+      if (previous.blackboard === null) {
+        return previous;
+      }
+      return {
+        ...previous,
+        blackboard: {
+          ...previous.blackboard,
+          status: 'ACTIVE',
+          blackboard_version: event.blackboard_version,
+          best_candidate:
+            event.best_candidate !== undefined
+              ? event.best_candidate
+              : previous.blackboard.best_candidate,
+          lock_state: { status: 'UNLOCKED' },
+          updated_at: event.occurred_at,
+        },
+      };
+    }
+    case 'REMOTE_HOLD_STARTED':
+    case 'REMOTE_HOLD_RESUMED': {
+      const nextStatus: CallCheckpoint['status'] =
+        event.type === 'REMOTE_HOLD_STARTED' ? 'ON_REMOTE_HOLD' : 'IN_PROGRESS';
+      const calls: readonly CallCheckpoint[] = previous.calls.map((call) =>
+        call.target_call_id === event.target_call_id
+          ? { ...call, status: nextStatus, updated_at: event.occurred_at }
+          : call,
+      );
+      return { ...previous, calls };
+    }
+    case 'TARGET_OPTED_OUT': {
+      const calls: readonly CallCheckpoint[] = previous.calls.map((call) =>
+        call.target_call_id === event.target_call_id
+          ? { ...call, status: 'DECLINED', updated_at: event.occurred_at }
+          : call,
+      );
+      return { ...previous, calls };
+    }
+    case 'CAMPAIGN_NO_EXACT_MATCH':
+      return previous;
     case 'LOCK_EXPIRED': {
       if (previous.blackboard === null) {
         return previous;

@@ -294,6 +294,124 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
     }
   });
 
+  it('rejects near-miss approval for multi-constraint, terminal, and read-only campaigns', async () => {
+    const harness = await createTestHarness();
+    try {
+      const campaignId = 'cmp_near_reject';
+      await harness.coordinator.createCampaign(makeSpec({
+        campaignId,
+        constraints: [
+          PRICE_LIMIT,
+          { field: 'close_time', operator: 'before', value: '17:00' },
+        ],
+        extractFields: [
+          PRICE_FIELD,
+          { key: 'close_time', required: true, value_format: 'time_24h' },
+        ],
+      }));
+      await harness.coordinator.reportFact({
+        campaignId,
+        targetCallId: `${campaignId}:t1`,
+        facts: { price: 400, close_time: '18:30' },
+      });
+      await harness.coordinator.handleFanInBarrier(campaignId);
+      const nearMisses = await harness.coordinator.listNearMisses(campaignId);
+      expect(nearMisses[0]?.failed_constraint_count).toBe(2);
+      await expect(
+        harness.coordinator.approveNearMiss(
+          campaignId,
+          `${campaignId}:t1`,
+          'price',
+        ),
+      ).rejects.toThrow();
+
+      const readOnlyId = 'cmp_near_readonly';
+      await harness.coordinator.createCampaign({
+        ...makeSpec({
+          campaignId: readOnlyId,
+          constraints: [PRICE_LIMIT],
+          extractFields: [PRICE_FIELD],
+        }),
+        commit_authority: 'READ_ONLY',
+      });
+      await harness.coordinator.reportFact({
+        campaignId: readOnlyId,
+        targetCallId: `${readOnlyId}:t1`,
+        facts: { price: 400 },
+      });
+      await harness.coordinator.handleFanInBarrier(readOnlyId);
+      const readOnlyBlackboard = await harness.coordinator.getBlackboard(
+        readOnlyId,
+      );
+      expect(readOnlyBlackboard.status).toBe('FAILED');
+      await expect(
+        harness.coordinator.approveNearMiss(
+          readOnlyId,
+          `${readOnlyId}:t1`,
+          'price',
+        ),
+      ).rejects.toThrow();
+
+      const cancelledId = 'cmp_near_cancel';
+      await harness.coordinator.createCampaign(makeSpec({
+        campaignId: cancelledId,
+        constraints: [PRICE_LIMIT],
+        extractFields: [PRICE_FIELD],
+      }));
+      await harness.coordinator.reportFact({
+        campaignId: cancelledId,
+        targetCallId: `${cancelledId}:t1`,
+        facts: { price: 400 },
+      });
+      await harness.coordinator.handleFanInBarrier(cancelledId);
+      await harness.coordinator.cancelCampaign(cancelledId, 'test cancel');
+      await expect(
+        harness.coordinator.approveNearMiss(
+          cancelledId,
+          `${cancelledId}:t1`,
+          'price',
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('completes INFO_ONLY with near misses exposed and no approval path', async () => {
+    const harness = await createTestHarness();
+    try {
+      const campaignId = 'cmp_near_info';
+      await harness.coordinator.createCampaign({
+        ...makeSpec({
+          campaignId,
+          constraints: [PRICE_LIMIT],
+          extractFields: [PRICE_FIELD],
+        }),
+        fan_in_mode: 'INFO_ONLY',
+      });
+      await harness.coordinator.reportFact({
+        campaignId,
+        targetCallId: `${campaignId}:t1`,
+        facts: { price: 400 },
+      });
+      const blackboard = await harness.coordinator.handleFanInBarrier(
+        campaignId,
+      );
+      expect(blackboard.status).toBe('FAILED');
+      const nearMisses = await harness.coordinator.listNearMisses(campaignId);
+      expect(nearMisses).toHaveLength(1);
+      await expect(
+        harness.coordinator.approveNearMiss(
+          campaignId,
+          `${campaignId}:t1`,
+          'price',
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await harness.close();
+    }
+  });
+
   it('exposes replayable near misses through the campaign API', async () => {
     const server = await setupServer();
     try {

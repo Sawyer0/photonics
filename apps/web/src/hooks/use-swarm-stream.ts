@@ -2,6 +2,7 @@ import type {
   CallCheckpoint,
   CampaignSpec,
   CoordinatorEvent,
+  NearMissSummary,
   SharedBlackboard,
 } from '@swarm-voice/contracts';
 import type { SwarmClient } from '@swarm-voice/sdk';
@@ -20,6 +21,7 @@ export interface SwarmStreamState {
   readonly spec: CampaignSpec | null;
   readonly calls: readonly CallCheckpoint[];
   readonly pendingHitl: readonly HitlPrompt[];
+  readonly nearMisses: readonly NearMissSummary[];
   readonly events: readonly CoordinatorEvent[];
   readonly transcriptsByCall: Readonly<Record<string, readonly TranscriptLine[]>>;
   readonly connected: boolean;
@@ -42,6 +44,7 @@ export function useSwarmStream(
 ): SwarmStreamState {
   const [projection, setProjection] = useState<SwarmStreamProjection>(EMPTY_PROJECTION);
   const [spec, setSpec] = useState<CampaignSpec | null>(null);
+  const [nearMisses, setNearMisses] = useState<readonly NearMissSummary[]>([]);
   const [events, setEvents] = useState<readonly CoordinatorEvent[]>([]);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +68,7 @@ export function useSwarmStream(
         return;
       }
       setSpec(snapshot.spec);
+      setNearMisses(snapshot.near_misses);
       setEvents(snapshot.events.slice(0, MAX_TIMELINE_EVENTS));
       const answeredKeys = new Set(Object.keys(snapshot.blackboard.verified_user_facts));
       const pendingByHash = new Map<string, HitlPrompt>();
@@ -105,6 +109,7 @@ export function useSwarmStream(
     if (client === null || campaignId === null) {
       setProjection(EMPTY_PROJECTION);
       setSpec(null);
+      setNearMisses([]);
       setEvents([]);
       setConnected(false);
       return;
@@ -119,6 +124,9 @@ export function useSwarmStream(
       }
       wsEventCountRef.current += 1;
       setEvents((prev) => [event, ...prev].slice(0, MAX_TIMELINE_EVENTS));
+      if (event.type === 'CAMPAIGN_NO_EXACT_MATCH') {
+        setNearMisses(event.near_misses);
+      }
       setProjection((prev) => applyCoordinatorEvent(prev, event));
     };
 
@@ -169,6 +177,7 @@ export function useSwarmStream(
     spec,
     calls: projection.calls,
     pendingHitl: projection.pendingHitl,
+    nearMisses,
     events,
     transcriptsByCall: projection.transcriptsByCall,
     connected,

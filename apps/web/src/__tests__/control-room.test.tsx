@@ -6,6 +6,7 @@ import { BrowserLinePanel } from '../components/BrowserLinePanel';
 import { CallCard } from '../components/CallCard';
 import { HitlInbox } from '../components/HitlInbox';
 import { LaunchBar } from '../components/LaunchBar';
+import { NearMissCard } from '../components/NearMissCard';
 import { SwarmControlRoom } from '../components/SwarmControlRoom';
 import { UI_STRINGS } from '../strings';
 
@@ -33,6 +34,78 @@ describe('LaunchBar', () => {
   });
 });
 
+describe('NearMissCard', () => {
+  it('renders ranked near misses and approves a single violated constraint', () => {
+    const onApprove = vi.fn();
+    render(
+      <NearMissCard
+        nearMisses={[
+          {
+            target_call_id: 'call-1',
+            target_name: 'Shop 1',
+            failed_constraint_count: 1,
+            normalized_violation_sum: 0.25,
+            violations: [
+              {
+                field: 'price',
+                operator: 'lte',
+                expected: 300,
+                actual: 375,
+                delta: 0.25,
+              },
+            ],
+            facts: { price: 375 },
+            caveats: [],
+          },
+        ]}
+        approvalEnabled
+        approvingCallId={null}
+        onApprove={onApprove}
+      />,
+    );
+    expect(screen.getByText('Shop 1')).toBeInTheDocument();
+    expect(
+      screen.getByText(UI_STRINGS.nearMissFailedConstraints(1)),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: UI_STRINGS.nearMissApprove }),
+    );
+    expect(onApprove).toHaveBeenCalledWith('call-1', 'price');
+  });
+
+  it('hides the approve button when approval is not enabled', () => {
+    render(
+      <NearMissCard
+        nearMisses={[
+          {
+            target_call_id: 'call-1',
+            target_name: 'Shop 1',
+            failed_constraint_count: 1,
+            normalized_violation_sum: 0.25,
+            violations: [
+              {
+                field: 'price',
+                operator: 'lte',
+                expected: 300,
+                actual: 375,
+                delta: 0.25,
+              },
+            ],
+            facts: { price: 375 },
+            caveats: [],
+          },
+        ]}
+        approvalEnabled={false}
+        approvingCallId={null}
+        onApprove={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: UI_STRINGS.nearMissApprove }),
+    ).toBeNull();
+  });
+});
+
 describe('BlackboardHeader', () => {
   it('renders blackboard version, lock status role, and best candidate', () => {
     const blackboard: SharedBlackboard = {
@@ -45,6 +118,7 @@ describe('BlackboardHeader', () => {
         target_name: 'AutoGlass Pro',
         score: 95,
         facts: { quote_usd: 280 },
+        caveats: [],
         updated_at: '2026-12-02T12:00:00Z',
       },
       lock_state: {
@@ -87,6 +161,7 @@ describe('CallCard', () => {
       target_phone: 'client:browser-line-1',
       status: 'IN_PROGRESS',
       counterparty_type: 'HUMAN',
+      caveats: [],
       attempt_count: 1,
       last_blackboard_version: 4,
       facts: { quote_usd: 280 },
@@ -235,6 +310,7 @@ describe('SwarmControlRoom', () => {
           updated_at: '2026-12-02T12:00:00.000Z',
         },
         calls: [],
+        near_misses: [],
         events: [],
       })),
       subscribe: vi.fn(() => mockHandle),

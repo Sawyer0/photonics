@@ -82,6 +82,15 @@ export const UI_STRINGS = {
   streamConnected: 'LIVE',
   streamDisconnected: 'OFFLINE',
 
+  nearMissSectionTitle: 'Near-Miss Offers',
+  noNearMisses: 'No partial offers waiting for review.',
+  nearMissFailedConstraints: (count: number) =>
+    `${count} failed ${count === 1 ? 'constraint' : 'constraints'}`,
+  nearMissDeltaLabel: 'Violation',
+  nearMissApprove: 'Relax Constraint',
+  nearMissApproving: 'Relaxing...',
+  nearMissApproveFailedError: 'Failed to approve near-miss relaxation',
+
   registerBrowserLineFailedError: 'Failed to register browser line',
   cancelSwarmFailedError: 'Failed to cancel swarm',
   takeoverCallFailedError: 'Failed to take over call',

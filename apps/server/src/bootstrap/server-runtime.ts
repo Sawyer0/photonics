@@ -12,6 +12,7 @@ import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
+import { OutboxRepo } from '../infra/db/repositories/outbox.repo.js';
 import { SqliteClient } from '../infra/db/sqlite-client.js';
 import { GeminiProvider } from '../infra/llm/gemini-provider.js';
 import type { LlmGateway } from '../infra/llm/llm-gateway.js';
@@ -27,6 +28,7 @@ import { SmsFactParser } from '../modules/channel-router/sms-fact-parser.js';
 import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
 import { EventBus } from '../modules/coordinator/event-bus.js';
+import { OwnerVoiceNotifier } from '../modules/coordinator/owner-voice-notifier.js';
 import { GoalCompilerService } from '../modules/goal-compiler/goal-compiler.service.js';
 import { HitlEscalatorService } from '../modules/hitl-escalator/hitl-escalator.service.js';
 import { PluginRegistry } from '../modules/plugins/plugin-registry.js';
@@ -142,6 +144,30 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     pluginRegistry,
   });
   const signatureVerifier = createTwilioSignatureVerifier(twilioConfig.authToken);
+  const ownerVoiceNotifier = new OwnerVoiceNotifier({
+    db,
+    clock,
+    outboxRepo: new OutboxRepo(),
+    publicBaseUrl: config.PUBLIC_BASE_URL,
+    twilioFromNumber: twilioConfig.fromNumber,
+  });
+  eventBus.subscribeAll((event) => {
+    if (event.type !== 'CAMPAIGN_COMPLETED') {
+      return;
+    }
+    void ownerVoiceNotifier
+      .notifyTerminal({
+        campaignId: event.campaign_id,
+        status: event.status,
+        reason: event.reason,
+      })
+      .catch((error: unknown) => {
+        logger.error(
+          { err: error, campaign_id: event.campaign_id },
+          'owner_terminal_notification_failed',
+        );
+      });
+  });
   const webhookIngestor = new WebhookIngestor({
     db,
     clock,

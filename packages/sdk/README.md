@@ -10,6 +10,7 @@ All public campaign-mutation and telephony-action REST endpoints require an
 - `POST /v1/swarms`
 - `POST /v1/swarms/:id/facts`
 - `POST /v1/swarms/:id/approval`
+- `POST /v1/swarms/:id/near-miss-approval`
 - `POST /v1/swarms/:id/calls/:callId/takeover`
 - `POST /v1/swarms/:id/cancel`
 
@@ -28,6 +29,19 @@ All public campaign-mutation and telephony-action REST endpoints require an
 
 `SwarmClient` automatically generates a stable UUID `Idempotency-Key` per
 logical mutation call (`createSwarm`, `injectFacts`, `takeoverCall`,
-`approveCandidate`, `cancelSwarm`). For application-level retries after an
+`approveCandidate`, `approveNearMiss`, `cancelSwarm`). For application-level retries after an
 uncertain network response, pass `{ idempotencyKey }` in the method options so
 the retry reuses the original key.
+
+## Near-Miss Review
+
+`getSwarm()` returns the ranked `near_misses` for a campaign that finished
+without an exact match. Each entry carries `failed_constraint_count`,
+`normalized_violation_sum`, and per-constraint `violations`.
+
+`approveNearMiss(campaignId, targetCallId, constraintField)` relaxes exactly one
+named constraint for one near-miss offer and schedules an immediate hydrated
+callback. The server rejects the request unless the campaign is active, is not
+`READ_ONLY` or `INFO_ONLY`, and the named constraint is the offer's only failed
+constraint. SMS approval is accepted only when
+`NEAR_MISS_SMS_APPROVAL_ENABLED` is on and the message carries the campaign PIN.

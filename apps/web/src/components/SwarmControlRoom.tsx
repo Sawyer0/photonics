@@ -14,6 +14,7 @@ import { CallCard } from './CallCard';
 import { EventTimeline } from './EventTimeline';
 import { HitlInbox } from './HitlInbox';
 import { LaunchBar } from './LaunchBar';
+import { NearMissCard } from './NearMissCard';
 
 export function SwarmControlRoom() {
   const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey());
@@ -22,6 +23,9 @@ export function SwarmControlRoom() {
   const [cancelling, setCancelling] = useState(false);
   const [takingOverCallId, setTakingOverCallId] = useState<string | null>(null);
   const [approvingCandidate, setApprovingCandidate] = useState(false);
+  const [approvingNearMissCallId, setApprovingNearMissCallId] = useState<
+    string | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const client = useMemo(
@@ -125,6 +129,30 @@ export function SwarmControlRoom() {
     [client, campaignId, stream],
   );
 
+  const handleApproveNearMiss = useCallback(
+    (targetCallId: string, constraintField: string) => {
+      if (client === null || campaignId === null) {
+        return;
+      }
+      setApprovingNearMissCallId(targetCallId);
+      setActionError(null);
+      void client
+        .approveNearMiss(campaignId, targetCallId, constraintField)
+        .then(() => stream.refresh())
+        .catch((err: unknown) => {
+          setActionError(
+            err instanceof Error
+              ? err.message
+              : UI_STRINGS.nearMissApproveFailedError,
+          );
+        })
+        .finally(() => {
+          setApprovingNearMissCallId(null);
+        });
+    },
+    [client, campaignId, stream],
+  );
+
   const apiKeyReady = apiKey.trim().length > 0;
 
   return (
@@ -213,6 +241,18 @@ export function SwarmControlRoom() {
           approving={approvingCandidate}
           onCancelSwarm={handleCancelSwarm}
           onApproveCandidate={handleApproveCandidate}
+        />
+
+        <NearMissCard
+          nearMisses={stream.nearMisses}
+          approvalEnabled={
+            stream.blackboard?.status === 'ACTIVE' &&
+            stream.spec !== null &&
+            stream.spec.fan_in_mode !== 'INFO_ONLY' &&
+            stream.spec.commit_authority !== 'READ_ONLY'
+          }
+          approvingCallId={approvingNearMissCallId}
+          onApprove={handleApproveNearMiss}
         />
 
         <div className="grid gap-4 lg:grid-cols-12">

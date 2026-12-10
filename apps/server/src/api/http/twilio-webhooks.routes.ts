@@ -10,6 +10,8 @@ import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import type { InboundRouter } from '../../modules/channel-router/inbound-router.js';
 import type { WebhookIngestor } from '../../modules/channel-router/webhook-ingestor.js';
 import type { HitlEscalatorService } from '../../modules/hitl-escalator/hitl-escalator.service.js';
+import type { SwarmCoordinator } from '../../modules/coordinator/swarm-coordinator.js';
+import { buildTerminalCallSummary } from '../../modules/channel-router/terminal-call-summary.js';
 
 const EmptyTwiml = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 
@@ -67,6 +69,19 @@ const HitlParamsSchema = z.object({
   campaignId: z.string().min(1),
 });
 
+const TerminalParamsSchema = z.object({
+  campaignId: z.string().min(1),
+});
+
+function escapeXmlText(value: string): string {
+  return value
+    .replace(/&/gu, '&amp;')
+    .replace(/</gu, '&lt;')
+    .replace(/>/gu, '&gt;')
+    .replace(/"/gu, '&quot;')
+    .replace(/'/gu, '&apos;');
+}
+
 function extractStringParams(body: unknown): Record<string, string> {
   const parsed = TwilioBodySchema.safeParse(body);
   if (!parsed.success) {
@@ -110,6 +125,7 @@ export interface TwilioWebhookRoutesOptions {
   readonly inboundRouter: InboundRouter;
   readonly actorRegistry?: ActorRegistry;
   readonly hitlEscalator?: HitlEscalatorService;
+  readonly coordinator?: SwarmCoordinator;
   readonly conversationRelayWsUrl?: string;
 }
 
@@ -233,6 +249,38 @@ export function registerTwilioWebhookRoutes(
       await options.hitlEscalator.handleUserAnswered(parsedParams.campaignId, {});
     }
     return reply.status(200).type('application/xml').send(EmptyTwiml);
+  });
+
+  app.post('/twiml/terminal/:campaignId', async (request, reply) => {
+    verifySignatureOrThrow(
+      request,
+      options.publicBaseUrl,
+      options.signatureVerifier,
+    );
+    const { campaignId } = TerminalParamsSchema.parse(request.params);
+    let summary = 'Your campaign finished. Details are in the Control Room.';
+    if (options.coordinator !== undefined) {
+      try {
+        const blackboard = await options.coordinator.getBlackboard(campaignId);
+        const spec = await options.coordinator.getCampaignSpec(campaignId);
+        const nearMisses = await options.coordinator.listNearMisses(campaignId);
+        const replayed = await options.coordinator.replayCampaign(campaignId);
+        summary = buildTerminalCallSummary({
+          status: blackboard.status,
+          fanInMode: spec.fan_in_mode,
+          bestCandidateName:
+            blackboard.best_candidate?.target_name ?? null,
+          confirmationRef: replayed.winner_call_id,
+          nearMisses,
+        });
+      } catch {
+        summary = 'Your campaign finished. Details are in the Control Room.';
+      }
+    }
+    const twiml =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      `<Response><Say>${escapeXmlText(summary)}</Say><Hangup/></Response>`;
+    return reply.status(200).type('application/xml').send(twiml);
   });
 
   app.post('/v1/webhooks/twilio/sms', async (request, reply) => {

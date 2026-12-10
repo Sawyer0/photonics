@@ -12,6 +12,7 @@ export type VoiceEffectType = z.infer<typeof VoiceEffectTypeSchema>;
 export const ONE_ATTEMPT_EFFECTS: ReadonlySet<VoiceEffectType> = new Set([
   "DIAL_OWNER_VERIFICATION",
   "DIAL_USER_HITL",
+  "DIAL_TERMINAL_OWNER",
 ]);
 
 export const DialConferenceTargetPayloadSchema = z.object({
