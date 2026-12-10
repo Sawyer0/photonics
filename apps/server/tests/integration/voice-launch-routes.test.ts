@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { CommandInboxRepo } from '../../src/infra/db/repositories/command-inbox.repo.js';
 import { OutboxRepo } from '../../src/infra/db/repositories/outbox.repo.js';
 import { VoiceLaunchService } from '../../src/modules/coordinator/voice-launch.js';
@@ -89,6 +90,67 @@ describe('Voice launch verification routes', () => {
       expect(actionRes.statusCode).toBe(200);
       expect(actionRes.body).toContain('Your campaign PIN is 4 3 2 1');
       expect(onLaunchConfirmed).toHaveBeenCalledTimes(1);
+    } finally {
+      await server.close();
+      await harness.close();
+    }
+  });
+
+  it('records an unanswered verification as failed without retrying', async () => {
+    const harness = await import('../harness/test-harness.js').then((m) =>
+      m.createTestHarness(),
+    );
+    const inboxRepo = new CommandInboxRepo();
+    const voiceLaunchService = new VoiceLaunchService({
+      db: harness.db,
+      inboxRepo,
+      outboxRepo: new OutboxRepo(),
+      clock: harness.clock,
+      onLaunchConfirmed: async () => ({}),
+    });
+    await harness.coordinator.createCampaign(makeSpec());
+    await voiceLaunchService.submitVoiceLaunchIntent({
+      intentId: 'intent-2',
+      idempotencyKey: 'idem-route-2',
+      spec: makeSpec(),
+      ownerPhone: '+15559990000',
+      fromNumber: '+15550001111',
+      twimlUrl: 'https://example.ngrok.io/twiml/voice-launch/intent-2',
+      statusCallbackUrl:
+        'https://example.ngrok.io/v1/webhooks/twilio/voice-launch-status/intent-2',
+    });
+    const server = await setupServer({ voiceLaunchService });
+    try {
+      const statusParams = { CallStatus: 'no-answer', CallSid: 'CA_verify_2' };
+      const res = await server.app.inject({
+        method: 'POST',
+        url: '/v1/webhooks/twilio/voice-launch-status/intent-2',
+        headers: {
+          'x-twilio-signature': signTwilioParams(
+            '/v1/webhooks/twilio/voice-launch-status/intent-2',
+            statusParams,
+          ),
+        },
+        payload: statusParams,
+      });
+      expect(res.statusCode).toBe(200);
+      const command = await inboxRepo.getByIdempotencyKey(
+        harness.db,
+        'idem-route-2',
+      );
+      expect(command?.status).toBe('FAILED');
+      const outbox = await harness.db.query<{ effect_type: string }>(
+        'SELECT effect_type FROM effect_outbox',
+      );
+      expect(outbox).toHaveLength(1);
+      const durable = z
+        .array(z.record(z.string(), z.unknown()))
+        .parse(
+          await harness.db.query(
+            'SELECT input_json, result_json, error_message FROM campaign_commands',
+          ),
+        );
+      expect(JSON.stringify(durable)).not.toContain('4321');
     } finally {
       await server.close();
       await harness.close();

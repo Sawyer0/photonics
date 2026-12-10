@@ -147,8 +147,8 @@ export class VoiceLaunchService {
     const nowIso = toUtcIso(this.deps.clock.nowMs());
 
     if (isLiveConfirmation(params.outcome)) {
-      const confirmation = await this.deps.onLaunchConfirmed(parsedIntent.spec);
-      const pin = confirmation?.pin;
+      // Resolve the intent before creating the campaign: both commands share
+      // the campaign queue, and an open intent would block the creation drain.
       await this.deps.db.transaction((tx) =>
         tx.execute(
           `UPDATE campaign_commands
@@ -156,6 +156,37 @@ export class VoiceLaunchService {
                result_json = $1,
                completed_at = $2,
                updated_at = $2
+           WHERE command_id = $3 AND status IN ('PENDING', 'CLAIMED')`,
+          [JSON.stringify({ status: "LAUNCHING" }), nowIso, params.intentId],
+        ),
+      );
+      let confirmation: { readonly pin?: string } | void;
+      try {
+        confirmation = await this.deps.onLaunchConfirmed(parsedIntent.spec);
+      } catch (error: unknown) {
+        await this.deps.db.transaction((tx) =>
+          tx.execute(
+            `UPDATE campaign_commands
+             SET status = 'FAILED',
+                 error_code = 'LAUNCH_FAILED',
+                 error_message = $1,
+                 completed_at = $2,
+                 updated_at = $2
+             WHERE command_id = $3`,
+            [
+              error instanceof Error ? error.message : "Launch failed",
+              nowIso,
+              params.intentId,
+            ],
+          ),
+        );
+        throw error;
+      }
+      const pin = confirmation?.pin;
+      await this.deps.db.transaction((tx) =>
+        tx.execute(
+          `UPDATE campaign_commands
+           SET result_json = $1, updated_at = $2
            WHERE command_id = $3`,
           [
             JSON.stringify({

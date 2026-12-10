@@ -19,6 +19,7 @@ import type {
   LlmStreamChunk,
 } from '../../src/infra/llm/llm-gateway.js';
 import { createLogger } from '../../src/infra/logger.js';
+import { campaignPinDigest } from '../../src/infra/security/campaign-pin.js';
 import { CallActor } from '../../src/modules/call-actor/call-actor.js';
 import type { CoordinatorPort } from '../../src/modules/call-actor/tool-executor.js';
 import { CallbackRecovery } from '../../src/modules/channel-router/callback-recovery.js';
@@ -313,6 +314,69 @@ describe('Inbound triage and voice launcher', () => {
         'SELECT effect_type FROM effect_outbox',
       );
       expect(outboxAfter).toHaveLength(1);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('creates and discovers the campaign only after parallel launch verification', async () => {
+    const harness = await createTestHarness();
+    try {
+      await seedCampaign(harness, 'cmp_rec');
+      const onLaunchConfirmed = vi.fn(async (spec: CampaignSpec) => {
+        const pin = '4321';
+        await harness.coordinator.createCampaign(
+          spec,
+          `voice-launch:${spec.campaign_id}`,
+          spec,
+          campaignPinDigest(spec.campaign_id, pin),
+        );
+        return { pin };
+      });
+      const voiceLaunch = new VoiceLaunchService({
+        db: harness.db,
+        inboxRepo: new CommandInboxRepo(),
+        outboxRepo: new OutboxRepo(),
+        clock: harness.clock,
+        onLaunchConfirmed,
+      });
+      harness.llm.enqueueStructuredResponse({
+        hard_constraints: [],
+        ranking_rules: [],
+        stt_hints: [],
+      });
+      const service = makeService(harness, voiceLaunch);
+      const started = await service.startVoiceLaunch({
+        goal: 'Find two same-day brake quotes',
+        targets: ['browser line 1', '+14155550101'],
+        confirmed: true,
+      });
+      expect(started.accepted).toBe(true);
+      expect(await harness.coordinator.listRecentCampaigns()).toHaveLength(1);
+
+      const commands = await harness.db.query<{ command_id: string }>(
+        "SELECT command_id FROM campaign_commands WHERE command_type = 'VOICE_LAUNCH_INTENT'",
+      );
+      const intentId = commands[0]?.command_id;
+      if (intentId === undefined) { throw new Error('missing intent'); }
+      const verified = await voiceLaunch.handleVerificationOutcome({
+        intentId,
+        outcome: 'CONFIRMED_DTMF_1',
+      });
+      expect(verified.launched).toBe(true);
+      expect(verified.pin).toBe('4321');
+      expect(onLaunchConfirmed).toHaveBeenCalledTimes(1);
+
+      const recent = await harness.coordinator.listRecentCampaigns();
+      expect(recent).toHaveLength(2);
+      const launched = recent.find(
+        (campaign) => campaign.campaign_id !== 'cmp_rec',
+      );
+      if (launched === undefined) { throw new Error('missing campaign'); }
+      const spec = await harness.coordinator.getCampaignSpec(launched.campaign_id);
+      expect(spec.targets).toHaveLength(2);
+      expect(spec.targets[0]?.phone).toBe('client:browser-line-1');
+      expect(spec.targets[1]?.phone).toBe('+14155550101');
     } finally {
       await harness.close();
     }

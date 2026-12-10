@@ -16,7 +16,7 @@ packages/
 
 - **Linearizable Coordination:** `SwarmCoordinator` is the sole writer to `campaigns`, `campaign_events`, and `call_checkpoints`. `COMMIT_LOCK` acquisition and `confirm_commit` use single-statement atomic CAS updates.
 - **Telephony & ConversationRelay:** Outbound targets dial into `<Conference beep="false" waitUrl="" endConferenceOnExit="true">`; the AI `app:` participant joins with `endConferenceOnExit="false"` and streams via Twilio ConversationRelay.
-- **HITL Escalation:** Concurrent missing-fact escalations coalesce via `fact_key_hash` and a per-campaign active-dial mutex, bundling into one SMS if the 14s user ring times out.
+- **HITL Escalation:** Concurrent missing-fact escalations coalesce via `fact_key_hash` and a per-campaign active-dial mutex. Owner contact is voice-only (one call attempt) plus the Control Room; no outbound SMS is sent. Inbound SMS is limited to opt-in near-miss approval when `NEAR_MISS_SMS_APPROVAL_ENABLED=true` and the campaign PIN is valid.
 
 ## Quickstart
 
@@ -55,6 +55,12 @@ docker compose up -d
 pnpm --filter @swarm-voice/server dev
 pnpm --filter @swarm-voice/web dev
 ```
+
+## Deployment Notes
+
+- Cold inbound (triage, campaign PIN verification, callback recovery, voice launch) is verified for **single-instance** operation. Multi-node deployment requires the durable coordinator backplane; until it is configured, run one server process.
+- Migrations are additive and applied by filename: `001_init.sql` is never edited. `004_cold_inbound.sql` adds campaign PIN state and rebuilds `caller_id_routes` with a `route_role` key while preserving existing rows as `COUNTERPARTY`.
+- Campaign PINs are four digits, stored only as SHA-256 digests. Plaintext appears once in the initial `POST /v1/swarms` response (when a user phone is configured) or on the live owner-verification call, never in command or outbox records.
 
 ## Twilio ConversationRelay + ngrok Setup
 
