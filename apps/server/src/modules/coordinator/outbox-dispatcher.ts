@@ -6,22 +6,15 @@ import type {
 import { toUtcIso, type Clock } from "../../infra/clock.js";
 import type { TwilioGateway } from "../../infra/twilio/twilio-gateway.js";
 import {
-  BridgeUserTakeoverPayloadSchema,
-  DialConferenceTargetPayloadSchema,
-  DialOwnerPayloadSchema,
-  DialUserHitlPayloadSchema,
   ONE_ATTEMPT_EFFECTS,
   VoiceEffectTypeSchema,
   type DispatchSummary,
   type ReconcileResult,
   type VoiceEffectType,
 } from "./outbox-schemas.js";
+import { OutboxEffectExecutor } from "./outbox-effect-executor.js";
 
 export {
-  BridgeUserTakeoverPayloadSchema,
-  DialConferenceTargetPayloadSchema,
-  DialOwnerPayloadSchema,
-  DialUserHitlPayloadSchema,
   VoiceEffectTypeSchema,
   type DispatchSummary,
   type ReconcileResult,
@@ -57,11 +50,18 @@ export class OutboxDispatcher {
   private readonly deps: OutboxDispatcherDeps;
   private readonly claimLeaseMs: number;
   private readonly maxAttempts: number;
+  private readonly effectExecutor: OutboxEffectExecutor;
 
   public constructor(deps: OutboxDispatcherDeps) {
     this.deps = deps;
     this.claimLeaseMs = deps.claimLeaseMs ?? 30_000;
     this.maxAttempts = deps.maxAttempts ?? 3;
+    this.effectExecutor = new OutboxEffectExecutor({
+      db: deps.db,
+      outboxRepo: deps.outboxRepo,
+      clock: deps.clock,
+      twilioGateway: deps.twilioGateway,
+    });
   }
 
   public async dispatchPending(limit = 20): Promise<DispatchSummary> {
@@ -82,12 +82,18 @@ export class OutboxDispatcher {
     let failed = 0;
 
     for (const row of claimed) {
-      const outcome = await this.processClaimedRow(row, claimToken);
-      if (outcome === "DISPATCHED") {
-        dispatched += 1;
-      } else if (outcome === "UNRESOLVED") {
-        unresolved += 1;
-      } else {
+      // One bad row must never abort the batch and strand the rest CLAIMED.
+      try {
+        const outcome = await this.processClaimedRow(row, claimToken);
+        if (outcome === "DISPATCHED") {
+          dispatched += 1;
+        } else if (outcome === "UNRESOLVED") {
+          unresolved += 1;
+        } else {
+          failed += 1;
+        }
+      } catch {
+        await this.releaseClaim(row, claimToken);
         failed += 1;
       }
     }
@@ -153,9 +159,10 @@ export class OutboxDispatcher {
     }
 
     try {
-      const providerRef = await this.executeTwilioEffect(
+      const providerRef = await this.effectExecutor.execute(
         effectType,
-        row.payload_json,
+        row,
+        claimToken,
       );
       const nowIso = toUtcIso(this.deps.clock.nowMs());
       await this.deps.db.transaction((tx) =>
@@ -173,6 +180,9 @@ export class OutboxDispatcher {
       if (isOneAttempt || row.attempt_count >= this.maxAttempts) {
         return this.markUnresolved(row, claimToken, message);
       }
+      // Release immediately instead of blocking the row until the claim
+      // lease expires.
+      await this.releaseClaim(row, claimToken);
       return "FAILED";
     }
   }
@@ -237,62 +247,17 @@ export class OutboxDispatcher {
     return "UNRESOLVED";
   }
 
-  private async executeTwilioEffect(
-    effectType: VoiceEffectType,
-    payloadJson: string,
-  ): Promise<string | null> {
-    const raw: unknown = JSON.parse(payloadJson);
-    switch (effectType) {
-      case "DIAL_CONFERENCE_TARGET": {
-        const p = DialConferenceTargetPayloadSchema.parse(raw);
-        const res = await this.deps.twilioGateway.dialConferenceTarget({
-          to: p.to,
-          from: p.from,
-          conferenceName: p.conferenceName,
-          statusCallbackUrl: p.statusCallbackUrl,
-          twimlUrl: p.twimlUrl,
-        });
-        await this.deps.twilioGateway.attachAiParticipant({
-          conferenceName: p.conferenceName,
-          from: p.from,
-          twimlUrl: p.aiTwimlUrl,
-          statusCallbackUrl: p.statusCallbackUrl,
-        });
-        return res.callSid;
-      }
-      case "DIAL_USER_HITL": {
-        const p = DialUserHitlPayloadSchema.parse(raw);
-        const res = await this.deps.twilioGateway.dialUserHitl({
-          to: p.to,
-          from: p.from,
-          twimlUrl: p.twimlUrl,
-          statusCallbackUrl: p.statusCallbackUrl,
-          timeoutSeconds: p.timeoutSeconds,
-        });
-        return res.callSid;
-      }
-      case "DIAL_TERMINAL_OWNER":
-      case "DIAL_OWNER_VERIFICATION": {
-        const p = DialOwnerPayloadSchema.parse(raw);
-        const res = await this.deps.twilioGateway.dialUserHitl({
-          to: p.to,
-          from: p.from,
-          twimlUrl: p.twimlUrl,
-          statusCallbackUrl: p.statusCallbackUrl,
-          timeoutSeconds: 30,
-        });
-        return res.callSid;
-      }
-      case "BRIDGE_USER_TAKEOVER": {
-        const p = BridgeUserTakeoverPayloadSchema.parse(raw);
-        const res = await this.deps.twilioGateway.bridgeUserTakeover({
-          conferenceName: p.conferenceName,
-          userPhone: p.to,
-          from: p.from,
-          statusCallbackUrl: p.statusCallbackUrl,
-        });
-        return res.callSid;
-      }
-    }
+  private async releaseClaim(
+    row: EffectOutboxRow,
+    claimToken: string,
+  ): Promise<void> {
+    const nowIso = toUtcIso(this.deps.clock.nowMs());
+    await this.deps.db.transaction((tx) =>
+      this.deps.outboxRepo.releaseClaim(tx, {
+        effectId: row.effect_id,
+        claimToken,
+        nowIso,
+      }),
+    );
   }
 }

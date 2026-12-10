@@ -53,55 +53,76 @@ export class CommandInboxRepo {
       readonly nowIso: string;
     },
   ): Promise<AcceptCommandResult> {
-    return db.transaction(async (tx) => {
-      const existing = await this.getByIdempotencyKey(tx, params.idempotencyKey);
-      if (existing) {
-        if (existing.request_hash !== params.requestHash) {
-          return { status: "CONFLICT", command: existing };
-        }
-        return { status: "DUPLICATE", command: existing };
+    return db.transaction((tx) => this.acceptCommandTx(tx, params));
+  }
+
+  /**
+   * Accepts a command inside a caller-owned transaction so the command row and
+   * its outbox effects commit atomically.
+   */
+  public async acceptCommandTx(
+    tx: DbTransaction,
+    params: {
+      readonly commandId: string;
+      readonly campaignId: string;
+      readonly commandType: string;
+      readonly idempotencyKey: string;
+      readonly requestHash: string;
+      readonly inputJson: string;
+      readonly nowIso: string;
+    },
+  ): Promise<AcceptCommandResult> {
+    // Serializes campaign_seq allocation per campaign on Postgres. SQLite
+    // already runs transactions one at a time.
+    await this.lockCampaign(tx, params.campaignId);
+
+    const existing = await this.getByIdempotencyKey(tx, params.idempotencyKey);
+    if (existing) {
+      if (existing.request_hash !== params.requestHash) {
+        return { status: "CONFLICT", command: existing };
       }
+      return { status: "DUPLICATE", command: existing };
+    }
 
-      const seqRows = await tx.query<{ next_seq: number }>(
-        `SELECT COALESCE(MAX(campaign_seq), 0) + 1 AS next_seq
-         FROM campaign_commands
-         WHERE campaign_id = $1`,
-        [params.campaignId],
-      );
-      const nextSeq = Number(seqRows[0]?.next_seq ?? 1);
+    const seqRows = await tx.query<{ next_seq: number }>(
+      `SELECT COALESCE(MAX(campaign_seq), 0) + 1 AS next_seq
+       FROM campaign_commands
+       WHERE campaign_id = $1`,
+      [params.campaignId],
+    );
+    const nextSeq = Number(seqRows[0]?.next_seq ?? 1);
 
-      await tx.execute(
-        `INSERT INTO campaign_commands (
-          command_id, campaign_id, command_type, idempotency_key, request_hash,
-          input_json, campaign_seq, status, worker_token, lease_expires_at,
-          attempt_count, result_json, error_code, error_message,
-          created_at, updated_at, completed_at
-        ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, 'PENDING', NULL, NULL, 0,
-          NULL, NULL, NULL, $8, $8, NULL
-        )`,
-        [
-          params.commandId,
-          params.campaignId,
-          params.commandType,
-          params.idempotencyKey,
-          params.requestHash,
-          params.inputJson,
-          nextSeq,
-          params.nowIso,
-        ],
-      );
+    await tx.execute(
+      `INSERT INTO campaign_commands (
+        command_id, campaign_id, command_type, idempotency_key, request_hash,
+        input_json, campaign_seq, status, worker_token, lease_expires_at,
+        attempt_count, result_json, error_code, error_message,
+        created_at, updated_at, completed_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7, 'PENDING', NULL, NULL, 0,
+        NULL, NULL, NULL, $8, $8, NULL
+      )`,
+      [
+        params.commandId,
+        params.campaignId,
+        params.commandType,
+        params.idempotencyKey,
+        params.requestHash,
+        params.inputJson,
+        nextSeq,
+        params.nowIso,
+      ],
+    );
 
-      const inserted = await tx.query<CampaignCommandRow>(
-        "SELECT * FROM campaign_commands WHERE command_id = $1",
-        [params.commandId],
-      );
-      const row = inserted[0];
-      if (!row) {
-        throw new Error(`Failed to read back accepted command ${params.commandId}`);
-      }
-      return { status: "ACCEPTED", command: row };
-    });
+    const inserted = await tx.query<CampaignCommandRow>(
+      "SELECT * FROM campaign_commands WHERE command_id = $1",
+      [params.commandId],
+    );
+    const row = inserted[0];
+    if (!row) {
+      throw new Error(`Failed to read back accepted command ${params.commandId}`);
+    }
+    return { status: "ACCEPTED", command: row };
   }
 
   public async getByIdempotencyKey(
@@ -125,6 +146,7 @@ export class CommandInboxRepo {
     },
   ): Promise<ClaimedCommand | null> {
     return db.transaction(async (tx) => {
+      await this.lockCampaign(tx, params.campaignId);
       const lockClause = tx.dialect === "postgres" ? " FOR UPDATE" : "";
       const leaseRows = await tx.query<CampaignLeaseRow>(
         `SELECT * FROM campaign_leases WHERE campaign_id = $1${lockClause}`,
@@ -267,6 +289,23 @@ export class CommandInboxRepo {
     return res.rowCount === 1;
   }
 
+  public async releaseClaim(
+    tx: DbTransaction,
+    params: {
+      readonly commandId: string;
+      readonly workerToken: string;
+      readonly nowIso: string;
+    },
+  ): Promise<boolean> {
+    const res = await tx.execute(
+      `UPDATE campaign_commands
+       SET status = 'PENDING', worker_token = NULL, lease_expires_at = NULL, updated_at = $1
+       WHERE command_id = $2 AND worker_token = $3 AND status = 'CLAIMED'`,
+      [params.nowIso, params.commandId, params.workerToken],
+    );
+    return res.rowCount === 1;
+  }
+
   public async getCommandById(
     tx: DbTransaction | DbClient,
     commandId: string,
@@ -336,6 +375,16 @@ export class CommandInboxRepo {
     });
   }
 
+  private async lockCampaign(
+    tx: DbTransaction,
+    campaignId: string,
+  ): Promise<void> {
+    if (tx.dialect !== "postgres") {
+      return;
+    }
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [campaignId]);
+  }
+
   private async hasValidLease(
     tx: DbTransaction,
     params: {
@@ -345,12 +394,13 @@ export class CommandInboxRepo {
       readonly nowIso: string;
     },
   ): Promise<boolean> {
+    const lockClause = tx.dialect === "postgres" ? " FOR UPDATE" : "";
     const rows = await tx.query<CampaignLeaseRow>(
       `SELECT * FROM campaign_leases
        WHERE campaign_id = $1
          AND owner_token = $2
          AND fencing_token = $3
-         AND lease_expires_at > $4`,
+         AND lease_expires_at > $4${lockClause}`,
       [params.campaignId, params.workerToken, params.fencingToken, params.nowIso],
     );
     return rows.length === 1;

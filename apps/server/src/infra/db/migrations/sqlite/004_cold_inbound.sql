@@ -4,7 +4,7 @@ ALTER TABLE campaigns ADD COLUMN failed_pin_attempts INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE caller_id_routes_next (
   twilio_number TEXT NOT NULL,
   remote_endpoint TEXT NOT NULL,
-  route_role TEXT NOT NULL,
+  route_role TEXT NOT NULL DEFAULT 'COUNTERPARTY',
   route_kind TEXT NOT NULL,
   campaign_id TEXT NOT NULL REFERENCES campaigns(campaign_id) ON DELETE CASCADE,
   target_call_id TEXT NOT NULL REFERENCES call_checkpoints(target_call_id) ON DELETE CASCADE,

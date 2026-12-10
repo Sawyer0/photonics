@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { toUtcIso, type Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { ScheduledTimerRow, TimerRepo } from '../../infra/db/repositories/timer.repo.js';
@@ -19,6 +20,19 @@ export interface TimerSchedulerOptions {
 }
 
 const DEFAULT_CLAIM_LEASE_MS = 30_000;
+
+const TimerPayloadSchema = z.object({ lease_token: z.string().min(1).optional() });
+
+function leaseTokenFromPayload(payloadJson: string): string | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(payloadJson);
+  } catch {
+    return undefined;
+  }
+  const parsed = TimerPayloadSchema.safeParse(raw);
+  return parsed.success ? parsed.data.lease_token : undefined;
+}
 
 export class TimerScheduler {
   private readonly db: DbClient;
@@ -119,7 +133,9 @@ export class TimerScheduler {
   private async dispatchTimer(timer: ScheduledTimerRow): Promise<void> {
     switch (timer.timer_type) {
       case 'COMMIT_LEASE_EXPIRE': {
-        const leaseToken = timer.timer_id.split(':')[2] ?? '';
+        const leaseToken = leaseTokenFromPayload(timer.payload_json)
+          ?? timer.timer_id.split(':')[2]
+          ?? '';
         await this.coordinator.expireCommitLease(
           timer.campaign_id,
           timer.target_call_id ?? 'unknown',
@@ -128,13 +144,10 @@ export class TimerScheduler {
         return;
       }
       case 'LOCK_EXPIRE': {
-        const payload = JSON.parse(timer.payload_json) as {
-          lease_token?: string;
-        };
         await this.coordinator.expireCommitLease(
           timer.campaign_id,
           timer.target_call_id ?? 'unknown',
-          payload.lease_token ?? '',
+          leaseTokenFromPayload(timer.payload_json) ?? '',
         );
         return;
       }

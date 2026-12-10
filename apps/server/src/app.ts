@@ -27,7 +27,7 @@ import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.j
 import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
 import {
   attachConversationRelayWs,
-  buildWssSignedUrl,
+  buildWssBaseUrl,
   type RelayRehydrationSource,
 } from './api/ws/conversation-relay.ws.js';
 import { registerSwarmEventsWs } from './api/ws/swarm-events.ws.js';
@@ -191,7 +191,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       const rawSig = req.headers['x-twilio-signature'];
       const signature = typeof rawSig === 'string' ? rawSig : undefined;
       const requestUrl = req.url ?? '/';
-      const signedBaseUrl = buildWssSignedUrl(options.config.PUBLIC_BASE_URL, requestUrl);
+      const signedBaseUrl = buildWssBaseUrl(options.config.PUBLIC_BASE_URL);
       const valid =
         signedBaseUrl !== undefined &&
         options.signatureVerifier.verify({

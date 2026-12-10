@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { CallCheckpointSchema } from '@swarm-voice/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { ServerConfig } from '../config.js';
@@ -31,6 +32,7 @@ import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
 import { CallActor } from '../modules/call-actor/call-actor.js';
 import { EventBus } from '../modules/coordinator/event-bus.js';
+import { OutboxDispatcher } from '../modules/coordinator/outbox-dispatcher.js';
 import { InboundTriageService } from '../modules/inbound-triage/inbound-triage.service.js';
 import { VoiceLaunchService } from '../modules/coordinator/voice-launch.js';
 import {
@@ -258,7 +260,11 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
             : {}),
         });
         return { confirmed: true, blackboard };
-      } catch {
+      } catch (error: unknown) {
+        logger.warn(
+          { err: error, campaign_id: input.campaignId, target_call_id: input.targetCallId },
+          'confirm_commit_failed',
+        );
         return { confirmed: false, blackboard: await coordinator.getBlackboard(input.campaignId) };
       }
     },
@@ -355,11 +361,59 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       await coordinator.dialScheduledCallback(timer.campaign_id, timer.target_call_id);
     },
   });
-  setInterval(() => {
+  const outboxDispatcher = new OutboxDispatcher({
+    db,
+    outboxRepo: new OutboxRepo(),
+    clock,
+    twilioGateway,
+    generateToken: () => randomUUID(),
+    reconcileProviderOutcome: async (row) => {
+      const checkpoint =
+        row.target_call_id === null
+          ? null
+          : await checkpointRepo.findById(db, row.target_call_id);
+      if (checkpoint?.twilio_call_sid) {
+        return {
+          status: 'DISPATCHED',
+          providerRef: checkpoint.twilio_call_sid,
+          errorMessage: null,
+        };
+      }
+      return { status: 'UNCERTAIN', providerRef: null, errorMessage: null };
+    },
+    onUnresolvedEffect: (row) => {
+      logger.error(
+        {
+          effect_id: row.effect_id,
+          campaign_id: row.campaign_id,
+          effect_type: row.effect_type,
+        },
+        'outbox_effect_unresolved',
+      );
+    },
+  });
+  let dispatching = false;
+  const outboxInterval = setInterval(() => {
+    if (dispatching) {
+      return;
+    }
+    dispatching = true;
+    void outboxDispatcher
+      .dispatchPending()
+      .catch((error: unknown) => {
+        logger.error({ err: error }, 'outbox_dispatch_failed');
+      })
+      .finally(() => {
+        dispatching = false;
+      });
+  }, 1000);
+  outboxInterval.unref();
+  const actorTickInterval = setInterval(() => {
     for (const actor of actorRegistry.listActors()) {
       actor.tickTimers();
     }
-  }, 1000).unref();
+  }, 1000);
+  actorTickInterval.unref();
 
   const app = await buildApp({
     config,
@@ -422,6 +476,11 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         sendFrame,
         eventBus,
       }),
+  });
+
+  app.addHook('onClose', async () => {
+    clearInterval(outboxInterval);
+    clearInterval(actorTickInterval);
   });
 
   return { app, db, logger, timerScheduler };

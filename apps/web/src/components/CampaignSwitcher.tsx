@@ -3,8 +3,10 @@ import type { SwarmClient } from '@swarm-voice/sdk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { UI_STRINGS } from '../strings';
 
+export type CampaignListClient = Pick<SwarmClient, 'listSwarms'>;
+
 export interface CampaignSwitcherProps {
-  readonly client: SwarmClient | null;
+  readonly client: CampaignListClient | null;
   readonly selectedCampaignId: string | null;
   readonly onSelect: (campaignId: string) => void;
 }

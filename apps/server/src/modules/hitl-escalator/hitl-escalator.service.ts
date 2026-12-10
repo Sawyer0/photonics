@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { CampaignSpecSchema } from '@swarm-voice/contracts';
 import { toUtcIso, type Clock } from '../../infra/clock.js';
 import type { DbClient, DbTransaction } from '../../infra/db/client.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
@@ -207,7 +208,10 @@ export class HitlEscalatorService {
       return { dial, openEscalations, waitingLegs };
     });
 
-    if (state.openEscalations.length === 0 && state.dial?.active_hitl_call_sid === null) {
+    if (
+      state.openEscalations.length === 0 &&
+      (state.dial?.active_hitl_call_sid ?? null) === null
+    ) {
       return;
     }
 
@@ -293,13 +297,16 @@ export class HitlEscalatorService {
     }
 
     const specJson = state.dial?.spec_json;
-    const parsedSpec = specJson
-      ? JSON.parse(specJson) as { hitl_policy?: { user_phone?: string } }
-      : undefined;
-    const userPhone = parsedSpec?.hitl_policy?.user_phone;
-    if (userPhone) {
+    const parsedSpec =
+      specJson === null || specJson === undefined
+        ? undefined
+        : CampaignSpecSchema.safeParse(JSON.parse(specJson));
+    const hasOwnerPhone =
+      parsedSpec?.success === true &&
+      parsedSpec.data.hitl_policy.user_phone !== undefined;
+    if (hasOwnerPhone) {
       this.logger.info(
-        { campaign_id: campaignId, user_phone: userPhone },
+        { campaign_id: campaignId, has_owner_phone: true },
         'hitl_timeout_control_room_only',
       );
     }

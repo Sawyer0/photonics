@@ -1,5 +1,6 @@
 import {
   SharedBlackboardSchema,
+  TERMINAL_CAMPAIGN_STATUSES,
   type CallCheckpoint,
   type CoordinatorEvent,
   type SharedBlackboard,
@@ -139,11 +140,7 @@ export class VerifiedFactsCoordinator {
 
     const blackboard = await this.deps.getBlackboard(campaignId);
     const nowIso = toUtcIso(this.deps.clock.nowMs());
-    const isClosed =
-      blackboard.status === "BOOKED" ||
-      blackboard.status === "COMPLETED" ||
-      blackboard.status === "FAILED" ||
-      blackboard.status === "CANCELLED";
+    const isClosed = TERMINAL_CAMPAIGN_STATUSES.includes(blackboard.status);
     const allCheckpoints = await this.deps.listCallCheckpoints(campaignId);
     const partialWaiters = allCheckpoints.filter(
       (checkpoint) =>

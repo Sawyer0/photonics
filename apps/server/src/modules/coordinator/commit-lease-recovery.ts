@@ -98,10 +98,19 @@ export class CommitLeaseRecovery {
             ? plugin.selectBestCandidate(spec, runnerUps)
             : runnerUps.sort((a, b) => b.score - a.score)[0] ?? null;
 
+        const releasedRow = await this.deps.campaignRepo.releaseCommitLock(tx, {
+          campaignId,
+          holderCallId: row.lock_holder_call_id ?? targetCallId,
+          leaseToken,
+          nowIso,
+        });
+        if (releasedRow === null) {
+          return currentBlackboard;
+        }
         const nextBlackboard = buildSharedBlackboard({
           campaignId,
           status: "ACTIVE",
-          blackboardVersion: row.blackboard_version + 1,
+          blackboardVersion: releasedRow.blackboard_version,
           bestCandidate: runnerUp,
           lockState: { status: "UNLOCKED" },
           verifiedUserFacts: authoritativeFacts,

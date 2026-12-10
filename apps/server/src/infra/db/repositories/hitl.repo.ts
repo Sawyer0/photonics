@@ -1,5 +1,8 @@
 import type { DbTransaction } from "../client.js";
 
+const HITL_OPEN_STATUS_FILTER =
+  "status IN ('PENDING', 'RINGING', 'SMS_SENT', 'AWAITING_ASYNC_REPLY')";
+
 export interface HitlEscalationRow extends Record<string, unknown> {
   readonly escalation_id: string;
   readonly campaign_id: string;
@@ -31,49 +34,51 @@ export class HitlRepo {
       readonly nowIso: string;
     },
   ): Promise<{ readonly escalation: HitlEscalationRow; readonly created: boolean }> {
-    const existing = await tx.query<HitlEscalationRow>(
-      `SELECT * FROM hitl_escalations
-       WHERE campaign_id = $1 AND fact_key_hash = $2
-         AND status IN ('PENDING', 'RINGING', 'SMS_SENT')`,
-      [params.campaignId, params.factKeyHash],
-    );
-    const found = existing[0];
-    if (found) {
-      await tx.execute(
-        `INSERT INTO hitl_escalation_waiters (escalation_id, target_call_id, created_at)
-         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-        [found.escalation_id, params.targetCallId, params.nowIso],
+    const openFilter = HITL_OPEN_STATUS_FILTER;
+    const findOpen = async (): Promise<HitlEscalationRow | undefined> => {
+      const rows = await tx.query<HitlEscalationRow>(
+        `SELECT * FROM hitl_escalations
+         WHERE campaign_id = $1 AND fact_key_hash = $2 AND ${openFilter}
+         ORDER BY created_at ASC
+         LIMIT 1`,
+        [params.campaignId, params.factKeyHash],
       );
-      return { escalation: found, created: false };
-    }
+      return rows[0];
+    };
 
-    await tx.execute(
-      `INSERT INTO hitl_escalations (
-        escalation_id, campaign_id, fact_key_hash, missing_fact_keys_json,
-        status, user_call_sid, ring_started_at, resolved_facts_json, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, 'PENDING', NULL, NULL, NULL, $5, $5)`,
-      [
-        params.escalationId,
-        params.campaignId,
-        params.factKeyHash,
-        params.missingFactKeysJson,
-        params.nowIso,
-      ],
-    );
+    let escalation = await findOpen();
+    let created = false;
+    if (escalation === undefined) {
+      // ON CONFLICT keeps concurrent escalations for the same
+      // (campaign, fact_key_hash) from violating idx_hitl_open_coalesce.
+      const inserted = await tx.execute(
+        `INSERT INTO hitl_escalations (
+          escalation_id, campaign_id, fact_key_hash, missing_fact_keys_json,
+          status, user_call_sid, ring_started_at, resolved_facts_json, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, 'PENDING', NULL, NULL, NULL, $5, $5)
+        ON CONFLICT (campaign_id, fact_key_hash) WHERE ${openFilter} DO NOTHING`,
+        [
+          params.escalationId,
+          params.campaignId,
+          params.factKeyHash,
+          params.missingFactKeysJson,
+          params.nowIso,
+        ],
+      );
+      created = inserted.rowCount === 1;
+      escalation = await findOpen();
+    }
+    if (escalation === undefined) {
+      throw new Error(
+        `Failed to read back open hitl_escalation for campaign ${params.campaignId}`,
+      );
+    }
     await tx.execute(
       `INSERT INTO hitl_escalation_waiters (escalation_id, target_call_id, created_at)
        VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-      [params.escalationId, params.targetCallId, params.nowIso],
+      [escalation.escalation_id, params.targetCallId, params.nowIso],
     );
-    const createdRows = await tx.query<HitlEscalationRow>(
-      "SELECT * FROM hitl_escalations WHERE escalation_id = $1",
-      [params.escalationId],
-    );
-    const row = createdRows[0];
-    if (!row) {
-      throw new Error(`Failed to read back created hitl_escalation ${params.escalationId}`);
-    }
-    return { escalation: row, created: true };
+    return { escalation, created };
   }
 
   public async markRinging(
@@ -135,8 +140,7 @@ export class HitlRepo {
   ): Promise<readonly HitlEscalationRow[]> {
     return tx.query<HitlEscalationRow>(
       `SELECT * FROM hitl_escalations
-       WHERE campaign_id = $1
-         AND status IN ('PENDING', 'RINGING', 'SMS_SENT', 'AWAITING_ASYNC_REPLY')
+       WHERE campaign_id = $1 AND ${HITL_OPEN_STATUS_FILTER}
        ORDER BY created_at ASC`,
       [campaignId],
     );
@@ -187,7 +191,8 @@ export class HitlRepo {
        SET active_hitl_call_sid = $1,
            updated_at = $2
        WHERE campaign_id = $3
-         AND hitl_dial_lease_token = $4`,
+         AND hitl_dial_lease_token = $4
+         AND hitl_dial_expires_at > $2`,
       [params.callSid, params.nowIso, params.campaignId, params.leaseToken],
     );
     return res.rowCount === 1;

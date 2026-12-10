@@ -109,6 +109,11 @@ export class CommandProcessor {
       }
       throw new Error(msg);
     }
+    if (finalRow.status === "CLAIMED") {
+      throw new LockConflictError(
+        `Command ${targetCommandId} is being processed by another worker`,
+      );
+    }
     throw new Error(
       `Command ${targetCommandId} remained in status ${finalRow.status}`,
     );
@@ -174,6 +179,15 @@ export class CommandProcessor {
       const executor =
         this.executors.get(claimed.command.command_id) ?? fallbackExecutor;
       if (!executor) {
+        // Never leave a claimed command orphaned: release it so the campaign
+        // queue can make progress (or another worker can pick it up).
+        await this.db.transaction((tx) =>
+          this.inbox.releaseClaim(tx, {
+            commandId: claimed.command.command_id,
+            workerToken: this.workerToken,
+            nowIso,
+          }),
+        );
         return processed;
       }
 

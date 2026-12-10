@@ -4,6 +4,7 @@ import type { DbClient } from "../../infra/db/client.js";
 import type { CommandInboxRepo } from "../../infra/db/repositories/command-inbox.repo.js";
 import type { OutboxRepo } from "../../infra/db/repositories/outbox.repo.js";
 import { toUtcIso, type Clock } from "../../infra/clock.js";
+import { LockConflictError } from "../../infra/errors.js";
 
 export const VerificationOutcomeSchema = z.enum([
   "CONFIRMED_SPEECH",
@@ -87,7 +88,8 @@ export class VoiceLaunchService {
       spec: params.spec,
     });
 
-      await this.deps.inboxRepo.acceptCommand(this.deps.db, {
+    await this.deps.db.transaction(async (tx) => {
+      const accepted = await this.deps.inboxRepo.acceptCommandTx(tx, {
         commandId: params.intentId,
         campaignId: params.spec.campaign_id,
         commandType: "VOICE_LAUNCH_INTENT",
@@ -96,8 +98,13 @@ export class VoiceLaunchService {
         inputJson: JSON.stringify(intentPayload),
         nowIso,
       });
-
-    await this.deps.db.transaction(async (tx) => {
+      if (accepted.status === "CONFLICT") {
+        throw new LockConflictError(
+          `Idempotency conflict for voice launch ${params.intentId}`,
+        );
+      }
+      // The effect id is deterministic and enqueue is insert-if-absent, so a
+      // duplicate submission never dials the owner twice.
       await this.deps.outboxRepo.enqueue(tx, {
         effectId: verificationEffectId,
         campaignId: params.spec.campaign_id,
@@ -149,8 +156,9 @@ export class VoiceLaunchService {
     if (isLiveConfirmation(params.outcome)) {
       // Resolve the intent before creating the campaign: both commands share
       // the campaign queue, and an open intent would block the creation drain.
-      await this.deps.db.transaction((tx) =>
-        tx.execute(
+      // The guarded update makes concurrent confirmations single-winner.
+      const resolved = await this.deps.db.transaction(async (tx) => {
+        const res = await tx.execute(
           `UPDATE campaign_commands
            SET status = 'COMPLETED',
                result_json = $1,
@@ -158,8 +166,20 @@ export class VoiceLaunchService {
                updated_at = $2
            WHERE command_id = $3 AND status IN ('PENDING', 'CLAIMED')`,
           [JSON.stringify({ status: "LAUNCHING" }), nowIso, params.intentId],
-        ),
-      );
+        );
+        return res.rowCount === 1;
+      });
+      if (!resolved) {
+        const latest = await this.deps.inboxRepo.getCommandById(
+          this.deps.db,
+          params.intentId,
+        );
+        return {
+          intentId: params.intentId,
+          launched: latest?.status === "COMPLETED",
+          reason: "ALREADY_PROCESSED",
+        };
+      }
       let confirmation: { readonly pin?: string } | void;
       try {
         confirmation = await this.deps.onLaunchConfirmed(parsedIntent.spec);
@@ -215,7 +235,7 @@ export class VoiceLaunchService {
              error_message = $1,
              completed_at = $2,
              updated_at = $2
-         WHERE command_id = $3`,
+         WHERE command_id = $3 AND status IN ('PENDING', 'CLAIMED')`,
         [
           `Voice launch not confirmed: ${params.outcome}`,
           nowIso,

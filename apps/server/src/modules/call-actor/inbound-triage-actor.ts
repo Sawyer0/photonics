@@ -29,6 +29,10 @@ import { executeTriageTool } from "./inbound-triage-tools.js";
 
 const MAX_TOOL_ROUNDS = 2;
 const PIN_LENGTH = 4;
+// Only a whole utterance that is a 4-digit PIN counts; ordinary speech such
+// as "we have an opening at 10:30" must still reach the LLM.
+const SPOKEN_PIN_PATTERN =
+  /^\s*(?:my\s+)?(?:pin\s*(?:is)?\s*)?(\d)[\s,.-]*(\d)[\s,.-]*(\d)[\s,.-]*(\d)\s*$/iu;
 const DEFAULT_SILENCE_TIMEOUT_MS = 8000;
 
 export interface InboundTriageActorOptions {
@@ -79,8 +83,14 @@ export class InboundTriageActor implements RebindableRelayActor {
   public isPinVerified(): boolean { return this.pinVerified; }
   public isPinLocked(): boolean { return this.pinLocked; }
   public isRebound(): boolean { return this.delegated !== undefined; }
-  public onAmdHumanDetected(): void {}
+  public onAmdHumanDetected(): void {
+    this.delegated?.onAmdHumanDetected();
+  }
   public tickTimers(): void {
+    if (this.delegated !== undefined) {
+      this.delegated.tickTimers();
+      return;
+    }
     const action = this.watchdog.tick();
     if (action === "PROMPT_CHECK_IN") {
       this.emitText("Are you still there?", true);
@@ -88,7 +98,10 @@ export class InboundTriageActor implements RebindableRelayActor {
       this.emit({ type: "end" });
     }
   }
-  public close(): void {}
+  public close(): void {
+    this.watchdog.cancel();
+    this.delegated?.close();
+  }
 
   public async handleFrame(raw: unknown): Promise<void> {
     const frame: RelayIncomingFrame = parseIncomingRelayFrame(raw);
@@ -174,7 +187,7 @@ export class InboundTriageActor implements RebindableRelayActor {
   private async handlePrompt(voicePrompt: string): Promise<void> {
     this.watchdog.cancel();
     if (!this.pinVerified && !this.pinLocked) {
-      const spokenPin = /(\d)\D*(\d)\D*(\d)\D*(\d)/u.exec(voicePrompt);
+      const spokenPin = SPOKEN_PIN_PATTERN.exec(voicePrompt);
       if (spokenPin !== null) {
         await this.verifyPin(spokenPin.slice(1, 5).join(""));
         return;
@@ -213,6 +226,11 @@ export class InboundTriageActor implements RebindableRelayActor {
           role: "tool",
           content: `${call.tool}: ${result.summary}`,
         });
+        if (this.delegated !== undefined) {
+          // The rebound counterparty actor owns the rest of the conversation.
+          this.watchdog.cancel();
+          return;
+        }
         if (result.endCall) {
           this.emit({ type: "end" });
           return;
@@ -247,10 +265,10 @@ export class InboundTriageActor implements RebindableRelayActor {
       return "No matching campaign; offer to start a new swarm";
     }
     if (view.kind === "AMBIGUOUS") {
-      const names = view.candidates
-        .map((candidate) => candidate.targetName)
-        .join(", ");
-      return `Ask one short disambiguating question; candidates: ${names}`;
+      return (
+        "Ask one short disambiguating question (reference ID, last name, " +
+        "or topic); do not reveal campaign details"
+      );
     }
     if (view.kind === "CLOSED") {
       return "Matched campaign is already closed; give polite closure";

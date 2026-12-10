@@ -59,7 +59,14 @@ export class PinCoordinator {
           };
         }
       }
-      return { verified: false, locked: true };
+      const finalState = await this.deps.campaignRepo.findPinState(
+        tx,
+        campaignId,
+      );
+      return {
+        verified: false,
+        locked: (finalState?.failedAttempts ?? 0) >= MAX_FAILED_ATTEMPTS,
+      };
     });
   }
 }

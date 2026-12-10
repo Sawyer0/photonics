@@ -64,14 +64,7 @@ export class OwnerVoiceNotifier {
         return { enqueued: false, reason: "NO_OWNER_PHONE" };
       }
       const effectId = `terminal_owner_${request.campaignId}`;
-      const existing = await tx.query<{ effect_id: string }>(
-        "SELECT effect_id FROM effect_outbox WHERE effect_id = $1",
-        [effectId],
-      );
-      if (existing.length > 0) {
-        return { enqueued: false, reason: "ALREADY_ENQUEUED" };
-      }
-      await this.deps.outboxRepo.enqueue(tx, {
+      const enqueued = await this.deps.outboxRepo.enqueue(tx, {
         effectId,
         campaignId: request.campaignId,
         targetCallId: null,
@@ -87,7 +80,9 @@ export class OwnerVoiceNotifier {
         }),
         nowIso: toUtcIso(this.deps.clock.nowMs()),
       });
-      return { enqueued: true, reason: "ENQUEUED" };
+      return enqueued
+        ? { enqueued: true, reason: "ENQUEUED" }
+        : { enqueued: false, reason: "ALREADY_ENQUEUED" };
     });
   }
 }

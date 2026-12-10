@@ -127,7 +127,7 @@ export class CommitLeaseRelease {
             await this.deps.timerRepo.cancelByType(
               tx,
               params.campaignId,
-              "LOCK_EXPIRE",
+              "COMMIT_LEASE_EXPIRE",
             );
             const spec = CampaignSpecSchema.parse(
               JSON.parse(existingRow.spec_json),
@@ -199,6 +199,7 @@ export class CommitLeaseRelease {
               lease_token: params.leaseToken,
               reason: params.reason,
               blackboard_version: nextBlackboard.blackboard_version,
+              best_candidate: nextBlackboard.best_candidate,
               occurred_at: nowIso,
             };
             releaseEvent = event;

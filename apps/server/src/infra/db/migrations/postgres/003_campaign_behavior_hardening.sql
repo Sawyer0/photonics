@@ -1,8 +1,8 @@
-ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS lock_acquired_at TIMESTAMPTZ;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS lock_acquired_at TEXT;
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS twilio_from_number TEXT;
-ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS near_misses_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS near_misses_json TEXT NOT NULL DEFAULT '[]';
 
-ALTER TABLE call_checkpoints ADD COLUMN IF NOT EXISTS caveats_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE call_checkpoints ADD COLUMN IF NOT EXISTS caveats_json TEXT NOT NULL DEFAULT '[]';
 
 ALTER TABLE suppressions ADD COLUMN IF NOT EXISTS campaign_id TEXT;
 

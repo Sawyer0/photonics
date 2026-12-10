@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import {
   SharedBlackboardSchema,
   type CoordinatorEvent,
   type SharedBlackboard,
 } from "@swarm-voice/contracts";
+import { randomUUID } from "node:crypto";
 import { toUtcIso } from "../../infra/clock.js";
 import { buildSharedBlackboard } from "./blackboard-builder.js";
 import { CampaignEventStore } from "./campaign-event-store.js";
@@ -137,13 +137,13 @@ export class CommitLeaseLifecycle {
             await this.deps.timerRepo.cancelByType(
               tx,
               params.campaignId,
-              "LOCK_EXPIRE",
+              "COMMIT_LEASE_EXPIRE",
             );
             await this.deps.timerRepo.schedule(tx, {
               timer_id: randomUUID(),
               campaign_id: params.campaignId,
               target_call_id: params.targetCallId,
-              timer_type: "LOCK_EXPIRE",
+              timer_type: "COMMIT_LEASE_EXPIRE",
               payload_json: JSON.stringify({
                 lease_token: params.leaseToken,
                 holder_call_id: params.targetCallId,

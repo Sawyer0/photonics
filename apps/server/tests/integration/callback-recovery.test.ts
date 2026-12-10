@@ -210,6 +210,35 @@ describe('CallbackRecovery', () => {
     }
   });
 
+  it('does not bind an unverified caller with no hints to an active campaign', async () => {
+    const harness = await createTestHarness();
+    try {
+      await harness.coordinator.createCampaign(
+        makeSpec('cmp_cb1', 'Collect a brake quote'),
+      );
+      await seedRoute(harness, 'cmp_cb1', 'cmp_cb1:t1');
+      const unknownCaller = '+15550009999';
+      const result = await makeRecovery(harness).recover({
+        twilioNumber: TWILIO_NUMBER,
+        callerNumber: unknownCaller,
+        hints: {},
+      });
+      expect(result.kind).toBe('NONE');
+      const bound = await harness.db.transaction((tx) =>
+        new RoutingRepo().findActiveRoutes(
+          tx,
+          TWILIO_NUMBER,
+          unknownCaller,
+          'voice',
+          '2026-12-02T12:00:00.000Z',
+        ),
+      );
+      expect(bound).toHaveLength(0);
+    } finally {
+      await harness.close();
+    }
+  });
+
   it('gives closure for a booked campaign reached on an alternate line without reopening it', async () => {
     const harness = await createTestHarness();
     try {

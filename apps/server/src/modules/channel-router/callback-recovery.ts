@@ -2,6 +2,7 @@ import {
   CallCheckpointSchema,
   CampaignSpecSchema,
   SharedBlackboardSchema,
+  TERMINAL_CAMPAIGN_STATUSES,
   type CallCheckpoint,
   type CampaignStatus,
   type SharedBlackboard,
@@ -13,13 +14,6 @@ import type { CheckpointRepo } from "../../infra/db/repositories/checkpoint.repo
 import type { RoutingRepo } from "../../infra/db/repositories/routing.repo.js";
 
 const RECENT_CALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-const TERMINAL_CAMPAIGN_STATUSES: ReadonlySet<CampaignStatus> = new Set([
-  "BOOKED",
-  "COMPLETED",
-  "CANCELLED",
-  "FAILED",
-]);
 
 export interface CallbackHint {
   readonly contactName?: string;
@@ -131,6 +125,11 @@ export class CallbackRecovery {
     const nowIso = toUtcIso(nowMs);
     const recentCutoffMs = nowMs - RECENT_CALLBACK_WINDOW_MS;
 
+    const hasAnyHint =
+      params.hints.contactName !== undefined ||
+      params.hints.referenceId !== undefined ||
+      params.hints.topic !== undefined;
+
     const matches = await this.deps.db.transaction(async (tx) => {
       const routes = await this.deps.routingRepo.findRoutesByTwilioNumber(
         tx,
@@ -140,7 +139,11 @@ export class CallbackRecovery {
       const results: MatchedCallback[] = [];
       const seenTargets = new Set<string>();
       for (const route of routes) {
-        if (seenTargets.has(route.target_call_id)) {
+        if (
+          route.route_role !== "COUNTERPARTY" ||
+          route.expires_at <= nowIso ||
+          seenTargets.has(route.target_call_id)
+        ) {
           continue;
         }
         const campaignRow = await this.deps.campaignRepo.findById(
@@ -157,9 +160,18 @@ export class CallbackRecovery {
         const blackboard = SharedBlackboardSchema.parse(
           JSON.parse(campaignRow.blackboard_json),
         );
-        const isTerminal = TERMINAL_CAMPAIGN_STATUSES.has(blackboard.status);
+        const isTerminal = TERMINAL_CAMPAIGN_STATUSES.includes(blackboard.status);
         const updatedMs = Date.parse(campaignRow.updated_at);
         if (isTerminal && (!Number.isFinite(updatedMs) || updatedMs < recentCutoffMs)) {
+          continue;
+        }
+        // Without a hint or a matching caller number there is nothing that
+        // verifies the caller, so never bind them to an active campaign.
+        if (
+          !isTerminal &&
+          !hasAnyHint &&
+          route.remote_endpoint !== params.callerNumber
+        ) {
           continue;
         }
         const checkpoint = CallCheckpointSchema.parse(
@@ -205,7 +217,7 @@ export class CallbackRecovery {
     if (single === undefined) {
       return { kind: "NONE", candidates: [] };
     }
-    if (TERMINAL_CAMPAIGN_STATUSES.has(single.blackboard.status)) {
+    if (TERMINAL_CAMPAIGN_STATUSES.includes(single.blackboard.status)) {
       return {
         kind: "CLOSED",
         candidates: [single.hint],

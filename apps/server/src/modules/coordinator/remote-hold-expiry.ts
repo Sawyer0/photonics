@@ -18,8 +18,6 @@ export async function expireRemoteHoldOnTimeout(
   campaignId: string,
   targetCallId: string,
 ): Promise<RemoteHoldResult> {
-  let retryAnchor: CallCheckpoint["resume_anchor"] = null;
-  let shouldRetry = false;
   const result = await deps.commandProcessor.execute(
     {
       campaignId,
@@ -49,14 +47,10 @@ export async function expireRemoteHoldOnTimeout(
         if (checkpoint.status !== "ON_REMOTE_HOLD") {
           return currentBlackboard;
         }
-        shouldRetry = checkpoint.attempt_count < deps.maxCallAttempts;
-        if (shouldRetry) {
-          retryAnchor = checkpoint.resume_anchor;
-          await deps.timerRepo.cancelByCallAndType(
-            tx,
-            targetCallId,
-            "REMOTE_HOLD_TIMEOUT",
-          );
+        if (checkpoint.attempt_count < deps.maxCallAttempts) {
+          // Keep the timeout timer until the retry callback is durably
+          // scheduled; a crash or replay re-runs this command instead of
+          // stranding the call on hold with no timer.
           return currentBlackboard;
         }
         const nextCheckpoint: CallCheckpoint = {
@@ -88,14 +82,28 @@ export async function expireRemoteHoldOnTimeout(
       return { blackboard };
     },
   );
-  if (shouldRetry) {
+  const checkpointRow = await deps.checkpointRepo.findById(
+    deps.db,
+    targetCallId,
+  );
+  const checkpoint =
+    checkpointRow === null
+      ? null
+      : CallCheckpointSchema.parse(JSON.parse(checkpointRow.checkpoint_json));
+  if (
+    checkpoint !== null &&
+    checkpoint.status === "ON_REMOTE_HOLD" &&
+    checkpoint.attempt_count < deps.maxCallAttempts
+  ) {
     const delaySec = deps.retryBaseSec ?? 60;
     await deps.scheduleCallback({
       campaignId,
       targetCallId,
       fireAtIso: isoAfterSeconds(deps.clock, delaySec),
       reason: "REMOTE_HOLD_TIMEOUT",
-      ...(retryAnchor !== null ? { resumeAnchor: retryAnchor } : {}),
+      ...(checkpoint.resume_anchor !== null
+        ? { resumeAnchor: checkpoint.resume_anchor }
+        : {}),
     });
   }
   return result;

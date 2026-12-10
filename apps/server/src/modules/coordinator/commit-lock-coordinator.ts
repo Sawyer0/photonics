@@ -178,7 +178,7 @@ export class CommitLockCoordinator {
     return this.deps.commandProcessor.execute(
       {
         campaignId: params.campaignId,
-        commandType: "REQUEST_COMMIT_LOCK",
+        commandType: "CONFIRM_COMMIT",
         input: params,
       },
       async () => {

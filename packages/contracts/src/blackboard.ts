@@ -22,6 +22,14 @@ export const CampaignStatusSchema = z.enum([
 ]);
 export type CampaignStatus = z.infer<typeof CampaignStatusSchema>;
 
+/** Statuses after which a campaign accepts no further conversation. */
+export const TERMINAL_CAMPAIGN_STATUSES: readonly CampaignStatus[] = [
+  'BOOKED',
+  'COMPLETED',
+  'CANCELLED',
+  'FAILED',
+];
+
 export const BestCandidateSchema = z.object({
   target_call_id: z.string().min(1),
   target_name: z.string().min(1),

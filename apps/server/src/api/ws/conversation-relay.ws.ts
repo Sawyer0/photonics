@@ -64,17 +64,17 @@ export interface ConversationRelayWsOptions {
   readonly createCounterpartyActor?: CounterpartyActorFactory;
 }
 
-export function buildWssSignedUrl(
-  publicBaseUrl: string, requestUrl: string,
-): string | undefined {
+/**
+ * Converts the public HTTP base URL into its `wss://` equivalent. The request
+ * path is appended later by the signature verifier, exactly once.
+ */
+export function buildWssBaseUrl(publicBaseUrl: string): string | undefined {
   const base = publicBaseUrl.endsWith('/') ? publicBaseUrl.slice(0, -1) : publicBaseUrl;
   if (!base.startsWith('https://') && !base.startsWith('wss://')) {
     return undefined;
   }
   const scheme = base.startsWith('wss://') ? 'wss://' : 'https://';
-  const wssBase = `wss://${base.slice(scheme.length)}`;
-  const path = requestUrl.startsWith('/') ? requestUrl : `/${requestUrl}`;
-  return `${wssBase}${path}`;
+  return `wss://${base.slice(scheme.length)}`;
 }
 
 function describeConstraint(constraint: HardConstraint): string {
@@ -262,6 +262,7 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
           malformedCount = handleMalformedFrame(
             options, ws, malformedCount, err, frameCorrelation(raw),
           );
+          socketClosed = malformedCount === 0;
         }
       })();
     });
@@ -277,7 +278,7 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
             ? signatureHeader[0]
             : undefined;
       const requestUrl = req.url ?? '/';
-      const signedBaseUrl = buildWssSignedUrl(options.publicBaseUrl, requestUrl);
+      const signedBaseUrl = buildWssBaseUrl(options.publicBaseUrl);
       const valid = signedBaseUrl !== undefined && options.signatureVerifier.verify({
         publicBaseUrl: signedBaseUrl,
         requestUrl,

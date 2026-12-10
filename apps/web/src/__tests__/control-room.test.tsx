@@ -1,5 +1,9 @@
-import type { CallCheckpoint, SharedBlackboard } from '@swarm-voice/contracts';
-import type { SwarmClient } from '@swarm-voice/sdk';
+import type {
+  CallCheckpoint,
+  ListSwarmsResponse,
+  SharedBlackboard,
+} from '@swarm-voice/contracts';
+import { SwarmClient } from '@swarm-voice/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { BlackboardHeader } from '../components/BlackboardHeader';
@@ -40,20 +44,22 @@ describe('CampaignSwitcher', () => {
   it('lists recent campaigns and selects one', async () => {
     const onSelect = vi.fn();
     const client = {
-      listSwarms: vi.fn(async () => ({
-        swarms: [
-          {
-            campaign_id: 'cmp-1',
-            status: 'ACTIVE',
-            plugin_id: 'quote-swarm',
-            goal: 'Find quote',
-            active_call_count: 1,
-            created_at: '2026-12-02T12:00:00.000Z',
-            updated_at: '2026-12-02T12:00:00.000Z',
-          },
-        ],
-      })),
-    } as unknown as SwarmClient;
+      listSwarms: vi.fn(
+        async (): Promise<ListSwarmsResponse> => ({
+          swarms: [
+            {
+              campaign_id: 'cmp-1',
+              status: 'ACTIVE',
+              plugin_id: 'quote-swarm',
+              goal: 'Find quote',
+              active_call_count: 1,
+              created_at: '2026-12-02T12:00:00.000Z',
+              updated_at: '2026-12-02T12:00:00.000Z',
+            },
+          ],
+        }),
+      ),
+    };
     render(
       <CampaignSwitcher
         client={client}
@@ -364,9 +370,13 @@ describe('SwarmControlRoom', () => {
     });
 
     const swarmClientModule = await import('../lib/swarm-client');
+    const typedClient = Object.assign(
+      new SwarmClient({ baseUrl: 'http://localhost', apiKey: 'test' }),
+      mockClient,
+    );
     const createSpy = vi
       .spyOn(swarmClientModule, 'createSwarmClient')
-      .mockReturnValue(mockClient as never);
+      .mockReturnValue(typedClient);
 
     render(<SwarmControlRoom />);
 

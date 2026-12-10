@@ -1,4 +1,4 @@
-import type { SharedBlackboard } from '@swarm-voice/contracts';
+import { TERMINAL_CAMPAIGN_STATUSES, type SharedBlackboard } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { RoutingRepo } from '../../infra/db/repositories/routing.repo.js';
@@ -36,7 +36,6 @@ export interface InboundSmsRouteResult {
   readonly facts: Record<string, string>;
 }
 
-const TERMINAL_STATUSES = new Set(['BOOKED', 'EXPIRED', 'CANCELLED', 'FAILED']);
 const NEAR_MISS_APPROVAL_PATTERN =
   /^\s*approve\s+([A-Za-z0-9_.-]+)\s+(\d{4})\s*$/iu;
 
@@ -110,7 +109,7 @@ export class InboundRouter {
         return this.buildTriageResult(params);
       }
       const blackboard = await this.coordinator.getBlackboard(route.campaign_id);
-      if (TERMINAL_STATUSES.has(blackboard.status)) {
+      if (TERMINAL_CAMPAIGN_STATUSES.includes(blackboard.status)) {
         return this.buildClosureResult(
           route.campaign_id,
           route.target_call_id,
@@ -144,7 +143,7 @@ export class InboundRouter {
     const blackboard = await this.coordinator.getBlackboard(
       counterparty.campaign_id,
     );
-    if (TERMINAL_STATUSES.has(blackboard.status)) {
+    if (TERMINAL_CAMPAIGN_STATUSES.includes(blackboard.status)) {
       return this.buildClosureResult(
         counterparty.campaign_id,
         counterparty.target_call_id,
@@ -229,7 +228,7 @@ export class InboundRouter {
     }
 
     const blackboard = await this.coordinator.getBlackboard(route.campaign_id);
-    if (TERMINAL_STATUSES.has(blackboard.status)) {
+    if (TERMINAL_CAMPAIGN_STATUSES.includes(blackboard.status)) {
       return {
         duplicate: false,
         routed: false,
