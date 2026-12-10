@@ -18,6 +18,7 @@ const EnvSchema = z.object({
   TWILIO_TWIML_APP_SID: z.string().optional(),
   TWILIO_API_KEY: z.string().optional(),
   TWILIO_API_SECRET: z.string().optional(),
+  TWILIO_CONVERSATION_CONFIG_ID: z.string().optional(),
   LLM_PROVIDER: z.enum(["gemini", "openai", "mock"]).default("mock"),
   GEMINI_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),

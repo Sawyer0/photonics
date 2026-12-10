@@ -95,6 +95,7 @@ export interface TwilioWebhookRoutesOptions {
   readonly logger: Logger;
   readonly conversationRelayWsUrl?: string;
   readonly freightHoldMusicUrl?: string;
+  readonly twilioConversationConfigId?: string;
 }
 
 const FREIGHT_CAB_NOISE = {
@@ -232,6 +233,9 @@ export function registerTwilioWebhookRoutes(
       targetCallId: ctx.targetCallId,
       campaignId: ctx.campaignId,
       ...(isFreight ? FREIGHT_CAB_NOISE : {}),
+      ...(options.twilioConversationConfigId !== undefined
+        ? { conversationConfiguration: options.twilioConversationConfigId }
+        : {}),
     });
     return reply.status(200).type('application/xml').send(twiml);
   });

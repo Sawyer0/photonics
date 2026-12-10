@@ -13,6 +13,8 @@ export interface ConversationRelayTwimlOptions {
   readonly interruptSensitivity?: 'low' | 'medium' | 'high';
   readonly ignoreBackchannel?: boolean;
   readonly echoPromptFiltering?: boolean;
+  /** Conversation Orchestrator configuration ID (TAC). */
+  readonly conversationConfiguration?: string;
 }
 
 export function escapeXml(value: string): string {
@@ -64,6 +66,11 @@ export function buildConversationRelayTwiml(options: ConversationRelayTwimlOptio
     'deepgramSmartFormat="true"',
     'applicationReconnect="true"',
     'events="speaker-events tokens-played config-updated"',
+    ...(options.conversationConfiguration !== undefined
+      ? [
+          `conversationConfiguration="${escapeXml(options.conversationConfiguration)}"`,
+        ]
+      : []),
   ].join(' ');
 
   return (

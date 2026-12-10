@@ -38,6 +38,21 @@ describe('twiml-builder', () => {
     expect(relayTwiml).toContain('<Parameter name="campaignId" value="camp&apos;2&apos;" />');
   });
 
+  it('attaches the TAC conversation configuration only when configured', () => {
+    const withConfig = buildConversationRelayTwiml({
+      wsUrl: 'wss://voice.example.com/v1/relay',
+      conversationConfiguration: 'conv_configuration_1',
+    });
+    expect(withConfig).toContain(
+      'conversationConfiguration="conv_configuration_1"',
+    );
+
+    const withoutConfig = buildConversationRelayTwiml({
+      wsUrl: 'wss://voice.example.com/v1/relay',
+    });
+    expect(withoutConfig).not.toContain('conversationConfiguration=');
+  });
+
   it('emits all required ConversationRelay attributes and nested Parameter tags', () => {
     const twiml = buildConversationRelayTwiml({
       wsUrl: 'wss://voice.example.com/v1/relay',

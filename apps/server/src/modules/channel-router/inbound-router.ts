@@ -17,6 +17,7 @@ export interface InboundRouterOptions {
   readonly conversationRelayWsUrl: string;
   readonly nearMissSmsApprovalEnabled: boolean;
   readonly logger: Logger;
+  readonly conversationConfigurationId?: string;
 }
 
 export interface InboundCallRouteResult {
@@ -70,6 +71,7 @@ export class InboundRouter {
   private readonly conversationRelayWsUrl: string;
   private readonly nearMissSmsApprovalEnabled: boolean;
   private readonly logger: Logger;
+  private readonly conversationConfigurationId: string | undefined;
 
   public constructor(options: InboundRouterOptions) {
     this.db = options.db;
@@ -80,6 +82,7 @@ export class InboundRouter {
     this.conversationRelayWsUrl = options.conversationRelayWsUrl;
     this.nearMissSmsApprovalEnabled = options.nearMissSmsApprovalEnabled;
     this.logger = options.logger;
+    this.conversationConfigurationId = options.conversationConfigurationId;
   }
 
   public async routeInboundCall(params: {
@@ -162,6 +165,9 @@ export class InboundRouter {
       actorMode: 'COUNTERPARTY',
       callerNumber: params.fromNumber,
       twilioNumber: params.toNumber,
+      ...(this.conversationConfigurationId !== undefined
+        ? { conversationConfiguration: this.conversationConfigurationId }
+        : {}),
     });
 
     return {

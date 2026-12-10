@@ -143,6 +143,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     ...(options.config.CONFERENCE_HOLD_MUSIC_URL !== undefined
       ? { freightHoldMusicUrl: options.config.CONFERENCE_HOLD_MUSIC_URL }
       : {}),
+    ...(options.config.TWILIO_CONVERSATION_CONFIG_ID !== undefined
+      ? { twilioConversationConfigId: options.config.TWILIO_CONVERSATION_CONFIG_ID }
+      : {}),
   });
   if (options.voiceLaunchService !== undefined) {
     registerVoiceLaunchRoutes(app, {

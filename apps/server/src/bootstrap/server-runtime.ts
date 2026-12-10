@@ -232,6 +232,9 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     conversationRelayWsUrl,
     nearMissSmsApprovalEnabled: config.NEAR_MISS_SMS_APPROVAL_ENABLED,
     logger,
+    ...(config.TWILIO_CONVERSATION_CONFIG_ID !== undefined
+      ? { conversationConfigurationId: config.TWILIO_CONVERSATION_CONFIG_ID }
+      : {}),
   });
   const hitlEscalator = new HitlEscalatorService({
     clock,
