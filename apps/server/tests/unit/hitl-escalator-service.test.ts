@@ -151,4 +151,49 @@ describe('HitlEscalatorService', () => {
     expect(twilio.calls.dialUserHitl).toBe(1);
     expect(twilio.calls.sendSms).toHaveLength(1);
   });
+
+  it('alerts the owner by SMS when the broker ring times out', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const twilio = createMockTwilio();
+    const dependencies = createInMemoryHitlDeps({
+      specJson: JSON.stringify({
+        campaign_id: 'camp_timeout',
+        plugin_id: 'freight-swarm',
+        goal: 'Check in',
+        hard_constraints: [],
+        ranking_rules: [],
+        hitl_policy: { user_phone: '+15559990000' },
+        targets: [
+          {
+            id: 'driver_1',
+            name: 'Driver Mike',
+            phone: '+15551234567',
+            metadata: { load_id: '1042' },
+          },
+        ],
+      }),
+    });
+    const coordinator = createMockCoordinator();
+    const service = createHitlService(clock, dependencies, twilio, coordinator);
+
+    await service.escalate({
+      campaignId: 'camp_timeout',
+      targetCallId: 'call_timeout',
+      conferenceSid: 'CF_TIMEOUT',
+      businessCallSid: 'CA_TIMEOUT',
+      missingFactKeys: ['breakdown'],
+      questionForUser: 'Driver reported breakdown',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+      warmTransfer: true,
+    });
+
+    clock.advanceByMs(14_000);
+    const timedOut = await service.checkRingTimeout('camp_timeout');
+
+    expect(timedOut).toBe(true);
+    expect(twilio.calls.sendSms).toHaveLength(1);
+    expect(twilio.calls.sendSms[0]?.to).toBe('+15559990000');
+    expect(twilio.calls.sendSms[0]?.body).toContain('Load 1042');
+  });
 });

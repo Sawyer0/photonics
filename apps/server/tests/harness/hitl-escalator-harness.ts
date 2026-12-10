@@ -72,7 +72,9 @@ export function createMockTwilio(): TwilioGateway & {
   };
 }
 
-export function createInMemoryHitlDeps(): {
+export function createInMemoryHitlDeps(seed?: {
+  readonly specJson?: string;
+}): {
   readonly db: DbClient;
   readonly hitlRepo: HitlRepo;
   readonly timerRepo: TimerRepo;
@@ -195,7 +197,7 @@ export function createInMemoryHitlDeps(): {
         active_hitl_call_sid: null,
         hitl_dial_lease_token: params.leaseToken,
         hitl_dial_expires_at: params.expiresAt,
-        spec_json: null,
+        spec_json: seed?.specJson ?? null,
       });
       return true;
     },
