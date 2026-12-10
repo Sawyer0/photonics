@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { TargetSpec } from "@swarm-voice/contracts";
+import type { CampaignSpec, TargetSpec } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
 import type { CampaignRepo } from "../../infra/db/repositories/campaign.repo.js";
@@ -216,16 +216,24 @@ export class InboundTriageService implements InboundTriagePort {
       return { accepted: false, reason: "No valid targets were provided" };
     }
     const campaignId = `cmp_${randomUUID()}`;
-    const spec = await goalCompiler.compile({
-      campaign_id: campaignId,
-      plugin_id: this.deps.defaultPluginId ?? "quote-swarm",
-      raw_goal: request.goal,
-      targets,
-      hitl_policy: { user_phone: this.deps.callerNumber },
-    });
-    await this.deps.db.transaction(async (tx) => {
-      await policyGate.validateCampaign(tx, spec);
-    });
+    let spec: CampaignSpec;
+    try {
+      spec = await goalCompiler.compile({
+        campaign_id: campaignId,
+        plugin_id: this.deps.defaultPluginId ?? "quote-swarm",
+        raw_goal: request.goal,
+        targets,
+        hitl_policy: { user_phone: this.deps.callerNumber },
+      });
+      await this.deps.db.transaction(async (tx) => {
+        await policyGate.validateCampaign(tx, spec);
+      });
+    } catch (err: unknown) {
+      return {
+        accepted: false,
+        reason: err instanceof Error ? err.message : "Policy rejected the request",
+      };
+    }
     const intentId = `vli_${randomUUID()}`;
     await voiceLaunch.submitVoiceLaunchIntent({
       intentId,
