@@ -133,10 +133,14 @@ export class InboundRouter {
       };
     }
 
-    const counterparty = routes.find(
+    const counterpartyRoutes = routes.filter(
       (route) => route.route_role === 'COUNTERPARTY',
     );
-    if (counterparty === undefined) {
+    const counterpartyTargets = new Set(
+      counterpartyRoutes.map((route) => route.target_call_id),
+    );
+    const counterparty = counterpartyRoutes[0];
+    if (counterparty === undefined || counterpartyTargets.size > 1) {
       return this.buildTriageResult(params);
     }
 

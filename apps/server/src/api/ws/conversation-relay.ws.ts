@@ -22,6 +22,14 @@ import type { EventBus } from '../../modules/coordinator/event-bus.js';
 
 export const MAX_MALFORMED_FRAMES = 10;
 
+/** Call statuses that must never be rehydrated for a new relay session. */
+export const TERMINAL_CALL_STATUSES: ReadonlySet<string> = new Set([
+  'COMPLETED',
+  'DECLINED',
+  'FAILED',
+  'ABORTED',
+]);
+
 export interface RelayWebSocket {
   on(event: 'message', listener: (data: Buffer) => void): void;
   send(data: string): void;
@@ -134,6 +142,7 @@ async function rehydrateCallActor(
 ): Promise<CallActor | undefined> {
   const checkpoint = await options.rehydrationSource.getCheckpoint(targetCallId);
   if (checkpoint === undefined) { return undefined; }
+  if (TERMINAL_CALL_STATUSES.has(checkpoint.status)) { return undefined; }
   const spec = await options.rehydrationSource.getCampaignSpec(checkpoint.campaign_id);
   if (spec === undefined) { return undefined; }
   const blackboard = await options.rehydrationSource.getBlackboard(checkpoint.campaign_id);
@@ -236,7 +245,8 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
               options.actorRegistry.registerSession(frame.sessionId, boundActor);
             }
             if (boundActor === undefined && targetCallId !== undefined &&
-                frame.connectionType === 'reconnect') {
+                (frame.connectionType === 'reconnect' ||
+                 frame.connectionType === 'initial')) {
               boundActor = await rehydrateCallActor(
                 options, ws, targetCallId, frame.sessionId,
               );

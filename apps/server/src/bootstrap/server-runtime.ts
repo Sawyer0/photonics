@@ -30,6 +30,7 @@ import { CallbackRecovery } from '../modules/channel-router/callback-recovery.js
 import { InboundRouter } from '../modules/channel-router/inbound-router.js';
 import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
+import { ShipperNotifier } from '../modules/channel-router/shipper-notifier.js';
 import { CallActor } from '../modules/call-actor/call-actor.js';
 import { EventBus } from '../modules/coordinator/event-bus.js';
 import { OutboxDispatcher } from '../modules/coordinator/outbox-dispatcher.js';
@@ -164,6 +165,14 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     publicBaseUrl: config.PUBLIC_BASE_URL,
     twilioFromNumber: twilioConfig.fromNumber,
   });
+  const shipperNotifier = new ShipperNotifier({
+    db,
+    idempotencyRepo: new IdempotencyRepo(),
+    twilioGateway,
+    clock,
+    logger,
+    fromNumber: twilioConfig.fromNumber,
+  });
   eventBus.subscribeAll((event) => {
     if (event.type !== 'CAMPAIGN_COMPLETED') {
       return;
@@ -172,10 +181,16 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       coordinator.getCampaignSpec(event.campaign_id),
       coordinator.getBlackboard(event.campaign_id),
     ])
-      .then(([spec, blackboard]) =>
-        pluginRegistry.get(spec.plugin_id)?.onCampaignCompleted?.(blackboard),
-      )
-      .catch(() => undefined);
+      .then(async ([spec, blackboard]) => {
+        await pluginRegistry.get(spec.plugin_id)?.onCampaignCompleted?.(blackboard);
+        await shipperNotifier.notifyOnCampaignCompleted(spec, blackboard);
+      })
+      .catch((error: unknown) => {
+        logger.error(
+          { err: error, campaign_id: event.campaign_id },
+          'campaign_completion_hooks_failed',
+        );
+      });
     void ownerVoiceNotifier
       .notifyTerminal({
         campaignId: event.campaign_id,
