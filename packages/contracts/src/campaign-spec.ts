@@ -92,6 +92,7 @@ export const CampaignSpecSchema = z.object({
   campaign_id: z.string().min(1),
   plugin_id: z.string().min(1),
   goal: z.string().min(1),
+  raw_goal: z.string().min(1).optional(),
   stt_hints: z.array(z.string().min(1)).max(10).optional(),
   extract_fields: z.array(ExtractFieldSchema).optional(),
   hard_constraints: z.array(HardConstraintSchema),

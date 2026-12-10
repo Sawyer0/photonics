@@ -1,4 +1,4 @@
-import type { CallActorToolCall, SharedBlackboard } from '@swarm-voice/contracts';
+import { CallActorToolCallSchema, type CallActorToolCall, type SharedBlackboard } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
 import type { Logger } from '../../infra/logger.js';
@@ -315,7 +315,13 @@ export class CallActor {
           emittedText = true;
         }
         if (parsed.toolCalls !== undefined && parsed.toolCalls.length > 0) {
-          await this.executeTools(parsed.toolCalls);
+          const actorCalls = parsed.toolCalls
+            .map((call) => CallActorToolCallSchema.safeParse(call))
+            .filter((parsedCall) => parsedCall.success)
+            .map((parsedCall) => parsedCall.data);
+          if (actorCalls.length > 0) {
+            await this.executeTools(actorCalls);
+          }
         }
       }
       if (!controller.signal.aborted && emittedText) {

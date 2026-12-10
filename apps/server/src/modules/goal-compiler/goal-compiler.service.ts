@@ -97,6 +97,7 @@ export class GoalCompilerService {
       campaign_id: input.campaign_id,
       plugin_id: plugin.id,
       goal: input.raw_goal,
+      raw_goal: input.raw_goal,
       ...(mergedHints.length > 0 ? { stt_hints: mergedHints } : {}),
       hard_constraints:
         llmResult.hard_constraints.length > 0

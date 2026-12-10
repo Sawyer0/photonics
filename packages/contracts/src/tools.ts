@@ -86,3 +86,62 @@ export const CallActorToolCallSchema = z.discriminatedUnion('tool', [
   EndCallToolSchema,
 ]);
 export type CallActorToolCall = z.infer<typeof CallActorToolCallSchema>;
+
+export const ActorModeSchema = z.enum([
+  'COUNTERPARTY',
+  'USER_HITL',
+  'INBOUND_TRIAGE',
+]);
+export type ActorMode = z.infer<typeof ActorModeSchema>;
+
+export const VerifyUserPinToolSchema = z.object({
+  tool: z.literal('verify_user_pin'),
+  pin: z.string().regex(/^\d{4}$/u, 'PIN must be four digits'),
+});
+export type VerifyUserPinToolInput = z.infer<typeof VerifyUserPinToolSchema>;
+
+export const CheckUserSwarmsToolSchema = z.object({
+  tool: z.literal('check_user_swarms'),
+});
+export type CheckUserSwarmsToolInput = z.infer<typeof CheckUserSwarmsToolSchema>;
+
+export const ResolveHitlVoiceToolSchema = z.object({
+  tool: z.literal('resolve_hitl_voice'),
+  facts: z.record(
+    z.string().min(1),
+    z.union([z.string(), z.number(), z.boolean()]),
+  ),
+  summary: z.string().min(1),
+});
+export type ResolveHitlVoiceToolInput = z.infer<
+  typeof ResolveHitlVoiceToolSchema
+>;
+
+export const RecoverCallbackToolSchema = z.object({
+  tool: z.literal('recover_callback'),
+  contact_name: z.string().min(1).optional(),
+  reference_id: z.string().min(1).optional(),
+  topic: z.string().min(1).optional(),
+});
+export type RecoverCallbackToolInput = z.infer<typeof RecoverCallbackToolSchema>;
+
+export const StartVoiceLaunchToolSchema = z.object({
+  tool: z.literal('start_voice_launch'),
+  goal: z.string().min(1),
+  targets: z.array(z.string().min(1)).min(1),
+  confirmed: z.boolean(),
+});
+export type StartVoiceLaunchToolInput = z.infer<
+  typeof StartVoiceLaunchToolSchema
+>;
+
+export const InboundTriageToolCallSchema = z.discriminatedUnion('tool', [
+  VerifyUserPinToolSchema,
+  CheckUserSwarmsToolSchema,
+  ResolveHitlVoiceToolSchema,
+  RecoverCallbackToolSchema,
+  StartVoiceLaunchToolSchema,
+]);
+export type InboundTriageToolCall = z.infer<
+  typeof InboundTriageToolCallSchema
+>;

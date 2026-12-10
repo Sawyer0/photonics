@@ -22,7 +22,7 @@ import {
 import { CommitLeaseRecovery } from "./commit-lease-recovery.js";
 import { CommitLockCoordinator } from "./commit-lock-coordinator.js";
 import { FanInCoordinator } from "./fan-in-coordinator.js";
-import { PinCoordinator } from "./pin-coordinator.js";
+import { PinCoordinator, type PinVerificationResult } from "./pin-coordinator.js";
 import type { ReplayedCampaignState } from "./state-replayer.js";
 import { TargetDialer } from "./target-dialer.js";
 import type { DialTargetsParams } from "./target-dialer.js";
@@ -282,8 +282,8 @@ export class SwarmCoordinator {
   public async approveNearMiss(campaignId: string, targetCallId: string, field: string, key?: string): Promise<SharedBlackboard> {
     return this.candidateCoordinator.approveNearMiss(campaignId, targetCallId, field, key);
   }
-  public async verifyCampaignPinDigest(campaignId: string, digest: string): Promise<boolean> {
-    return (await this.pinCoordinator.verifyDigest(campaignId, digest)).verified;
+  public async verifyCampaignPin(campaignId: string, digest: string): Promise<PinVerificationResult> {
+    return this.pinCoordinator.verifyDigest(campaignId, digest);
   }
   public async endCall(input: EndCallInput): Promise<void> {
     return this.callLifecycleCoordinator.endCall(input);

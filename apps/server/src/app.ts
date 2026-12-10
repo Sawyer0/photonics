@@ -30,6 +30,10 @@ import {
   type RelayRehydrationSource,
 } from './api/ws/conversation-relay.ws.js';
 import { registerSwarmEventsWs } from './api/ws/swarm-events.ws.js';
+import type {
+  CounterpartyActorFactory,
+  InboundTriagePort,
+} from './modules/call-actor/inbound-triage-port.js';
 
 export interface BuildAppOptions {
   readonly config: ServerConfig;
@@ -50,6 +54,12 @@ export interface BuildAppOptions {
   readonly llm?: LlmGateway;
   readonly hitlEscalator?: HitlEscalatorService;
   readonly disclosureText?: string;
+  readonly createInboundTriagePort?: (params: {
+    readonly callerNumber: string;
+    readonly twilioNumber: string;
+    readonly mode: 'INBOUND_TRIAGE' | 'USER_HITL';
+  }) => InboundTriagePort;
+  readonly createCounterpartyActor?: CounterpartyActorFactory;
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -159,6 +169,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         options.disclosureText ?? 'Hello, this is an automated assistant calling on behalf of a user.',
       logger: options.logger,
       eventBus: options.eventBus,
+      ...(options.createInboundTriagePort !== undefined
+        ? { createInboundTriagePort: options.createInboundTriagePort }
+        : {}),
+      ...(options.createCounterpartyActor !== undefined
+        ? { createCounterpartyActor: options.createCounterpartyActor }
+        : {}),
     });
     app.get('/v1/ws/conversation-relay', { websocket: true }, (socket, req) => {
       const rawSig = req.headers['x-twilio-signature'];

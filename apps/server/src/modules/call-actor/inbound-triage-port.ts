@@ -1,0 +1,94 @@
+import type {
+  CallCheckpoint,
+  CampaignStatus,
+  SharedBlackboard,
+} from "@swarm-voice/contracts";
+
+export interface CallbackCandidateView {
+  readonly campaignId: string;
+  readonly targetCallId: string;
+  readonly targetName: string;
+  readonly status: CampaignStatus;
+  readonly goal: string;
+}
+
+export interface CallbackRecoveryView {
+  readonly kind: "NONE" | "AMBIGUOUS" | "CLOSED" | "UNIQUE";
+  readonly candidates: readonly CallbackCandidateView[];
+  readonly checkpoint?: CallCheckpoint;
+  readonly blackboard?: SharedBlackboard;
+  readonly goal?: string;
+  readonly hardConstraints?: readonly string[];
+}
+
+export interface PinVerificationView {
+  readonly verified: boolean;
+  readonly locked: boolean;
+}
+
+export interface AuthorizedSwarmStatusView {
+  readonly campaignId: string;
+  readonly status: string;
+  readonly bestCandidateName: string | null;
+  readonly winnerCallId: string | null;
+  readonly confirmationRef: string | null;
+  readonly openHitlCount: number;
+}
+
+export interface HitlResolutionView {
+  readonly resolved: boolean;
+  readonly reason: string;
+}
+
+export interface VoiceLaunchRequestView {
+  readonly goal: string;
+  readonly targets: readonly string[];
+  readonly confirmed: boolean;
+}
+
+export interface VoiceLaunchResultView {
+  readonly accepted: boolean;
+  readonly reason: string;
+}
+
+/**
+ * Narrow adapter surface for inbound triage actors. The server-side
+ * implementation owns database access, PIN state, callback searching, and
+ * coordinator commands; `modules/call-actor/` only sees typed async results.
+ */
+export interface InboundTriagePort {
+  recoverCallback(hints: {
+    readonly contactName?: string;
+    readonly referenceId?: string;
+    readonly topic?: string;
+  }): Promise<CallbackRecoveryView>;
+  verifyCampaignPin(pin: string): Promise<PinVerificationView>;
+  getAuthorizedSwarmStatus(): Promise<AuthorizedSwarmStatusView | null>;
+  resolveHitlVoice(
+    facts: Readonly<Record<string, string | number | boolean>>,
+    summary: string,
+  ): Promise<HitlResolutionView>;
+  startVoiceLaunch(
+    request: VoiceLaunchRequestView,
+  ): Promise<VoiceLaunchResultView>;
+}
+
+export interface CounterpartyRebindBinding {
+  readonly checkpoint: CallCheckpoint;
+  readonly blackboard: SharedBlackboard;
+  readonly goal: string;
+  readonly hardConstraints: readonly string[];
+}
+
+export type CounterpartyActorFactory = (
+  binding: CounterpartyRebindBinding,
+  sendFrame: (serializedFrame: string) => void,
+) => RebindableRelayActor;
+
+export interface RebindableRelayActor {
+  handleFrame(raw: unknown): Promise<void>;
+  getRelaySessionId(): string | undefined;
+  tickTimers(): void;
+  close(): void;
+  onAmdHumanDetected(): void;
+}

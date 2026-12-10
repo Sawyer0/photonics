@@ -277,10 +277,9 @@ export class InboundRouter {
       };
     }
     const digest = campaignPinDigest(campaignId, approval.pin);
-    const verified = await this.coordinator.verifyCampaignPinDigest(
-      campaignId,
-      digest,
-    );
+    const verified = (
+      await this.coordinator.verifyCampaignPin(campaignId, digest)
+    ).verified;
     if (!verified) {
       return {
         duplicate: false,

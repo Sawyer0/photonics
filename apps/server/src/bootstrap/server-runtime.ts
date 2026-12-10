@@ -7,6 +7,7 @@ import { runMigrations } from '../infra/db/migrator.js';
 import type { DbClient } from '../infra/db/client.js';
 import { ConfigError } from '../infra/errors.js';
 import { PostgresClient } from '../infra/db/postgres-client.js';
+import { CampaignRepo } from '../infra/db/repositories/campaign.repo.js';
 import { CheckpointRepo } from '../infra/db/repositories/checkpoint.repo.js';
 import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
@@ -23,10 +24,13 @@ import { TwilioClient } from '../infra/twilio/twilio-client.js';
 import type { RelayRehydrationSource } from '../api/ws/conversation-relay.ws.js';
 import { ActorRegistry } from '../modules/call-actor/actor-registry.js';
 import type { CoordinatorPort } from '../modules/call-actor/tool-executor.js';
+import { CallbackRecovery } from '../modules/channel-router/callback-recovery.js';
 import { InboundRouter } from '../modules/channel-router/inbound-router.js';
 import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
+import { CallActor } from '../modules/call-actor/call-actor.js';
 import { EventBus } from '../modules/coordinator/event-bus.js';
+import { InboundTriageService } from '../modules/inbound-triage/inbound-triage.service.js';
 import { OwnerVoiceNotifier } from '../modules/coordinator/owner-voice-notifier.js';
 import { GoalCompilerService } from '../modules/goal-compiler/goal-compiler.service.js';
 import { HitlEscalatorService } from '../modules/hitl-escalator/hitl-escalator.service.js';
@@ -337,6 +341,43 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     rehydrationSource,
     llm,
     hitlEscalator,
+    createInboundTriagePort: (params) =>
+      new InboundTriageService({
+        db,
+        clock,
+        callerNumber: params.callerNumber,
+        twilioNumber: params.twilioNumber,
+        routingRepo: new RoutingRepo(),
+        campaignRepo: new CampaignRepo(),
+        hitlRepo: new HitlRepo(),
+        callbackRecovery: new CallbackRecovery({
+          db,
+          clock,
+          campaignRepo: new CampaignRepo(),
+          checkpointRepo,
+          routingRepo: new RoutingRepo(),
+        }),
+        coordinator,
+        hitlEscalator,
+      }),
+    createCounterpartyActor: (binding, sendFrame) =>
+      new CallActor({
+        campaignId: binding.checkpoint.campaign_id,
+        targetCallId: binding.checkpoint.target_call_id,
+        targetName: binding.checkpoint.target_name,
+        goal: binding.goal,
+        hardConstraints: [...binding.hardConstraints],
+        disclosureText:
+          'Hello, this is an automated assistant calling on behalf of a user.',
+        sttHints: [],
+        initialBlackboard: binding.blackboard,
+        clock,
+        llm,
+        logger,
+        coordinator: coordinatorPort,
+        sendFrame,
+        eventBus,
+      }),
   });
 
   return { app, db, logger, timerScheduler };

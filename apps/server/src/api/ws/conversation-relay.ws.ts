@@ -9,6 +9,12 @@ import type { Logger } from '../../infra/logger.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
 import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import { CallActor } from '../../modules/call-actor/call-actor.js';
+import { InboundTriageActor } from '../../modules/call-actor/inbound-triage-actor.js';
+import type {
+  CounterpartyActorFactory,
+  InboundTriagePort,
+} from '../../modules/call-actor/inbound-triage-port.js';
+import type { RelayActor } from '../../modules/call-actor/relay-actor.js';
 import { parseIncomingRelayFrame } from '../../modules/call-actor/relay-protocol.js';
 import type { CoordinatorPort } from '../../modules/call-actor/tool-executor.js';
 import type { EventBus } from '../../modules/coordinator/event-bus.js';
@@ -50,6 +56,12 @@ export interface ConversationRelayWsOptions {
   readonly disclosureText: string;
   readonly logger: Logger;
   readonly eventBus?: EventBus;
+  readonly createInboundTriagePort?: (params: {
+    readonly callerNumber: string;
+    readonly twilioNumber: string;
+    readonly mode: 'INBOUND_TRIAGE' | 'USER_HITL';
+  }) => InboundTriagePort;
+  readonly createCounterpartyActor?: CounterpartyActorFactory;
 }
 
 export function buildWssSignedUrl(
@@ -158,7 +170,7 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
   handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
 } {
   options.wss.on('connection', (ws: RelayWebSocket) => {
-    let boundActor: CallActor | undefined;
+    let boundActor: RelayActor | undefined;
     let sessionId: string | undefined;
     let malformedCount = 0;
     let socketClosed = false;
@@ -183,10 +195,40 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
           if (frame.type === 'setup') {
             sessionId = frame.sessionId;
             const targetCallId = frame.customParameters?.['targetCallId'];
+            const actorMode = frame.customParameters?.['actorMode'];
+            const callerNumber = frame.customParameters?.['callerNumber'];
+            const twilioNumber = frame.customParameters?.['twilioNumber'];
             boundActor =
               (targetCallId !== undefined
                 ? options.actorRegistry.getByCallId(targetCallId)
                 : undefined) ?? options.actorRegistry.getBySessionId(frame.sessionId);
+            if (
+              boundActor === undefined &&
+              (actorMode === 'INBOUND_TRIAGE' || actorMode === 'USER_HITL') &&
+              callerNumber !== undefined &&
+              twilioNumber !== undefined &&
+              options.createInboundTriagePort !== undefined
+            ) {
+              const mode = actorMode;
+              boundActor = new InboundTriageActor({
+                mode,
+                callerNumber,
+                twilioNumber,
+                clock: options.clock,
+                llm: options.llm,
+                logger: options.logger,
+                port: options.createInboundTriagePort({
+                  callerNumber,
+                  twilioNumber,
+                  mode,
+                }),
+                sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
+                ...(options.createCounterpartyActor !== undefined
+                  ? { createCounterpartyActor: options.createCounterpartyActor }
+                  : {}),
+              });
+              options.actorRegistry.registerSession(frame.sessionId, boundActor);
+            }
             if (boundActor === undefined && targetCallId !== undefined &&
                 frame.connectionType === 'reconnect') {
               boundActor = await rehydrateCallActor(

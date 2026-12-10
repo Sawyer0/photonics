@@ -1,4 +1,4 @@
-import type { CallActorToolCall } from '@swarm-voice/contracts';
+import type { CallActorToolCall, InboundTriageToolCall } from '@swarm-voice/contracts';
 import type { z } from 'zod';
 
 export interface LlmChatMessage {
@@ -34,7 +34,7 @@ export interface LlmStreamChatRequest {
 export interface LlmStreamChunk {
   readonly text: string;
   readonly done: boolean;
-  readonly toolCalls?: readonly CallActorToolCall[];
+  readonly toolCalls?: readonly (CallActorToolCall | InboundTriageToolCall)[];
 }
 
 export interface LlmGateway {
