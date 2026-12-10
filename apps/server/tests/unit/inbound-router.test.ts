@@ -88,4 +88,85 @@ describe('InboundRouter', () => {
     expect(reportFact).not.toHaveBeenCalled();
     expect(applyVerifiedUserFacts).not.toHaveBeenCalled();
   });
+
+  it('prefers an open USER_HITL route over a counterparty route', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const baseRoute = {
+      twilio_number: '+15559990000',
+      remote_endpoint: '+15551112222',
+      route_kind: 'voice' as const,
+      campaign_id: 'cmp_1',
+      target_call_id: 'call_1',
+      expires_at: '2026-12-02T13:00:00.000Z',
+      created_at: '2026-12-02T11:50:00.000Z',
+    };
+    const routes: CallerIdRouteRow[] = [
+      { ...baseRoute, route_role: 'USER_HITL' },
+      { ...baseRoute, route_role: 'COUNTERPARTY', target_call_id: 'call_2' },
+    ];
+    const routingRepo = {
+      findActiveRoutes: vi.fn().mockResolvedValue(routes),
+    } as unknown as RoutingRepo;
+    const coordinator = {
+      getBlackboard: vi.fn().mockResolvedValue(createBlackboard('ACTIVE')),
+    } as unknown as SwarmCoordinator;
+    const router = new InboundRouter({
+      db: createFakeDb(),
+      clock,
+      routingRepo,
+      coordinator,
+      webhookIngestor: new WebhookIngestor({
+        db: createFakeDb(),
+        clock,
+        idempotencyRepo: createIdempotencyRepo(),
+        coordinator,
+        logger: createMockLogger(),
+      }),
+      conversationRelayWsUrl: 'wss://example.com/ws/relay',
+      nearMissSmsApprovalEnabled: false,
+      logger: createMockLogger(),
+    });
+
+    const result = await router.routeInboundCall({
+      fromNumber: '+15551112222',
+      toNumber: '+15559990000',
+    });
+    expect(result.routed).toBe(true);
+    expect(result.actorMode).toBe('USER_HITL');
+    expect(result.targetCallId).toBe('call_1');
+    expect(result.twiml).toContain('name="actorMode" value="USER_HITL"');
+  });
+
+  it('falls back to triage with caller context when no route matches', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const routingRepo = {
+      findActiveRoutes: vi.fn().mockResolvedValue([]),
+    } as unknown as RoutingRepo;
+    const coordinator = {} as unknown as SwarmCoordinator;
+    const router = new InboundRouter({
+      db: createFakeDb(),
+      clock,
+      routingRepo,
+      coordinator,
+      webhookIngestor: new WebhookIngestor({
+        db: createFakeDb(),
+        clock,
+        idempotencyRepo: createIdempotencyRepo(),
+        coordinator,
+        logger: createMockLogger(),
+      }),
+      conversationRelayWsUrl: 'wss://example.com/ws/relay',
+      nearMissSmsApprovalEnabled: false,
+      logger: createMockLogger(),
+    });
+
+    const result = await router.routeInboundCall({
+      fromNumber: '+15551112222',
+      toNumber: '+15559990000',
+    });
+    expect(result.routed).toBe(true);
+    expect(result.actorMode).toBe('INBOUND_TRIAGE');
+    expect(result.twiml).toContain('name="callerNumber" value="+15551112222"');
+    expect(result.twiml).toContain('name="twilioNumber" value="+15559990000"');
+  });
 });
