@@ -62,6 +62,15 @@ export class TargetDialer {
           `${baseUrl}/v1/webhooks/twilio/ai-participant` +
           `?campaignId=${encodeURIComponent(params.campaignId)}` +
           `&targetCallId=${encodeURIComponent(targetCallId)}`;
+        if (target.phone.startsWith("sim:")) {
+          await this.recordDialResult(
+            params.campaignId,
+            targetCallId,
+            `sim_${target.id}`,
+            conferenceName,
+          );
+          return;
+        }
         const result = await params.twilioGateway.dialConferenceTarget({
           to: target.phone,
           from: params.fromNumber,
@@ -75,8 +84,7 @@ export class TargetDialer {
                 asyncAmdStatusCallback: amdStatusCallbackUrl,
               }
             : {}),
-        });
-        await this.recordDialResult(
+        });        await this.recordDialResult(
           params.campaignId,
           targetCallId,
           result.callSid,

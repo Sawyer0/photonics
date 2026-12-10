@@ -25,6 +25,7 @@ import { registerHealthRoutes } from './api/http/health.routes.js';
 import { registerSwarmsRoutes } from './api/http/swarms.routes.js';
 import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.js';
 import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
+import { registerSimDriverRoutes } from './api/sim-driver.routes.js';
 import {
   attachConversationRelayWs,
   buildWssBaseUrl,
@@ -162,6 +163,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     wsTicketStore,
     eventBus: options.eventBus,
   });
+  if (options.config.DEMO_SIMULATOR_ENABLED) {
+    registerSimDriverRoutes(app, {
+      publicBaseUrl: options.config.PUBLIC_BASE_URL,
+      signatureVerifier: options.signatureVerifier,
+      logger: options.logger,
+    });
+  }
 
   if (
     options.actorRegistry !== undefined &&

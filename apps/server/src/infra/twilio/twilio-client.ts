@@ -109,6 +109,9 @@ export class TwilioClient implements TwilioGateway {
   public async dialConferenceTarget(
     options: DialConferenceTargetOptions,
   ): Promise<DialCallResult> {
+    if (options.to.startsWith('sim:')) {
+      return { callSid: `sim_${options.to.slice('sim:'.length)}` };
+    }
     return this.runWithRetry('twilio.dialConferenceTarget', async () => {
       const call = await this.sdk.calls.create({
         to: options.to,
