@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { AuthError } from '../../infra/errors.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
+import { verifyTwilioSignatureOrThrow } from './twilio-signature-guard.js';
 import {
   buildBusinessConferenceTwiml,
   buildConversationRelayTwiml,
@@ -15,8 +15,6 @@ import type { SwarmCoordinator } from '../../modules/coordinator/swarm-coordinat
 import { buildTerminalCallSummary } from '../../modules/channel-router/terminal-call-summary.js';
 
 const EmptyTwiml = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
-
-const TwilioBodySchema = z.record(z.string(), z.unknown());
 
 const InboundVoiceBodySchema = z.object({
   From: z.string().trim().min(1),
@@ -85,42 +83,6 @@ function escapeXmlText(value: string): string {
     .replace(/'/gu, '&apos;');
 }
 
-function extractStringParams(body: unknown): Record<string, string> {
-  const parsed = TwilioBodySchema.safeParse(body);
-  if (!parsed.success) {
-    return {};
-  }
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(parsed.data)) {
-    if (typeof value === 'string') {
-      result[key] = value;
-    } else if (typeof value === 'number' || typeof value === 'boolean') {
-      result[key] = String(value);
-    }
-  }
-  return result;
-}
-
-function verifySignatureOrThrow(
-  request: FastifyRequest,
-  publicBaseUrl: string,
-  verifier: TwilioSignatureVerifier,
-): Record<string, string> {
-  const rawSig = request.headers['x-twilio-signature'];
-  const signature = typeof rawSig === 'string' ? rawSig : undefined;
-  const params = extractStringParams(request.body);
-  const valid = verifier.verify({
-    publicBaseUrl,
-    requestUrl: request.url,
-    params,
-    signature,
-  });
-  if (!valid) {
-    throw new AuthError('Invalid X-Twilio-Signature');
-  }
-  return params;
-}
-
 export interface TwilioWebhookRoutesOptions {
   readonly publicBaseUrl: string;
   readonly signatureVerifier: TwilioSignatureVerifier;
@@ -170,7 +132,7 @@ export function registerTwilioWebhookRoutes(
   options: TwilioWebhookRoutesOptions,
 ): void {
   app.post('/v1/webhooks/twilio/voice', async (request, reply) => {
-    const params = verifySignatureOrThrow(
+    const params = verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
@@ -194,7 +156,7 @@ export function registerTwilioWebhookRoutes(
   });
 
   app.post('/v1/webhooks/twilio/status', async (request, reply) => {
-    const params = verifySignatureOrThrow(
+    const params = verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
@@ -206,7 +168,7 @@ export function registerTwilioWebhookRoutes(
   });
 
   app.post('/v1/webhooks/twilio/amd', async (request, reply) => {
-    const params = verifySignatureOrThrow(
+    const params = verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
@@ -221,7 +183,7 @@ export function registerTwilioWebhookRoutes(
   });
 
   app.post('/v1/webhooks/twilio/conference', async (request, reply) => {
-    const params = verifySignatureOrThrow(
+    const params = verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
@@ -235,7 +197,7 @@ export function registerTwilioWebhookRoutes(
   });
 
   app.post('/v1/webhooks/twilio/ai-participant', async (request, reply) => {
-    const params = verifySignatureOrThrow(
+    const params = verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
@@ -253,7 +215,7 @@ export function registerTwilioWebhookRoutes(
   });
 
   app.post('/twiml/hitl/:campaignId', async (request, reply) => {
-    verifySignatureOrThrow(
+    verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
@@ -266,7 +228,7 @@ export function registerTwilioWebhookRoutes(
   });
 
   app.post('/twiml/terminal/:campaignId', async (request, reply) => {
-    verifySignatureOrThrow(
+    verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,
@@ -298,7 +260,7 @@ export function registerTwilioWebhookRoutes(
   });
 
   app.post('/v1/webhooks/twilio/sms', async (request, reply) => {
-    const params = verifySignatureOrThrow(
+    const params = verifyTwilioSignatureOrThrow(
       request,
       options.publicBaseUrl,
       options.signatureVerifier,

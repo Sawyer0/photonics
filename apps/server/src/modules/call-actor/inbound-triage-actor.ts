@@ -209,7 +209,14 @@ export class InboundTriageActor implements RebindableRelayActor {
           isPinVerified: () => this.pinVerified,
           handleRecoveredCallback: (view) => this.handleRecoveredCallback(view),
         });
-        this.turns.push({ role: "tool", content: `${call.tool}: ${result}` });
+        this.turns.push({
+          role: "tool",
+          content: `${call.tool}: ${result.summary}`,
+        });
+        if (result.endCall) {
+          this.emit({ type: "end" });
+          return;
+        }
       }
     }
   }

@@ -11,6 +11,7 @@ import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingest
 import { GoalCompilerService } from '../../src/modules/goal-compiler/goal-compiler.service.js';
 import { PluginRegistry } from '../../src/modules/plugins/plugin-registry.js';
 import { PolicyGateService } from '../../src/modules/policy-gate/policy-gate.service.js';
+import type { VoiceLaunchService } from '../../src/modules/coordinator/voice-launch.js';
 import { createTestHarness } from './test-harness.js';
 
 export const TEST_API_KEY = 'test-swarm-api-key-12345';
@@ -22,7 +23,9 @@ export interface HttpApiTestServer {
   close(): Promise<void>;
 }
 
-export async function setupServer(): Promise<HttpApiTestServer> {
+export async function setupServer(options: {
+  readonly voiceLaunchService?: VoiceLaunchService;
+} = {}): Promise<HttpApiTestServer> {
   const harness = await createTestHarness();
   const config = loadConfig({
     SWARM_API_KEY: TEST_API_KEY,
@@ -84,6 +87,9 @@ export async function setupServer(): Promise<HttpApiTestServer> {
     twilioGateway: harness.twilio,
     signatureVerifier,
     eventBus: harness.eventBus,
+    ...(options.voiceLaunchService !== undefined
+      ? { voiceLaunchService: options.voiceLaunchService }
+      : {}),
   });
 
   await app.listen({ port: 0, host: '127.0.0.1' });

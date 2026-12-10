@@ -30,7 +30,9 @@ export interface VoiceLaunchServiceDeps {
   readonly inboxRepo: CommandInboxRepo;
   readonly outboxRepo: OutboxRepo;
   readonly clock: Clock;
-  readonly onLaunchConfirmed: (spec: CampaignSpec) => Promise<void>;
+  readonly onLaunchConfirmed: (
+    spec: CampaignSpec,
+  ) => Promise<{ readonly pin?: string } | void>;
 }
 
 export interface SubmitVoiceLaunchResult {
@@ -43,6 +45,7 @@ export interface VerificationResult {
   readonly intentId: string;
   readonly launched: boolean;
   readonly reason: VerificationOutcome | "ALREADY_PROCESSED";
+  readonly pin?: string;
 }
 
 function isLiveConfirmation(outcome: VerificationOutcome): boolean {
@@ -144,7 +147,8 @@ export class VoiceLaunchService {
     const nowIso = toUtcIso(this.deps.clock.nowMs());
 
     if (isLiveConfirmation(params.outcome)) {
-      await this.deps.onLaunchConfirmed(parsedIntent.spec);
+      const confirmation = await this.deps.onLaunchConfirmed(parsedIntent.spec);
+      const pin = confirmation?.pin;
       await this.deps.db.transaction((tx) =>
         tx.execute(
           `UPDATE campaign_commands
@@ -168,6 +172,7 @@ export class VoiceLaunchService {
         intentId: params.intentId,
         launched: true,
         reason: params.outcome,
+        ...(pin !== undefined ? { pin } : {}),
       };
     }
 

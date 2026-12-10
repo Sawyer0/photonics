@@ -24,6 +24,7 @@ import { registerBrowserTokenRoutes } from './api/http/browser-token.routes.js';
 import { registerHealthRoutes } from './api/http/health.routes.js';
 import { registerSwarmsRoutes } from './api/http/swarms.routes.js';
 import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.js';
+import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
 import {
   attachConversationRelayWs,
   buildWssSignedUrl,
@@ -34,6 +35,7 @@ import type {
   CounterpartyActorFactory,
   InboundTriagePort,
 } from './modules/call-actor/inbound-triage-port.js';
+import type { VoiceLaunchService } from './modules/coordinator/voice-launch.js';
 
 export interface BuildAppOptions {
   readonly config: ServerConfig;
@@ -60,6 +62,7 @@ export interface BuildAppOptions {
     readonly mode: 'INBOUND_TRIAGE' | 'USER_HITL';
   }) => InboundTriagePort;
   readonly createCounterpartyActor?: CounterpartyActorFactory;
+  readonly voiceLaunchService?: VoiceLaunchService;
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -137,6 +140,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     coordinator: options.coordinator,
     logger: options.logger,
   });
+  if (options.voiceLaunchService !== undefined) {
+    registerVoiceLaunchRoutes(app, {
+      publicBaseUrl: options.config.PUBLIC_BASE_URL,
+      signatureVerifier: options.signatureVerifier,
+      voiceLaunchService: options.voiceLaunchService,
+    });
+  }
   registerBrowserTokenRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,
     twilioAccountSid: options.config.TWILIO_ACCOUNT_SID,

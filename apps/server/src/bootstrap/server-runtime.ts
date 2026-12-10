@@ -8,6 +8,7 @@ import type { DbClient } from '../infra/db/client.js';
 import { ConfigError } from '../infra/errors.js';
 import { PostgresClient } from '../infra/db/postgres-client.js';
 import { CampaignRepo } from '../infra/db/repositories/campaign.repo.js';
+import { CommandInboxRepo } from '../infra/db/repositories/command-inbox.repo.js';
 import { CheckpointRepo } from '../infra/db/repositories/checkpoint.repo.js';
 import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
@@ -31,6 +32,11 @@ import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
 import { CallActor } from '../modules/call-actor/call-actor.js';
 import { EventBus } from '../modules/coordinator/event-bus.js';
 import { InboundTriageService } from '../modules/inbound-triage/inbound-triage.service.js';
+import { VoiceLaunchService } from '../modules/coordinator/voice-launch.js';
+import {
+  campaignPinDigest,
+  generateCampaignPin,
+} from '../infra/security/campaign-pin.js';
 import { OwnerVoiceNotifier } from '../modules/coordinator/owner-voice-notifier.js';
 import { GoalCompilerService } from '../modules/goal-compiler/goal-compiler.service.js';
 import { HitlEscalatorService } from '../modules/hitl-escalator/hitl-escalator.service.js';
@@ -303,6 +309,30 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     },
   };
 
+  const voiceLaunchService = new VoiceLaunchService({
+    db,
+    inboxRepo: new CommandInboxRepo(),
+    outboxRepo: new OutboxRepo(),
+    clock,
+    onLaunchConfirmed: async (spec) => {
+      const pin =
+        spec.hitl_policy.user_phone !== undefined
+          ? generateCampaignPin()
+          : undefined;
+      const pinHash =
+        pin !== undefined
+          ? campaignPinDigest(spec.campaign_id, pin)
+          : undefined;
+      await coordinator.createCampaign(
+        spec,
+        `voice-launch:${spec.campaign_id}`,
+        spec,
+        pinHash,
+      );
+      return pin !== undefined ? { pin } : {};
+    },
+  });
+
   const timerScheduler = new TimerScheduler({
     db,
     clock,
@@ -341,6 +371,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     rehydrationSource,
     llm,
     hitlEscalator,
+    voiceLaunchService,
     createInboundTriagePort: (params) =>
       new InboundTriageService({
         db,
@@ -359,6 +390,11 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         }),
         coordinator,
         hitlEscalator,
+        goalCompiler,
+        policyGate,
+        voiceLaunch: voiceLaunchService,
+        publicBaseUrl: config.PUBLIC_BASE_URL,
+        defaultPluginId: 'quote-swarm',
       }),
     createCounterpartyActor: (binding, sendFrame) =>
       new CallActor({

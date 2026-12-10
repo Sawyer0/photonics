@@ -53,7 +53,7 @@ describe("VoiceLaunchService", () => {
   });
 
   it("persists launch intent and single verification call, and launches only on live confirmation", async () => {
-    const onLaunchConfirmed = vi.fn().mockResolvedValue(undefined);
+    const onLaunchConfirmed = vi.fn().mockResolvedValue({ pin: "4321" });
     const service = new VoiceLaunchService({
       db,
       inboxRepo,
@@ -96,8 +96,17 @@ describe("VoiceLaunchService", () => {
       intentId: "intent-1",
       launched: true,
       reason: "CONFIRMED_DTMF_1",
+      pin: "4321",
     });
     expect(onLaunchConfirmed).toHaveBeenCalledTimes(1);
+
+    const command = await inboxRepo.getByIdempotencyKey(db, "idem-1");
+    const durableText = [
+      command?.input_json ?? "",
+      command?.result_json ?? "",
+      JSON.stringify(outboxRows),
+    ].join("\n");
+    expect(durableText).not.toContain("4321");
   });
 
   it("does not launch, retry, or accept AMD when verification fails", async () => {
