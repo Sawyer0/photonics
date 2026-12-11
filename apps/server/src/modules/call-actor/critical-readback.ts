@@ -1,5 +1,5 @@
 import type { CallActorToolCall } from '@swarm-voice/contracts';
-import { spellReadback } from './prompt-assembler.js';
+import { spellReadback } from './spoken-readback.js';
 import type { ToolExecutionContext, ToolExecutionResult } from './tool-executor.js';
 
 /** Reads BOL or seal identifiers back with non-interruptible TTS. */

@@ -2,6 +2,7 @@ import type { FreightMilestone, SharedBlackboard } from '@swarm-voice/contracts'
 import type { LlmChatMessage } from '../../infra/llm/llm-gateway.js';
 import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
 import { buildFreightMilestoneScript } from './freight-milestone-scripts.js';
+import { spellPhoneDigits } from './spoken-readback.js';
 
 export const MAX_LOCAL_TURNS = 8;
 
@@ -23,50 +24,8 @@ export interface PromptAssemblyInput {
   readonly milestone?: FreightMilestone;
 }
 
-const SPOKEN_DIGITS: Readonly<Record<string, string>> = {
-  '+': 'plus',
-  '0': 'zero',
-  '1': 'one',
-  '2': 'two',
-  '3': 'three',
-  '4': 'four',
-  '5': 'five',
-  '6': 'six',
-  '7': 'seven',
-  '8': 'eight',
-  '9': 'nine',
-};
-
-const SPOKEN_PUNCTUATION: Readonly<Record<string, string>> = {
-  '-': 'dash',
-  '_': 'underscore',
-  '.': 'dot',
-  '/': 'slash',
-  ' ': 'space',
-};
-
-export function spellPhoneDigits(e164: string): string {
-  return [...e164]
-    .map((character) => SPOKEN_DIGITS[character] ?? character)
-    .join(' ');
-}
-
-/**
- * Spells an alphanumeric identifier (BOL or seal number) for a critical
- * readback: digits become words, letters are separated, punctuation is named.
- */
-export function spellReadback(value: string): string {
-  return [...value.toUpperCase()]
-    .map((character) =>
-      SPOKEN_DIGITS[character]
-      ?? SPOKEN_PUNCTUATION[character]
-      ?? character)
-    .join(' ')
-    .replace(/\s+/gu, ' ')
-    .trim();
-}
-
-export function buildRollingSummary(overflow: readonly LocalTurn[]): string {  const sentences: string[] = [];
+export function buildRollingSummary(overflow: readonly LocalTurn[]): string {
+  const sentences: string[] = [];
   for (const turn of overflow) {
     for (const part of turn.content.split(/(?<=[.!?])\s+/u)) {
       const sentence = part.trim();

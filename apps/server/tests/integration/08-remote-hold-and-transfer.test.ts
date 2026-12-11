@@ -9,7 +9,8 @@ import type {
 } from '../../src/infra/llm/llm-gateway.js';
 import { createLogger } from '../../src/infra/logger.js';
 import { CallActor } from '../../src/modules/call-actor/call-actor.js';
-import { assemblePrompt, spellPhoneDigits } from '../../src/modules/call-actor/prompt-assembler.js';
+import { assemblePrompt } from '../../src/modules/call-actor/prompt-assembler.js';
+import { spellPhoneDigits } from '../../src/modules/call-actor/spoken-readback.js';
 import type { CoordinatorPort } from '../../src/modules/call-actor/tool-executor.js';
 import { createTestHarness, type TestHarness } from '../harness/test-harness.js';
 import { ScriptedVoiceSession } from '../harness/scripted-voice-session.js';

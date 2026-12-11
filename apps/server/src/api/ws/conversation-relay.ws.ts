@@ -1,61 +1,38 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type {
-  CallCheckpoint, CampaignSpec, SharedBlackboard,
-} from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
 import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
-import { CallActor } from '../../modules/call-actor/call-actor.js';
-import { describeHardConstraint } from '../../modules/call-actor/constraint-description.js';
-import { resolveFreightMilestone } from '../../modules/call-actor/freight-milestone-scripts.js';
-import { InboundTriageActor } from '../../modules/call-actor/inbound-triage-actor.js';
 import type {
   CounterpartyActorFactory,
   InboundTriagePort,
 } from '../../modules/call-actor/inbound-triage-port.js';
 import type { RelayActor } from '../../modules/call-actor/relay-actor.js';
 import { parseIncomingRelayFrame } from '../../modules/call-actor/relay-protocol.js';
-import { ConversationRelayTransport } from '../../modules/call-actor/relay-transport.js';
-import { bindRelayVoiceActor } from '../../modules/call-actor/relay-voice-actor.js';
-import type { CoordinatorPort } from '../../modules/call-actor/tool-executor.js';
+import type { CoordinatorPort } from '../../modules/call-actor/coordinator-port.js';
 import type { EventBus } from '../../modules/coordinator/event-bus.js';
+import { rehydrateRelayCallActor } from './conversation-relay-rehydration.js';
+import { startRelayTriage } from './conversation-relay-triage.js';
+import {
+  buildWssBaseUrl,
+  MAX_MALFORMED_FRAMES,
+  type RelayRehydrationSource,
+  type RelayWebSocket,
+  type RelayWebSocketServer,
+} from './conversation-relay-protocol.js';
 
-export const MAX_MALFORMED_FRAMES = 10;
-
-/** Call statuses that must never be rehydrated for a new relay session. */
-export const TERMINAL_CALL_STATUSES: ReadonlySet<string> = new Set([
-  'COMPLETED',
-  'DECLINED',
-  'FAILED',
-  'ABORTED',
-]);
-
-export interface RelayWebSocket {
-  on(event: 'message', listener: (data: Buffer) => void): void;
-  on(event: 'close', listener: () => void): void;
-  send(data: string): void;
-  close(code?: number, reason?: string): void;
-}
-
-export interface RelayWebSocketServer {
-  on(event: 'connection', listener: (ws: RelayWebSocket, req: IncomingMessage) => void): void;
-  emit(event: 'connection', ws: RelayWebSocket, req: IncomingMessage): boolean;
-  handleUpgrade(
-    req: IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
-    callback: (ws: RelayWebSocket) => void,
-  ): void;
-}
-
-export interface RelayRehydrationSource {
-  getCheckpoint(targetCallId: string): Promise<CallCheckpoint | undefined>;
-  getCampaignSpec(campaignId: string): Promise<CampaignSpec | undefined>;
-  getBlackboard(campaignId: string): Promise<SharedBlackboard>;
-}
+export {
+  MAX_MALFORMED_FRAMES,
+  TERMINAL_CALL_STATUSES,
+  buildWssBaseUrl,
+} from './conversation-relay-protocol.js';
+export type {
+  RelayRehydrationSource,
+  RelayWebSocket,
+  RelayWebSocketServer,
+} from './conversation-relay-protocol.js';
 
 export interface ConversationRelayWsOptions {
   readonly wss: RelayWebSocketServer;
@@ -75,19 +52,6 @@ export interface ConversationRelayWsOptions {
     readonly mode: 'INBOUND_TRIAGE' | 'USER_HITL';
   }) => InboundTriagePort;
   readonly createCounterpartyActor?: CounterpartyActorFactory;
-}
-
-/**
- * Converts the public HTTP base URL into its `wss://` equivalent. The request
- * path is appended later by the signature verifier, exactly once.
- */
-export function buildWssBaseUrl(publicBaseUrl: string): string | undefined {
-  const base = publicBaseUrl.endsWith('/') ? publicBaseUrl.slice(0, -1) : publicBaseUrl;
-  if (!base.startsWith('https://') && !base.startsWith('wss://')) {
-    return undefined;
-  }
-  const scheme = base.startsWith('wss://') ? 'wss://' : 'https://';
-  return `wss://${base.slice(scheme.length)}`;
 }
 
 function frameCorrelation(raw: unknown): Record<string, string | undefined> {
@@ -128,62 +92,6 @@ function handleMalformedFrame(
     return 0;
   }
   return count;
-}
-
-async function rehydrateCallActor(
-  options: ConversationRelayWsOptions,
-  ws: RelayWebSocket,
-  targetCallId: string,
-  sessionId: string,
-): Promise<RelayActor | undefined> {
-  const checkpoint = await options.rehydrationSource.getCheckpoint(targetCallId);
-  if (checkpoint === undefined) { return undefined; }
-  if (TERMINAL_CALL_STATUSES.has(checkpoint.status)) { return undefined; }
-  const spec = await options.rehydrationSource.getCampaignSpec(checkpoint.campaign_id);
-  if (spec === undefined) { return undefined; }
-  const blackboard = await options.rehydrationSource.getBlackboard(checkpoint.campaign_id);
-  const milestone = spec.plugin_id === 'freight-swarm'
-    ? resolveFreightMilestone(spec, checkpoint.target_id)
-    : undefined;
-  const transport = new ConversationRelayTransport({
-    sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
-    logger: options.logger,
-    correlation: () => ({
-      campaign_id: checkpoint.campaign_id,
-      target_call_id: targetCallId,
-    }),
-  });
-  const actor = new CallActor({
-    campaignId: checkpoint.campaign_id,
-    targetCallId,
-    targetName: checkpoint.target_name,
-    goal: spec.goal,
-    hardConstraints: spec.hard_constraints.map(describeHardConstraint),
-    disclosureText: options.disclosureText,
-    sttHints: spec.stt_hints ?? [],
-    initialBlackboard: blackboard,
-    clock: options.clock,
-    llm: options.llm,
-    logger: options.logger,
-    coordinator: options.coordinator,
-    session: transport,
-    ...(options.eventBus !== undefined ? { eventBus: options.eventBus } : {}),
-    ...(spec.twilio_from_number !== undefined
-      ? { callerIdE164: spec.twilio_from_number }
-      : {}),
-    ...(spec.fan_in_mode === 'COLLECT_AND_RANK'
-      ? { collectContactDetails: true }
-      : {}),
-    enableFreightExceptionGate: spec.plugin_id === 'freight-swarm',
-    ...(milestone !== undefined ? { milestone } : {}),
-  });
-  if (checkpoint.resume_anchor !== null) {
-    actor.seedResumeSummary(checkpoint.resume_anchor.summary);
-  }
-  const relayActor = bindRelayVoiceActor(transport, actor);
-  options.actorRegistry.register(targetCallId, relayActor);
-  options.actorRegistry.bindSession(targetCallId, sessionId);
-  return relayActor;
 }
 
 export function attachConversationRelayWs(options: ConversationRelayWsOptions): {
@@ -241,39 +149,19 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
               twilioNumber !== undefined &&
               options.createInboundTriagePort !== undefined
             ) {
-              const mode = actorMode;
-              const transport = new ConversationRelayTransport({
-                sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
-                logger: options.logger,
-                correlation: () => ({
-                  session_id: frame.sessionId,
-                  target_call_id: targetCallId,
-                }),
-              });
-              const triage = new InboundTriageActor({
-                mode,
+              boundActor = startRelayTriage(options, ws, {
+                sessionId: frame.sessionId,
+                mode: actorMode,
                 callerNumber,
                 twilioNumber,
-                clock: options.clock,
-                llm: options.llm,
-                logger: options.logger,
-                port: options.createInboundTriagePort({
-                  callerNumber,
-                  twilioNumber,
-                  mode,
-                }),
-                session: transport,
-                ...(options.createCounterpartyActor !== undefined
-                  ? { createCounterpartyActor: options.createCounterpartyActor }
-                  : {}),
+                ...(targetCallId !== undefined ? { targetCallId } : {}),
               });
-              boundActor = bindRelayVoiceActor(transport, triage);
               options.actorRegistry.registerSession(frame.sessionId, boundActor);
             }
             if (boundActor === undefined && targetCallId !== undefined &&
                 (frame.connectionType === 'reconnect' ||
                  frame.connectionType === 'initial')) {
-              boundActor = await rehydrateCallActor(
+              boundActor = await rehydrateRelayCallActor(
                 options, ws, targetCallId, frame.sessionId,
               );
             }
