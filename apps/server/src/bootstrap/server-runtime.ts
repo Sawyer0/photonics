@@ -14,6 +14,7 @@ import { CommandInboxRepo } from '../infra/db/repositories/command-inbox.repo.js
 import { CheckpointRepo } from '../infra/db/repositories/checkpoint.repo.js';
 import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
+import { UserEndpointRepo } from '../infra/db/repositories/user-endpoint.repo.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../infra/db/repositories/hitl-dial.repo.js';
@@ -275,6 +276,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     db,
     clock,
     routingRepo: new RoutingRepo(),
+    userEndpointRepo: new UserEndpointRepo(),
     coordinator,
     webhookIngestor,
     conversationRelayWsUrl,

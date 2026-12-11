@@ -4,6 +4,7 @@ import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { IdempotencyRepo } from '../../src/infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
+import { UserEndpointRepo } from '../../src/infra/db/repositories/user-endpoint.repo.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
 import { createTwilioSignatureVerifier } from '../../src/infra/twilio/signature.js';
 import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
@@ -74,6 +75,7 @@ export async function setupServer(options: {
     db: harness.db,
     clock: harness.clock,
     routingRepo: new RoutingRepo(),
+    userEndpointRepo: new UserEndpointRepo(),
     coordinator: harness.coordinator,
     webhookIngestor,
     conversationRelayWsUrl: 'wss://example.ngrok.io/v1/twilio/conversation-relay',
