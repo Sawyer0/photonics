@@ -103,6 +103,9 @@ export class CallActor {
       emit: (frame) => { this.emit(frame); },
       beginRemoteHold: () => { this.remoteHold.begin(); },
       executor: this.toolExecutor,
+      coordinator: options.coordinator,
+      clock: options.clock,
+      logger: options.logger,
     });
     this.freightFlow = options.enableFreightExceptionGate === true
       ? new FreightCallFlow({
@@ -167,14 +170,13 @@ export class CallActor {
   public onAmdHumanDetected(): void { this.sessionFlow.onAmdHumanDetected(); }
 
   public onMachineDetected(): void {
-    if (this.activeStreamAbort !== undefined) {
-      this.activeStreamAbort.abort();
-      this.activeStreamAbort = undefined;
-      this.inFlightAssistantIndex = undefined;
-    }
+    this.activeStreamAbort?.abort();
+    this.activeStreamAbort = undefined;
+    this.inFlightAssistantIndex = undefined;
   }
 
   public tickTimers(): void {
+    this.toolFlow.tick();
     this.freightFlow?.tick(this.options.clock.nowMs());
     this.sessionFlow.tickDisclosure(this.options.clock.nowMs());
     const action = this.watchdog.tick();
@@ -192,7 +194,6 @@ export class CallActor {
     Promise<readonly ToolExecutionResult[]> {
     return this.toolFlow.executeTools(calls);
   }
-
   private correlation(): Record<string, string> {
     return {
       campaign_id: this.options.campaignId,
@@ -293,7 +294,6 @@ export class CallActor {
       inFlightAssistantIndex: this.inFlightAssistantIndex,
     });
   }
-
   private emit(frame: RelayOutgoingFrame): void {
     this.options.sendFrame(serializeOutgoingRelayFrame(frame));
   }

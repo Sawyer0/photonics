@@ -16,7 +16,7 @@ import type {
 } from "./coordinator-types.js";
 import { expireRemoteHoldOnTimeout } from "./remote-hold-expiry.js";
 
-const DEFAULT_HOLD_MAX_WAIT_SEC = 180;
+const DEFAULT_HOLD_MAX_WAIT_SEC = 120;
 const MAX_HOLD_WAIT_SEC = 180;
 
 export interface EnterRemoteHoldParams {

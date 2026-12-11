@@ -1,7 +1,11 @@
 import type { CallActorToolCall, SharedBlackboard } from '@swarm-voice/contracts';
+import type { Clock } from '../../infra/clock.js';
+import type { Logger } from '../../infra/logger.js';
 import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
+import { CommitLeaseHeartbeat } from './commit-lease-heartbeat.js';
 import type { RelayOutgoingFrame } from './relay-protocol.js';
 import type {
+  CoordinatorPort,
   SequentialToolExecutor,
   ToolExecutionContext,
   ToolExecutionResult,
@@ -15,14 +19,32 @@ export interface CallToolFlowDeps {
   readonly emit: (frame: RelayOutgoingFrame) => void;
   readonly beginRemoteHold: () => void;
   readonly executor: SequentialToolExecutor;
+  readonly coordinator: CoordinatorPort;
+  readonly clock: Clock;
+  readonly logger: Logger;
 }
 
 /** Executes LLM tool calls with local directive guards and relay side effects. */
 export class CallToolFlow {
   private readonly deps: CallToolFlowDeps;
+  private readonly leaseHeartbeat: CommitLeaseHeartbeat;
 
   public constructor(deps: CallToolFlowDeps) {
     this.deps = deps;
+    this.leaseHeartbeat = new CommitLeaseHeartbeat({
+      clock: deps.clock,
+      coordinator: deps.coordinator,
+      logger: deps.logger,
+      campaignId: deps.campaignId,
+      targetCallId: deps.targetCallId,
+      getBlackboard: deps.getBlackboard,
+      setBlackboard: deps.setBlackboard,
+    });
+  }
+
+  /** Runs the 20s commit-lease active-confirmation heartbeat. */
+  public tick(): void {
+    this.leaseHeartbeat.tick();
   }
 
   public async executeTools(
