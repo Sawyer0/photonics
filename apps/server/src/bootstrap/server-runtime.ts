@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { CallCheckpointSchema } from '@swarm-voice/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { ServerConfig } from '../config.js';
+import { isMediaStreamsConfigured } from '../config.js';
 import { buildApp } from '../app.js';
 import { SystemClock } from '../infra/clock.js';
 import { runMigrations } from '../infra/db/migrator.js';
@@ -269,6 +270,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;
   const mediaStreamsWsUrl =
     `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/media-streams`;
+  const mediaStreamsConfigured = isMediaStreamsConfigured(config);
   const inboundRouter = new InboundRouter({
     db,
     clock,
@@ -276,7 +278,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     coordinator,
     webhookIngestor,
     conversationRelayWsUrl,
-    mediaStreamsEnabled: config.MEDIA_STREAMS_ENABLED,
+    mediaStreamsEnabled: mediaStreamsConfigured,
     mediaStreamsWsUrl,
     nearMissSmsApprovalEnabled: config.NEAR_MISS_SMS_APPROVAL_ENABLED,
     logger,
@@ -530,7 +532,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     llm,
     hitlEscalator,
     voiceLaunchService,
-    ...(config.MEDIA_STREAMS_ENABLED
+    ...(mediaStreamsConfigured
       ? {
           sttGateway: createSttGateway(config),
           ttsGateway: createTtsGateway(config),

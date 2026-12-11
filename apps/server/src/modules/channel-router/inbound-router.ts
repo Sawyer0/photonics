@@ -212,15 +212,29 @@ export class InboundRouter {
     readonly fromNumber: string;
     readonly toNumber: string;
   }): InboundCallRouteResult {
+    const transport = selectVoiceTransport({
+      mediaStreamsEnabled: this.mediaStreamsEnabled,
+      actorMode: 'INBOUND_TRIAGE',
+      spec: undefined,
+      targetCallId: undefined,
+    });
+    const twiml = transport === 'media_streams'
+      ? buildMediaStreamsTwiml({
+          wsUrl: this.mediaStreamsWsUrl,
+          actorMode: 'INBOUND_TRIAGE',
+          callerNumber: params.fromNumber,
+          twilioNumber: params.toNumber,
+        })
+      : buildConversationRelayTwiml({
+          wsUrl: this.conversationRelayWsUrl,
+          actorMode: 'INBOUND_TRIAGE',
+          callerNumber: params.fromNumber,
+          twilioNumber: params.toNumber,
+        });
     return {
       routed: true,
       actorMode: 'INBOUND_TRIAGE',
-      twiml: buildConversationRelayTwiml({
-        wsUrl: this.conversationRelayWsUrl,
-        actorMode: 'INBOUND_TRIAGE',
-        callerNumber: params.fromNumber,
-        twilioNumber: params.toNumber,
-      }),
+      twiml,
     };
   }
 

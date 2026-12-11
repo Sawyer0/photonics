@@ -33,6 +33,8 @@ import {
 
 export interface MediaStreamsTransportOptions {
   readonly streamSid: string;
+  /** Stable session identity; defaults to the stream SID. */
+  readonly sessionId?: string;
   readonly sendFrame: (frame: MediaStreamOutboundFrame) => void;
   readonly closeSocket: (code: number, reason: string) => void;
   readonly stt: SttGateway;
@@ -80,7 +82,7 @@ export class MediaStreamsTransport implements VoiceSession {
 
   public async start(connectionType?: 'initial' | 'reconnect'): Promise<void> {
     const setup = SessionSetupSchema.parse({
-      sessionId: this.options.streamSid,
+      sessionId: this.options.sessionId ?? this.options.streamSid,
       ...(connectionType !== undefined ? { connectionType } : {}),
     });
     this.listeners.publishSetup(setup);

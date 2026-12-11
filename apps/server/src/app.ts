@@ -2,7 +2,7 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
-import type { ServerConfig } from './config.js';
+import { isMediaStreamsConfigured, type ServerConfig } from './config.js';
 import type { Clock } from './infra/clock.js';
 import type { DbClient } from './infra/db/client.js';
 import { SwarmEngineError } from './infra/errors.js';
@@ -75,6 +75,9 @@ export interface BuildAppOptions {
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
+  const mediaStreamsConfigured = isMediaStreamsConfigured(options.config);
+  const conversationRelayWsUrl =
+    `${options.config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;
 
   await app.register(cors, {
     origin: true,
@@ -146,7 +149,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     signatureVerifier: options.signatureVerifier,
     webhookIngestor: options.webhookIngestor,
     inboundRouter: options.inboundRouter,
-    mediaStreamsEnabled: options.config.MEDIA_STREAMS_ENABLED,
+    mediaStreamsEnabled: mediaStreamsConfigured,
     mediaStreamsWsUrl:
       `${options.config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/media-streams`,
     ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
@@ -236,7 +239,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
 
   if (
-    options.config.MEDIA_STREAMS_ENABLED &&
+    mediaStreamsConfigured &&
     options.actorRegistry !== undefined &&
     options.coordinatorPort !== undefined &&
     options.rehydrationSource !== undefined &&
@@ -268,6 +271,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       ...(options.createCounterpartyActor !== undefined
         ? { createCounterpartyActor: options.createCounterpartyActor }
         : {}),
+      twilioGateway: options.twilioGateway,
+      conversationRelayWsUrl,
     });
     app.get('/v1/ws/media-streams', { websocket: true }, (socket, req) => {
       const rawSig = req.headers['x-twilio-signature'];

@@ -10,19 +10,20 @@ export interface VoiceTransportSelectionInput {
 }
 
 /**
- * ConversationRelay stays the default. Media Streams is used only when the
- * feature flag is on, the call is not inbound triage, and the target
- * explicitly opts in via metadata.
+ * ConversationRelay stays the default. Media Streams is used when the feature
+ * flag is on and either the call is inbound triage or the target explicitly
+ * opts in via metadata.
  */
 export function selectVoiceTransport(
   input: VoiceTransportSelectionInput,
 ): VoiceTransportKind {
-  if (
-    !input.mediaStreamsEnabled ||
-    input.actorMode === 'INBOUND_TRIAGE' ||
-    input.spec === undefined ||
-    input.targetCallId === undefined
-  ) {
+  if (!input.mediaStreamsEnabled) {
+    return 'conversation_relay';
+  }
+  if (input.actorMode === 'INBOUND_TRIAGE') {
+    return 'media_streams';
+  }
+  if (input.spec === undefined || input.targetCallId === undefined) {
     return 'conversation_relay';
   }
   const target = input.spec.targets.find((entry) => entry.id === input.targetCallId);

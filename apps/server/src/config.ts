@@ -104,3 +104,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     policyAllowlistNumbers,
   };
 }
+
+/** True when Media Streams is enabled and both speech providers are keyed. */
+export function isMediaStreamsConfigured(config: ServerConfig): boolean {
+  return (
+    config.MEDIA_STREAMS_ENABLED &&
+    config.STT_API_KEY !== undefined &&
+    config.TTS_API_KEY !== undefined
+  );
+}

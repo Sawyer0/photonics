@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CallerIdRouteRow, RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
+import type {
+  CallerIdRouteRow,
+  RoutingRepo,
+} from '../../src/infra/db/repositories/routing.repo.js';
 import { FakeClock } from '../../src/infra/clock.js';
 import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
@@ -168,5 +171,73 @@ describe('InboundRouter', () => {
     expect(result.actorMode).toBe('INBOUND_TRIAGE');
     expect(result.twiml).toContain('name="callerNumber" value="+15551112222"');
     expect(result.twiml).toContain('name="twilioNumber" value="+15559990000"');
+  });
+
+  it('emits Media Streams triage TwiML for an unrouted call when configured', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const routingRepo = {
+      findActiveRoutes: vi.fn().mockResolvedValue([]),
+    } as unknown as RoutingRepo;
+    const coordinator = {} as unknown as SwarmCoordinator;
+    const router = new InboundRouter({
+      db: createFakeDb(),
+      clock,
+      routingRepo,
+      coordinator,
+      webhookIngestor: new WebhookIngestor({
+        db: createFakeDb(),
+        clock,
+        idempotencyRepo: createIdempotencyRepo(),
+        coordinator,
+        logger: createMockLogger(),
+      }),
+      conversationRelayWsUrl: 'wss://example.com/ws/relay',
+      mediaStreamsEnabled: true,
+      mediaStreamsWsUrl: 'wss://example.com/ws/media',
+      nearMissSmsApprovalEnabled: false,
+      logger: createMockLogger(),
+    });
+
+    const result = await router.routeInboundCall({
+      fromNumber: '+15551112222',
+      toNumber: '+15559990000',
+    });
+    expect(result.actorMode).toBe('INBOUND_TRIAGE');
+    expect(result.twiml).toContain('<Stream url="wss://example.com/ws/media"');
+    expect(result.twiml).toContain('name="actorMode" value="INBOUND_TRIAGE"');
+    expect(result.twiml).toContain('name="callerNumber" value="+15551112222"');
+  });
+
+  it('keeps ConversationRelay triage TwiML when Media Streams is not configured', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const routingRepo = {
+      findActiveRoutes: vi.fn().mockResolvedValue([]),
+    } as unknown as RoutingRepo;
+    const coordinator = {} as unknown as SwarmCoordinator;
+    const router = new InboundRouter({
+      db: createFakeDb(),
+      clock,
+      routingRepo,
+      coordinator,
+      webhookIngestor: new WebhookIngestor({
+        db: createFakeDb(),
+        clock,
+        idempotencyRepo: createIdempotencyRepo(),
+        coordinator,
+        logger: createMockLogger(),
+      }),
+      conversationRelayWsUrl: 'wss://example.com/ws/relay',
+      mediaStreamsEnabled: false,
+      mediaStreamsWsUrl: 'wss://example.com/ws/media',
+      nearMissSmsApprovalEnabled: false,
+      logger: createMockLogger(),
+    });
+
+    const result = await router.routeInboundCall({
+      fromNumber: '+15551112222',
+      toNumber: '+15559990000',
+    });
+    expect(result.twiml).toContain('<ConversationRelay');
+    expect(result.twiml).not.toContain('<Stream');
   });
 });

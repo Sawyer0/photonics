@@ -29,9 +29,11 @@ export function createMediaTransport(
   ws: MediaStreamSocket,
   streamSid: string,
   correlation: () => Record<string, string | undefined>,
+  sessionId?: string,
 ): MediaStreamsTransport {
   return new MediaStreamsTransport({
     streamSid,
+    ...(sessionId !== undefined ? { sessionId } : {}),
     sendFrame: (frame) => { ws.send(serializeMediaStreamFrame(frame)); },
     closeSocket: (code, reason) => { ws.close(code, reason); },
     stt: deps.stt,

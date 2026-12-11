@@ -76,11 +76,20 @@ describe('selectVoiceTransport', () => {
     })).toBe('conversation_relay');
   });
 
-  it('keeps inbound triage on ConversationRelay even when the flag is on', () => {
+  it('routes inbound triage to Media Streams when it is available', () => {
     expect(selectVoiceTransport({
       mediaStreamsEnabled: true,
       spec: specWithTransport('media_streams'),
       targetCallId: 'camp-1:t1',
+      actorMode: 'INBOUND_TRIAGE',
+    })).toBe('media_streams');
+  });
+
+  it('keeps inbound triage on ConversationRelay when Media Streams is off', () => {
+    expect(selectVoiceTransport({
+      mediaStreamsEnabled: false,
+      spec: undefined,
+      targetCallId: undefined,
       actorMode: 'INBOUND_TRIAGE',
     })).toBe('conversation_relay');
   });

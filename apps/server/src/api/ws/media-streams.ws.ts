@@ -7,16 +7,15 @@ import type { SttGateway } from '../../infra/stt/stt-gateway.js';
 import type { TtsGateway } from '../../infra/tts/tts-gateway.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
 import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
-import { InboundTriageActor } from '../../modules/call-actor/inbound-triage-actor.js';
 import type {
   CounterpartyActorFactory,
   InboundTriagePort,
 } from '../../modules/call-actor/inbound-triage-port.js';
 import { parseMediaStreamFrame } from '../../modules/call-actor/media-streams-protocol.js';
-import { bindMediaStreamsVoiceActor } from '../../modules/call-actor/media-streams-voice-actor.js';
 import type { RelayActor } from '../../modules/call-actor/relay-actor.js';
 import type { CoordinatorPort } from '../../modules/call-actor/tool-executor.js';
 import type { EventBus } from '../../modules/coordinator/event-bus.js';
+import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import {
   buildWssBaseUrl,
   MAX_MALFORMED_FRAMES,
@@ -25,7 +24,7 @@ import {
   type RelayWebSocketServer,
 } from './conversation-relay.ws.js';
 import { rehydrateMediaCallActor } from './media-streams-rehydration.js';
-import { createMediaTransport } from './media-streams-session-factory.js';
+import { startMediaStreamsTriage } from './media-streams-triage-session.js';
 
 export interface MediaStreamsWsOptions {
   readonly wss: RelayWebSocketServer;
@@ -49,6 +48,8 @@ export interface MediaStreamsWsOptions {
     readonly mode: 'INBOUND_TRIAGE' | 'USER_HITL';
   }) => InboundTriagePort;
   readonly createCounterpartyActor?: CounterpartyActorFactory;
+  readonly twilioGateway?: TwilioGateway;
+  readonly conversationRelayWsUrl?: string;
 }
 
 function handleMalformedFrame(
@@ -128,37 +129,17 @@ export function attachMediaStreamsWs(options: MediaStreamsWsOptions): {
                 ? options.actorRegistry.getByCallId(targetCallId)
                 : undefined) ?? options.actorRegistry.getBySessionId(frame.streamSid);
             if (boundActor === undefined && triageMode !== undefined) {
-              if (
-                callerNumber !== undefined &&
-                twilioNumber !== undefined &&
-                options.createInboundTriagePort !== undefined
-              ) {
-                const transport = createMediaTransport(
-                  options,
-                  ws,
-                  frame.streamSid,
-                  () => ({ session_id: frame.streamSid, target_call_id: targetCallId }),
-                );
-                await transport.start('initial');
-                const triage = new InboundTriageActor({
-                  mode: triageMode,
-                  callerNumber,
-                  twilioNumber,
-                  clock: options.clock,
-                  llm: options.llm,
-                  logger: options.logger,
-                  port: options.createInboundTriagePort({
-                    callerNumber,
-                    twilioNumber,
-                    mode: triageMode,
-                  }),
-                  session: transport,
-                  ...(options.createCounterpartyActor !== undefined
-                    ? { createCounterpartyActor: options.createCounterpartyActor }
-                    : {}),
-                });
-                boundActor = bindMediaStreamsVoiceActor(transport, triage);
-                options.actorRegistry.registerSession(frame.streamSid, boundActor);
+              boundActor = await startMediaStreamsTriage(options, ws, {
+                streamSid: frame.streamSid,
+                callSid: frame.start.callSid,
+                mode: triageMode,
+                ...(callerNumber !== undefined ? { callerNumber } : {}),
+                ...(twilioNumber !== undefined ? { twilioNumber } : {}),
+                ...(targetCallId !== undefined ? { targetCallId } : {}),
+              });
+              if (boundActor === undefined) {
+                socketClosed = true;
+                return;
               }
             } else if (boundActor === undefined && targetCallId !== undefined) {
               boundActor = await rehydrateMediaCallActor(
