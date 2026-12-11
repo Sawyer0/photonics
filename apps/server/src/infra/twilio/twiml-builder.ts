@@ -81,3 +81,29 @@ export function buildConversationRelayTwiml(options: ConversationRelayTwimlOptio
     '</Connect></Response>'
   );
 }
+
+export interface MediaStreamsTwimlOptions {
+  readonly wsUrl: string;
+  readonly targetCallId?: string;
+  readonly campaignId?: string;
+  readonly actorMode?: RelayActorMode;
+  readonly callerNumber?: string;
+  readonly twilioNumber?: string;
+}
+
+export function buildMediaStreamsTwiml(options: MediaStreamsTwimlOptions): string {
+  const escapedUrl = escapeXml(options.wsUrl);
+  const parameters =
+    buildParameter('targetCallId', options.targetCallId) +
+    buildParameter('campaignId', options.campaignId) +
+    buildParameter('actorMode', options.actorMode) +
+    buildParameter('callerNumber', options.callerNumber) +
+    buildParameter('twilioNumber', options.twilioNumber);
+  return (
+    '<Response><Start>' +
+    `<Stream url="${escapedUrl}" track="inbound_track">` +
+    parameters +
+    '</Stream></Start>' +
+    '<Pause length="3600"/></Response>'
+  );
+}

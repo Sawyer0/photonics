@@ -22,6 +22,10 @@ import { GeminiProvider } from '../infra/llm/gemini-provider.js';
 import type { LlmGateway } from '../infra/llm/llm-gateway.js';
 import { OpenAIProvider } from '../infra/llm/openai-provider.js';
 import { createLogger, type Logger } from '../infra/logger.js';
+import { DeepgramSttGateway, resolveGlobalSttSocketFactory } from '../infra/stt/deepgram-stt.js';
+import type { SttGateway } from '../infra/stt/stt-gateway.js';
+import { DeepgramTtsGateway, resolveGlobalTtsFetch } from '../infra/tts/deepgram-tts.js';
+import type { TtsGateway } from '../infra/tts/tts-gateway.js';
 import { createTwilioSignatureVerifier } from '../infra/twilio/signature.js';
 import { TwilioClient } from '../infra/twilio/twilio-client.js';
 import { SmsSuppressedTwilioGateway } from '../infra/twilio/sms-suppressed-gateway.js';
@@ -112,8 +116,33 @@ export function createLlmGateway(config: ServerConfig): LlmGateway {
   );
 }
 
-function createDatabase(config: ServerConfig): DbClient {
-  if (config.DB_DIALECT === 'postgres') {
+export function createSttGateway(config: ServerConfig): SttGateway {
+  if (config.STT_PROVIDER === 'deepgram') {
+    if (config.STT_API_KEY === undefined) {
+      throw new ConfigError('STT_API_KEY is required when STT_PROVIDER=deepgram');
+    }
+    return new DeepgramSttGateway({
+      apiKey: config.STT_API_KEY,
+      socketFactory: resolveGlobalSttSocketFactory(),
+    });
+  }
+  throw new ConfigError(`Unsupported STT provider: ${config.STT_PROVIDER}`);
+}
+
+export function createTtsGateway(config: ServerConfig): TtsGateway {
+  if (config.TTS_PROVIDER === 'deepgram') {
+    if (config.TTS_API_KEY === undefined) {
+      throw new ConfigError('TTS_API_KEY is required when TTS_PROVIDER=deepgram');
+    }
+    return new DeepgramTtsGateway({
+      apiKey: config.TTS_API_KEY,
+      fetch: resolveGlobalTtsFetch(),
+    });
+  }
+  throw new ConfigError(`Unsupported TTS provider: ${config.TTS_PROVIDER}`);
+}
+
+function createDatabase(config: ServerConfig): DbClient {  if (config.DB_DIALECT === 'postgres') {
     if (config.DATABASE_URL === undefined) {
       throw new ConfigError('DATABASE_URL is required when DB_DIALECT=postgres');
     }
@@ -240,6 +269,8 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
   });
   const conversationRelayWsUrl =
     `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;
+  const mediaStreamsWsUrl =
+    `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/media-streams`;
   const inboundRouter = new InboundRouter({
     db,
     clock,
@@ -247,6 +278,8 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     coordinator,
     webhookIngestor,
     conversationRelayWsUrl,
+    mediaStreamsEnabled: config.MEDIA_STREAMS_ENABLED,
+    mediaStreamsWsUrl,
     nearMissSmsApprovalEnabled: config.NEAR_MISS_SMS_APPROVAL_ENABLED,
     logger,
     ...(config.TWILIO_CONVERSATION_CONFIG_ID !== undefined
@@ -499,6 +532,14 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     llm,
     hitlEscalator,
     voiceLaunchService,
+    ...(config.MEDIA_STREAMS_ENABLED
+      ? {
+          sttGateway: createSttGateway(config),
+          ttsGateway: createTtsGateway(config),
+          vadMinSpeechMs: config.VAD_MIN_SPEECH_MS,
+          vadEndSilenceMs: config.VAD_END_SILENCE_MS,
+        }
+      : {}),
     createInboundTriagePort: (params) =>
       new InboundTriageService({
         db,

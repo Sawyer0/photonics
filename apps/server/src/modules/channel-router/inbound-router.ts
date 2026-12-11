@@ -3,9 +3,13 @@ import type { Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { RoutingRepo } from '../../infra/db/repositories/routing.repo.js';
 import type { Logger } from '../../infra/logger.js';
-import { buildConversationRelayTwiml } from '../../infra/twilio/twiml-builder.js';
+import {
+  buildConversationRelayTwiml,
+  buildMediaStreamsTwiml,
+} from '../../infra/twilio/twiml-builder.js';
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
 import { campaignPinDigest } from '../../infra/security/campaign-pin.js';
+import { selectVoiceTransport } from './voice-transport-selection.js';
 import type { WebhookIngestor } from './webhook-ingestor.js';
 
 export interface InboundRouterOptions {
@@ -15,6 +19,8 @@ export interface InboundRouterOptions {
   readonly coordinator: SwarmCoordinator;
   readonly webhookIngestor: WebhookIngestor;
   readonly conversationRelayWsUrl: string;
+  readonly mediaStreamsEnabled?: boolean;
+  readonly mediaStreamsWsUrl?: string;
   readonly nearMissSmsApprovalEnabled: boolean;
   readonly logger: Logger;
   readonly conversationConfigurationId?: string;
@@ -69,6 +75,8 @@ export class InboundRouter {
   private readonly coordinator: SwarmCoordinator;
   private readonly webhookIngestor: WebhookIngestor;
   private readonly conversationRelayWsUrl: string;
+  private readonly mediaStreamsEnabled: boolean;
+  private readonly mediaStreamsWsUrl: string;
   private readonly nearMissSmsApprovalEnabled: boolean;
   private readonly logger: Logger;
   private readonly conversationConfigurationId: string | undefined;
@@ -80,6 +88,8 @@ export class InboundRouter {
     this.coordinator = options.coordinator;
     this.webhookIngestor = options.webhookIngestor;
     this.conversationRelayWsUrl = options.conversationRelayWsUrl;
+    this.mediaStreamsEnabled = options.mediaStreamsEnabled ?? false;
+    this.mediaStreamsWsUrl = options.mediaStreamsWsUrl ?? '';
     this.nearMissSmsApprovalEnabled = options.nearMissSmsApprovalEnabled;
     this.logger = options.logger;
     this.conversationConfigurationId = options.conversationConfigurationId;
@@ -158,17 +168,34 @@ export class InboundRouter {
       );
     }
 
-    const twiml = buildConversationRelayTwiml({
-      wsUrl: this.conversationRelayWsUrl,
+    const spec = this.mediaStreamsEnabled
+      ? await this.coordinator.getCampaignSpec(counterparty.campaign_id)
+      : undefined;
+    const transport = selectVoiceTransport({
+      mediaStreamsEnabled: this.mediaStreamsEnabled,
+      spec,
       targetCallId: counterparty.target_call_id,
-      campaignId: counterparty.campaign_id,
-      actorMode: 'COUNTERPARTY',
-      callerNumber: params.fromNumber,
-      twilioNumber: params.toNumber,
-      ...(this.conversationConfigurationId !== undefined
-        ? { conversationConfiguration: this.conversationConfigurationId }
-        : {}),
     });
+    const twiml = transport === 'media_streams'
+      ? buildMediaStreamsTwiml({
+          wsUrl: this.mediaStreamsWsUrl,
+          targetCallId: counterparty.target_call_id,
+          campaignId: counterparty.campaign_id,
+          actorMode: 'COUNTERPARTY',
+          callerNumber: params.fromNumber,
+          twilioNumber: params.toNumber,
+        })
+      : buildConversationRelayTwiml({
+          wsUrl: this.conversationRelayWsUrl,
+          targetCallId: counterparty.target_call_id,
+          campaignId: counterparty.campaign_id,
+          actorMode: 'COUNTERPARTY',
+          callerNumber: params.fromNumber,
+          twilioNumber: params.toNumber,
+          ...(this.conversationConfigurationId !== undefined
+            ? { conversationConfiguration: this.conversationConfigurationId }
+            : {}),
+        });
 
     return {
       routed: true,

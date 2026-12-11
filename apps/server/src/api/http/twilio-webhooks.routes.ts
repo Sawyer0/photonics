@@ -5,9 +5,11 @@ import { verifyTwilioSignatureOrThrow } from './twilio-signature-guard.js';
 import {
   buildBusinessConferenceTwiml,
   buildConversationRelayTwiml,
+  buildMediaStreamsTwiml,
 } from '../../infra/twilio/twiml-builder.js';
 import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import type { InboundRouter } from '../../modules/channel-router/inbound-router.js';
+import { selectVoiceTransport } from '../../modules/channel-router/voice-transport-selection.js';
 import type { WebhookIngestor } from '../../modules/channel-router/webhook-ingestor.js';
 import type { HitlEscalatorService } from '../../modules/hitl-escalator/hitl-escalator.service.js';
 import type { Logger } from '../../infra/logger.js';
@@ -94,6 +96,8 @@ export interface TwilioWebhookRoutesOptions {
   readonly coordinator?: SwarmCoordinator;
   readonly logger: Logger;
   readonly conversationRelayWsUrl?: string;
+  readonly mediaStreamsEnabled?: boolean;
+  readonly mediaStreamsWsUrl?: string;
   readonly freightHoldMusicUrl?: string;
   readonly twilioConversationConfigId?: string;
 }
@@ -228,15 +232,28 @@ export function registerTwilioWebhookRoutes(
       ? await options.coordinator.getCampaignSpec(ctx.campaignId).catch(() => undefined)
       : undefined;
     const isFreight = spec?.plugin_id === 'freight-swarm';
-    const twiml = buildConversationRelayTwiml({
-      wsUrl,
+    const transport = selectVoiceTransport({
+      mediaStreamsEnabled: options.mediaStreamsEnabled ?? false,
+      spec,
       targetCallId: ctx.targetCallId,
-      campaignId: ctx.campaignId,
-      ...(isFreight ? FREIGHT_CAB_NOISE : {}),
-      ...(options.twilioConversationConfigId !== undefined
-        ? { conversationConfiguration: options.twilioConversationConfigId }
-        : {}),
     });
+    const twiml = transport === 'media_streams'
+      ? buildMediaStreamsTwiml({
+          wsUrl:
+            options.mediaStreamsWsUrl ??
+            `${options.publicBaseUrl.replace(/^http/, 'ws')}/v1/ws/media-streams`,
+          targetCallId: ctx.targetCallId,
+          campaignId: ctx.campaignId,
+        })
+      : buildConversationRelayTwiml({
+          wsUrl,
+          targetCallId: ctx.targetCallId,
+          campaignId: ctx.campaignId,
+          ...(isFreight ? FREIGHT_CAB_NOISE : {}),
+          ...(options.twilioConversationConfigId !== undefined
+            ? { conversationConfiguration: options.twilioConversationConfigId }
+            : {}),
+        });
     return reply.status(200).type('application/xml').send(twiml);
   });
 

@@ -8,6 +8,8 @@ import type { DbClient } from './infra/db/client.js';
 import { SwarmEngineError } from './infra/errors.js';
 import type { LlmGateway } from './infra/llm/llm-gateway.js';
 import type { Logger } from './infra/logger.js';
+import type { SttGateway } from './infra/stt/stt-gateway.js';
+import type { TtsGateway } from './infra/tts/tts-gateway.js';
 import type { TwilioSignatureVerifier } from './infra/twilio/signature.js';
 import type { TwilioGateway } from './infra/twilio/twilio-gateway.js';
 import type { ActorRegistry } from './modules/call-actor/actor-registry.js';
@@ -31,6 +33,7 @@ import {
   buildWssBaseUrl,
   type RelayRehydrationSource,
 } from './api/ws/conversation-relay.ws.js';
+import { attachMediaStreamsWs } from './api/ws/media-streams.ws.js';
 import { registerSwarmEventsWs } from './api/ws/swarm-events.ws.js';
 import type {
   CounterpartyActorFactory,
@@ -64,6 +67,10 @@ export interface BuildAppOptions {
   }) => InboundTriagePort;
   readonly createCounterpartyActor?: CounterpartyActorFactory;
   readonly voiceLaunchService?: VoiceLaunchService;
+  readonly sttGateway?: SttGateway;
+  readonly ttsGateway?: TtsGateway;
+  readonly vadMinSpeechMs?: number;
+  readonly vadEndSilenceMs?: number;
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -139,6 +146,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     signatureVerifier: options.signatureVerifier,
     webhookIngestor: options.webhookIngestor,
     inboundRouter: options.inboundRouter,
+    mediaStreamsEnabled: options.config.MEDIA_STREAMS_ENABLED,
+    mediaStreamsWsUrl:
+      `${options.config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/media-streams`,
     ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
     ...(options.hitlEscalator !== undefined ? { hitlEscalator: options.hitlEscalator } : {}),
     coordinator: options.coordinator,
@@ -205,6 +215,55 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         : {}),
     });
     app.get('/v1/ws/conversation-relay', { websocket: true }, (socket, req) => {
+      const rawSig = req.headers['x-twilio-signature'];
+      const signature = typeof rawSig === 'string' ? rawSig : undefined;
+      const requestUrl = req.url ?? '/';
+      const signedBaseUrl = buildWssBaseUrl(options.config.PUBLIC_BASE_URL);
+      const valid =
+        signedBaseUrl !== undefined &&
+        options.signatureVerifier.verify({
+          publicBaseUrl: signedBaseUrl,
+          requestUrl,
+          params: {},
+          signature,
+        });
+      if (!valid) {
+        socket.close(1008, 'Forbidden');
+        return;
+      }
+      app.websocketServer.emit('connection', socket, req.raw);
+    });
+  }
+
+  if (
+    options.config.MEDIA_STREAMS_ENABLED &&
+    options.actorRegistry !== undefined &&
+    options.coordinatorPort !== undefined &&
+    options.rehydrationSource !== undefined &&
+    options.llm !== undefined &&
+    options.sttGateway !== undefined &&
+    options.ttsGateway !== undefined
+  ) {
+    attachMediaStreamsWs({
+      wss: app.websocketServer,
+      publicBaseUrl: options.config.PUBLIC_BASE_URL,
+      signatureVerifier: options.signatureVerifier,
+      actorRegistry: options.actorRegistry,
+      rehydrationSource: options.rehydrationSource,
+      clock: options.clock,
+      llm: options.llm,
+      coordinator: options.coordinatorPort,
+      disclosureText:
+        options.disclosureText ??
+        'Hello, this is an automated assistant calling on behalf of a user.',
+      logger: options.logger,
+      stt: options.sttGateway,
+      tts: options.ttsGateway,
+      vadMinSpeechMs: options.vadMinSpeechMs ?? 250,
+      vadEndSilenceMs: options.vadEndSilenceMs ?? 700,
+      eventBus: options.eventBus,
+    });
+    app.get('/v1/ws/media-streams', { websocket: true }, (socket, req) => {
       const rawSig = req.headers['x-twilio-signature'];
       const signature = typeof rawSig === 'string' ? rawSig : undefined;
       const requestUrl = req.url ?? '/';
