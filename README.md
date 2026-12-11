@@ -92,6 +92,17 @@ Running the wave:
 - Launch three `freight-swarm` campaigns. Load 1 targets the judge phone and reports a blown tire (`RED`), while Loads 2 and 3 target `sim:in-transit` and `sim:at-pickup`.
 - The Control Room shows the `GREEN`/`YELLOW`/`RED` board, and only the terminal shipper SMS is sent: ETA for `GREEN`, revised ETA for verified `YELLOW`, and a neutral holding line for `RED`.
 
+To rehearse the wave from a running server:
+
+```bash
+SHIPPER_PHONE=+15559876543 node scripts/freight-wave-demo.mjs            # dry run
+SHIPPER_PHONE=+15559876543 SWARM_API_KEY=... node scripts/freight-wave-demo.mjs --execute
+SHIPPER_PHONE=+15559876543 JUDGE_PHONE=+15551234567 SWARM_API_KEY=... \
+  node scripts/freight-wave-demo.mjs --execute --live                    # Load 1 calls you
+```
+
+`--execute` launches three `freight-swarm` campaigns and polls their load status; `--live` is the only mode that dials a real phone, and it needs `JUDGE_PHONE`.
+
 ## Verification
 
 Run the full milestone gate from the repository root:
