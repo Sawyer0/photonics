@@ -1,11 +1,12 @@
 import type { Logger } from '../../infra/logger.js';
-import type { SttGateway, SttStream, SttTranscript } from '../../infra/stt/stt-gateway.js';
+import type { SttGateway } from '../../infra/stt/stt-gateway.js';
 import type { TtsGateway } from '../../infra/tts/tts-gateway.js';
 import { MediaStreamsPlayout } from './media-streams-playout.js';
 import {
   decodeMediaPayload,
   type MediaStreamOutboundFrame,
 } from './media-streams-protocol.js';
+import { MediaStreamsTranscriptSource } from './media-streams-transcript-source.js';
 import type { TurnDetector } from './turn-detector.js';
 import {
   CloseReasonSchema,
@@ -47,6 +48,7 @@ export interface MediaStreamsTransportOptions {
 export class MediaStreamsTransport implements VoiceSession {
   private readonly options: MediaStreamsTransportOptions;
   private readonly playout: MediaStreamsPlayout;
+  private readonly transcripts: MediaStreamsTranscriptSource;
   private readonly setupListeners: SetupListener[] = [];
   private readonly utteranceListeners: UtteranceListener[] = [];
   private readonly interruptListeners: InterruptListener[] = [];
@@ -54,11 +56,8 @@ export class MediaStreamsTransport implements VoiceSession {
   private readonly speakerListeners: SpeakerEventListener[] = [];
   private readonly closeListeners: CloseListener[] = [];
   private readonly tokensPlayedListeners: TokensPlayedListener[] = [];
-  private readonly pendingAudio: Buffer[] = [];
   private setup: SessionSetup | undefined;
   private closeReason: CloseReason | undefined;
-  private sttStream: SttStream | undefined;
-  private pendingFinalText = '';
   private utteranceText = '';
   private speakQueue: Promise<void> = Promise.resolve();
   private closed = false;
@@ -78,7 +77,11 @@ export class MediaStreamsTransport implements VoiceSession {
         });
       },
     });
-    void this.openStt();
+    this.transcripts = new MediaStreamsTranscriptSource({
+      stt: options.stt,
+      onUtterance: (text) => this.deliverUtterance(text),
+      onFailure: (error) => { this.failClosed(error); },
+    });
   }
 
   public async start(connectionType?: 'initial' | 'reconnect'): Promise<void> {
@@ -105,10 +108,10 @@ export class MediaStreamsTransport implements VoiceSession {
       if (event.type === 'speech_started') {
         this.handleBargeIn();
       } else {
-        await this.flushFinalTranscript();
+        await this.transcripts.flushOnEndpoint();
       }
     }
-    this.sendAudio(frame);
+    this.transcripts.receiveAudio(frame);
   }
 
   public receiveMark(name: string): void {
@@ -120,9 +123,9 @@ export class MediaStreamsTransport implements VoiceSession {
     }
   }
 
-  public receiveDtmf(digit: string): void {
+  public async receiveDtmf(digit: string): Promise<void> {
     for (const listener of [...this.dtmfListeners]) {
-      listener(digit);
+      await listener(digit);
     }
   }
 
@@ -133,7 +136,7 @@ export class MediaStreamsTransport implements VoiceSession {
     }
     this.closeReason = parsed;
     this.closed = true;
-    void this.sttStream?.close();
+    void this.transcripts.close();
     for (const listener of [...this.closeListeners]) {
       listener(parsed);
     }
@@ -218,50 +221,9 @@ export class MediaStreamsTransport implements VoiceSession {
     this.tokensPlayedListeners.push(listener);
   }
 
-  private async openStt(): Promise<void> {
-    try {
-      this.sttStream = await this.options.stt.openStream({
-        onTranscript: (transcript) => { this.handleTranscript(transcript); },
-        onError: (error) => { this.failClosed(error); },
-      });
-      for (const frame of this.pendingAudio.splice(0)) {
-        this.sttStream.sendAudio(frame);
-      }
-    } catch (error: unknown) {
-      this.failClosed(error);
-    }
-  }
-
-  private sendAudio(frame: Buffer): void {
-    if (this.sttStream === undefined) {
-      this.pendingAudio.push(frame);
-      return;
-    }
-    this.sttStream.sendAudio(frame);
-  }
-
-  private handleTranscript(transcript: SttTranscript): void {
-    if (!transcript.isFinal) {
-      return;
-    }
-    this.pendingFinalText = `${this.pendingFinalText} ${transcript.text}`.trim();
-    if (transcript.speechFinal) {
-      void this.flushFinalTranscript();
-    }
-  }
-
-  private async flushFinalTranscript(): Promise<void> {
-    const text = this.pendingFinalText.trim();
-    this.pendingFinalText = '';
-    if (text.length === 0) {
-      return;
-    }
-    try {
-      for (const listener of [...this.utteranceListeners]) {
-        await listener(text);
-      }
-    } catch (error: unknown) {
-      this.failClosed(error);
+  private async deliverUtterance(text: string): Promise<void> {
+    for (const listener of [...this.utteranceListeners]) {
+      await listener(text);
     }
   }
 
