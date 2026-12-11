@@ -22,6 +22,7 @@ import type {
   SetParticipantHoldOptions,
   TwilioGateway,
 } from './twilio-gateway.js';
+import { resolveUserDialTarget } from './user-dial-target.js';
 
 export interface TwilioSdkParticipantContext {
   update(params: { readonly hold?: boolean; readonly holdUrl?: string }): Promise<unknown>;
@@ -172,7 +173,7 @@ export class TwilioClient implements TwilioGateway {
     return this.runWithRetry('twilio.bridgeUserTakeover', async () => {
       const participant = await this.sdk.conferences(options.conferenceName).participants.create({
         from: options.from,
-        to: options.userPhone,
+        to: resolveUserDialTarget(options.userPhone),
         endConferenceOnExit: true,
         statusCallback: options.statusCallbackUrl,
         statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
@@ -191,9 +192,10 @@ export class TwilioClient implements TwilioGateway {
   }
 
   public async dialUserHitl(options: DialUserHitlOptions): Promise<DialCallResult> {
+    const to = resolveUserDialTarget(options.to);
     return this.runWithRetry('twilio.dialUserHitl', async () => {
       const call = await this.sdk.calls.create({
-        to: options.to,
+        to,
         from: options.from,
         url: options.twimlUrl,
         statusCallback: options.statusCallbackUrl,
