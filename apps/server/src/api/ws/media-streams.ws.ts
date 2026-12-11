@@ -7,30 +7,25 @@ import type { SttGateway } from '../../infra/stt/stt-gateway.js';
 import type { TtsGateway } from '../../infra/tts/tts-gateway.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
 import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
-import { CallActor } from '../../modules/call-actor/call-actor.js';
-import { describeHardConstraint } from '../../modules/call-actor/constraint-description.js';
-import { resolveFreightMilestone } from '../../modules/call-actor/freight-milestone-scripts.js';
-import {
-  parseMediaStreamFrame,
-  serializeMediaStreamFrame,
-} from '../../modules/call-actor/media-streams-protocol.js';
-import { MediaStreamsTransport } from '../../modules/call-actor/media-streams-transport.js';
+import { InboundTriageActor } from '../../modules/call-actor/inbound-triage-actor.js';
+import type {
+  CounterpartyActorFactory,
+  InboundTriagePort,
+} from '../../modules/call-actor/inbound-triage-port.js';
+import { parseMediaStreamFrame } from '../../modules/call-actor/media-streams-protocol.js';
 import { bindMediaStreamsVoiceActor } from '../../modules/call-actor/media-streams-voice-actor.js';
 import type { RelayActor } from '../../modules/call-actor/relay-actor.js';
 import type { CoordinatorPort } from '../../modules/call-actor/tool-executor.js';
-import { TurnDetector } from '../../modules/call-actor/turn-detector.js';
 import type { EventBus } from '../../modules/coordinator/event-bus.js';
 import {
   buildWssBaseUrl,
   MAX_MALFORMED_FRAMES,
-  TERMINAL_CALL_STATUSES,
   type RelayRehydrationSource,
   type RelayWebSocket,
   type RelayWebSocketServer,
 } from './conversation-relay.ws.js';
-
-/** RMS threshold for the energy VAD over 16-bit PCM. */
-export const DEFAULT_VAD_ENERGY_THRESHOLD = 500;
+import { rehydrateMediaCallActor } from './media-streams-rehydration.js';
+import { createMediaTransport } from './media-streams-session-factory.js';
 
 export interface MediaStreamsWsOptions {
   readonly wss: RelayWebSocketServer;
@@ -48,6 +43,12 @@ export interface MediaStreamsWsOptions {
   readonly vadMinSpeechMs: number;
   readonly vadEndSilenceMs: number;
   readonly eventBus?: EventBus;
+  readonly createInboundTriagePort?: (params: {
+    readonly callerNumber: string;
+    readonly twilioNumber: string;
+    readonly mode: 'INBOUND_TRIAGE' | 'USER_HITL';
+  }) => InboundTriagePort;
+  readonly createCounterpartyActor?: CounterpartyActorFactory;
 }
 
 function handleMalformedFrame(
@@ -71,74 +72,6 @@ function handleMalformedFrame(
     return 0;
   }
   return count;
-}
-
-async function rehydrateCallActor(
-  options: MediaStreamsWsOptions,
-  ws: RelayWebSocket,
-  targetCallId: string,
-  streamSid: string,
-): Promise<RelayActor | undefined> {
-  const checkpoint = await options.rehydrationSource.getCheckpoint(targetCallId);
-  if (checkpoint === undefined || TERMINAL_CALL_STATUSES.has(checkpoint.status)) {
-    return undefined;
-  }
-  const spec = await options.rehydrationSource.getCampaignSpec(checkpoint.campaign_id);
-  if (spec === undefined) {
-    return undefined;
-  }
-  const blackboard = await options.rehydrationSource.getBlackboard(checkpoint.campaign_id);
-  const milestone = spec.plugin_id === 'freight-swarm'
-    ? resolveFreightMilestone(spec, checkpoint.target_id)
-    : undefined;
-  const transport = new MediaStreamsTransport({
-    streamSid,
-    sendFrame: (frame) => { ws.send(serializeMediaStreamFrame(frame)); },
-    closeSocket: (code, reason) => { ws.close(code, reason); },
-    stt: options.stt,
-    tts: options.tts,
-    turnDetector: new TurnDetector({
-      clock: options.clock,
-      minSpeechMs: options.vadMinSpeechMs,
-      endSilenceMs: options.vadEndSilenceMs,
-      energyThreshold: DEFAULT_VAD_ENERGY_THRESHOLD,
-    }),
-    logger: options.logger,
-    correlation: () => ({
-      campaign_id: checkpoint.campaign_id,
-      target_call_id: targetCallId,
-    }),
-  });
-  await transport.start('initial');
-  const actor = new CallActor({
-    campaignId: checkpoint.campaign_id,
-    targetCallId,
-    targetName: checkpoint.target_name,
-    goal: spec.goal,
-    hardConstraints: spec.hard_constraints.map(describeHardConstraint),
-    disclosureText: options.disclosureText,
-    sttHints: spec.stt_hints ?? [],
-    initialBlackboard: blackboard,
-    clock: options.clock,
-    llm: options.llm,
-    logger: options.logger,
-    coordinator: options.coordinator,
-    session: transport,
-    ...(options.eventBus !== undefined ? { eventBus: options.eventBus } : {}),
-    ...(spec.twilio_from_number !== undefined
-      ? { callerIdE164: spec.twilio_from_number }
-      : {}),
-    ...(spec.fan_in_mode === 'COLLECT_AND_RANK' ? { collectContactDetails: true } : {}),
-    enableFreightExceptionGate: spec.plugin_id === 'freight-swarm',
-    ...(milestone !== undefined ? { milestone } : {}),
-  });
-  if (checkpoint.resume_anchor !== null) {
-    actor.seedResumeSummary(checkpoint.resume_anchor.summary);
-  }
-  const relayActor = bindMediaStreamsVoiceActor(transport, actor);
-  options.actorRegistry.register(targetCallId, relayActor);
-  options.actorRegistry.bindSession(targetCallId, streamSid);
-  return relayActor;
 }
 
 export function attachMediaStreamsWs(options: MediaStreamsWsOptions): {
@@ -183,16 +116,57 @@ export function attachMediaStreamsWs(options: MediaStreamsWsOptions): {
             streamSid = frame.streamSid;
             const params = frame.start.customParameters ?? {};
             const targetCallId = params['targetCallId'];
+            const actorMode = params['actorMode'];
+            const callerNumber = params['callerNumber'];
+            const twilioNumber = params['twilioNumber'];
+            const triageMode =
+              actorMode === 'INBOUND_TRIAGE' || actorMode === 'USER_HITL'
+                ? actorMode
+                : undefined;
             boundActor =
               (targetCallId !== undefined
                 ? options.actorRegistry.getByCallId(targetCallId)
                 : undefined) ?? options.actorRegistry.getBySessionId(frame.streamSid);
-            if (
-              boundActor === undefined &&
-              targetCallId !== undefined &&
-              params['actorMode'] !== 'INBOUND_TRIAGE'
-            ) {
-              boundActor = await rehydrateCallActor(options, ws, targetCallId, frame.streamSid);
+            if (boundActor === undefined && triageMode !== undefined) {
+              if (
+                callerNumber !== undefined &&
+                twilioNumber !== undefined &&
+                options.createInboundTriagePort !== undefined
+              ) {
+                const transport = createMediaTransport(
+                  options,
+                  ws,
+                  frame.streamSid,
+                  () => ({ session_id: frame.streamSid, target_call_id: targetCallId }),
+                );
+                await transport.start('initial');
+                const triage = new InboundTriageActor({
+                  mode: triageMode,
+                  callerNumber,
+                  twilioNumber,
+                  clock: options.clock,
+                  llm: options.llm,
+                  logger: options.logger,
+                  port: options.createInboundTriagePort({
+                    callerNumber,
+                    twilioNumber,
+                    mode: triageMode,
+                  }),
+                  session: transport,
+                  ...(options.createCounterpartyActor !== undefined
+                    ? { createCounterpartyActor: options.createCounterpartyActor }
+                    : {}),
+                });
+                boundActor = bindMediaStreamsVoiceActor(transport, triage);
+                options.actorRegistry.registerSession(frame.streamSid, boundActor);
+              }
+            } else if (boundActor === undefined && targetCallId !== undefined) {
+              boundActor = await rehydrateMediaCallActor(
+                options,
+                ws,
+                targetCallId,
+                frame.streamSid,
+              );
             }
             if (boundActor === undefined) {
               options.logger.warn(
@@ -200,7 +174,7 @@ export function attachMediaStreamsWs(options: MediaStreamsWsOptions): {
                   event: 'media_streams_actor_not_found',
                   session_id: frame.streamSid,
                   target_call_id: targetCallId,
-                  actor_mode: params['actorMode'],
+                  actor_mode: actorMode,
                 },
                 'No CallActor registered for Media Streams start',
               );

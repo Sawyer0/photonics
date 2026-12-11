@@ -92,7 +92,7 @@ export class ConversationRelayTransport implements VoiceSession {
         return;
       case 'dtmf':
         for (const listener of [...this.dtmfListeners]) {
-          listener(frame.digit);
+          await listener(frame.digit);
         }
         return;
       case 'speaker-events': {

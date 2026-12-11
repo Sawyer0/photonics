@@ -4,6 +4,7 @@ import type {
   FreightMilestone,
   SharedBlackboard,
 } from "@swarm-voice/contracts";
+import type { VoiceSession } from "./voice-session.js";
 
 export interface CallbackCandidateView {
   readonly campaignId: string;
@@ -89,12 +90,11 @@ export interface CounterpartyRebindBinding {
 
 export type CounterpartyActorFactory = (
   binding: CounterpartyRebindBinding,
-  sendFrame: (serializedFrame: string) => void,
-) => RebindableRelayActor;
+  session: VoiceSession,
+) => RebindableVoiceActor;
 
-export interface RebindableRelayActor {
-  handleFrame(raw: unknown): Promise<void>;
-  getRelaySessionId(): string | undefined;
+/** Transport-neutral control surface for an actor a triage session rebinds to. */
+export interface RebindableVoiceActor {
   tickTimers(): void;
   close(): void;
   onAmdHumanDetected(): void;

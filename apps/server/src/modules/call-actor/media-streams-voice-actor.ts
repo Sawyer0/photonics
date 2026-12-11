@@ -1,7 +1,7 @@
-import type { CallActor } from './call-actor.js';
 import { parseMediaStreamFrame } from './media-streams-protocol.js';
 import type { MediaStreamsTransport } from './media-streams-transport.js';
 import type { RelayActor } from './relay-actor.js';
+import type { VoiceActorControl } from './voice-actor-control.js';
 
 function assertNever(value: never): never {
   throw new Error(`Unhandled Media Streams frame: ${JSON.stringify(value)}`);
@@ -13,7 +13,7 @@ function assertNever(value: never): never {
  */
 export function bindMediaStreamsVoiceActor(
   transport: MediaStreamsTransport,
-  actor: CallActor,
+  actor: VoiceActorControl,
 ): RelayActor {
   return {
     handleFrame: async (raw) => {
@@ -26,7 +26,7 @@ export function bindMediaStreamsVoiceActor(
           transport.receiveMark(frame.mark.name);
           return;
         case 'dtmf':
-          transport.receiveDtmf(frame.dtmf.digit);
+          await transport.receiveDtmf(frame.dtmf.digit);
           return;
         case 'stop':
           transport.notifyClosed({ reason: 'stream_stopped' });
@@ -45,6 +45,6 @@ export function bindMediaStreamsVoiceActor(
       actor.close();
     },
     onAmdHumanDetected: () => actor.onAmdHumanDetected(),
-    onMachineDetected: () => actor.onMachineDetected(),
+    onMachineDetected: () => actor.onMachineDetected?.(),
   };
 }

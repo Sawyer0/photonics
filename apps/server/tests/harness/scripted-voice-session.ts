@@ -79,15 +79,15 @@ export class ScriptedVoiceSession implements VoiceSession {
   }
 
   public async emitUtterance(text: string): Promise<void> {
-    for (const listener of this.utteranceListeners) { await listener(text); }
+    for (const listener of [...this.utteranceListeners]) { await listener(text); }
   }
 
   public emitInterrupt(heard: string): void {
     for (const listener of this.interruptListeners) { listener(heard); }
   }
 
-  public emitDtmf(digit: string): void {
-    for (const listener of this.dtmfListeners) { listener(digit); }
+  public async emitDtmf(digit: string): Promise<void> {
+    for (const listener of [...this.dtmfListeners]) { await listener(digit); }
   }
 
   public emitSpeakerEvent(event: SpeakerEvent): void {

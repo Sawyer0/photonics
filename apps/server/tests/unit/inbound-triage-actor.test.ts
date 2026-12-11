@@ -16,8 +16,9 @@ import { InboundTriageActor } from '../../src/modules/call-actor/inbound-triage-
 import type {
   CallbackRecoveryView,
   InboundTriagePort,
-  RebindableRelayActor,
+  RebindableVoiceActor,
 } from '../../src/modules/call-actor/inbound-triage-port.js';
+import { ScriptedVoiceSession } from '../harness/scripted-voice-session.js';
 
 interface ScriptedChunk {
   readonly text: string;
@@ -107,16 +108,14 @@ function makePort(overrides: Partial<InboundTriagePort> = {}): InboundTriagePort
   };
 }
 
-function makeStubActor(): RebindableRelayActor & {
-  readonly frames: unknown[];
-} {
-  const frames: unknown[] = [];
+interface StubActor extends RebindableVoiceActor {
+  readonly utterances: string[];
+}
+
+function makeStubActor(): StubActor {
+  const utterances: string[] = [];
   return {
-    frames,
-    handleFrame: vi.fn(async (raw: unknown) => {
-      frames.push(raw);
-    }),
-    getRelaySessionId: () => 'sess_1',
+    utterances,
     tickTimers: () => {},
     close: () => {},
     onAmdHumanDetected: () => {},
@@ -126,8 +125,8 @@ function makeStubActor(): RebindableRelayActor & {
 interface ActorFixture {
   readonly actor: InboundTriageActor;
   readonly llm: RecordingLlm;
-  readonly frames: string[];
-  readonly stub: ReturnType<typeof makeStubActor> | undefined;
+  readonly session: ScriptedVoiceSession;
+  readonly stub: StubActor | undefined;
 }
 
 function makeActor(
@@ -136,7 +135,7 @@ function makeActor(
   options: { readonly withFactory?: boolean } = {},
 ): ActorFixture {
   const llm = new RecordingLlm();
-  const frames: string[] = [];
+  const session = new ScriptedVoiceSession();
   const stub = makeStubActor();
   const actor = new InboundTriageActor({
     mode,
@@ -146,55 +145,60 @@ function makeActor(
     llm,
     logger: createLogger('silent'),
     port,
-    sendFrame: (frame) => {
-      frames.push(frame);
-    },
+    session,
     ...(options.withFactory === true
       ? {
-          createCounterpartyActor: () => stub,
+          createCounterpartyActor: (_binding, delegatedSession) => {
+            delegatedSession.onUtterance(async (text) => {
+              stub.utterances.push(text);
+            });
+            return stub;
+          },
         }
       : {}),
   });
   return {
     actor,
     llm,
-    frames,
+    session,
     stub: options.withFactory === true ? stub : undefined,
   };
 }
 
-async function setup(actor: InboundTriageActor): Promise<void> {
-  await actor.handleFrame({
-    type: 'setup',
-    sessionId: 'sess_1',
-    callSid: 'CA_1',
-    connectionType: 'initial',
-  });
+function setup(fixture: ActorFixture): void {
+  fixture.session.emitSetup({ sessionId: 'sess_1', connectionType: 'initial' });
 }
 
-async function enterPin(actor: InboundTriageActor, pin: string): Promise<void> {
+async function enterPin(fixture: ActorFixture, pin: string): Promise<void> {
   for (const digit of pin) {
-    await actor.handleFrame({ type: 'dtmf', digit });
+    await fixture.session.emitDtmf(digit);
   }
+}
+
+function spokenText(session: ScriptedVoiceSession): string {
+  return session.frames
+    .filter((frame) => frame.type === 'text')
+    .map((frame) => (frame.type === 'text' ? frame.token : ''))
+    .join('\n');
 }
 
 describe('InboundTriageActor', () => {
   it('withholds authorized tools until the PIN is verified by DTMF', async () => {
     const port = makePort();
-    const { actor, llm } = makeActor('INBOUND_TRIAGE', port);
-    await setup(actor);
+    const fixture = makeActor('INBOUND_TRIAGE', port);
+    setup(fixture);
 
-    await actor.handleFrame({ type: 'prompt', voicePrompt: 'hello' });
+    await fixture.session.emitUtterance('hello');
     expect(
-      llm.requests[0]?.tools?.map((tool) => tool.name),
+      fixture.llm.requests[0]?.tools?.map((tool) => tool.name),
     ).toEqual(['verify_user_pin']);
 
-    await enterPin(actor, '1234');
+    await enterPin(fixture, '1234');
     expect(port.verifyCampaignPin).toHaveBeenCalledWith('1234');
-    expect(actor.isPinVerified()).toBe(true);
+    expect(fixture.actor.isPinVerified()).toBe(true);
 
-    await actor.handleFrame({ type: 'prompt', voicePrompt: 'what now' });
-    const names = llm.requests[1]?.tools?.map((tool) => tool.name) ?? [];
+    await fixture.session.emitUtterance('what now');
+    const names = fixture.llm.requests[1]?.tools?.map((tool) => tool.name) ?? [];
     expect(names).toContain('check_user_swarms');
     expect(names).toContain('resolve_hitl_voice');
     expect(names).toContain('recover_callback');
@@ -209,34 +213,35 @@ describe('InboundTriageActor', () => {
         return { verified: false, locked: failures >= 3 };
       }),
     });
-    const { actor, frames } = makeActor('USER_HITL', port);
-    await setup(actor);
-    await enterPin(actor, '0000');
-    await enterPin(actor, '0000');
-    await enterPin(actor, '0000');
+    const fixture = makeActor('USER_HITL', port);
+    setup(fixture);
+    await enterPin(fixture, '0000');
+    await enterPin(fixture, '0000');
+    await enterPin(fixture, '0000');
 
-    expect(actor.isPinLocked()).toBe(true);
-    expect(frames.join('\n')).toContain('Control Room');
-    expect(frames.join('\n')).not.toContain('cmp_1');
-    expect(frames.join('\n')).not.toContain('0000');
+    expect(fixture.actor.isPinLocked()).toBe(true);
+    const spoken = spokenText(fixture.session);
+    expect(spoken).toContain('Control Room');
+    expect(spoken).not.toContain('cmp_1');
+    expect(spoken).not.toContain('0000');
 
-    await enterPin(actor, '1234');
+    await enterPin(fixture, '1234');
     expect(port.verifyCampaignPin).toHaveBeenCalledTimes(3);
-    expect(actor.isPinVerified()).toBe(false);
+    expect(fixture.actor.isPinVerified()).toBe(false);
   });
 
   it('does not offer launch or recovery tools in USER_HITL mode', async () => {
-    const { actor, llm } = makeActor('USER_HITL', makePort());
-    await setup(actor);
-    await enterPin(actor, '1234');
-    await actor.handleFrame({ type: 'prompt', voicePrompt: 'answer the question' });
-    const names = llm.requests[0]?.tools?.map((tool) => tool.name) ?? [];
+    const fixture = makeActor('USER_HITL', makePort());
+    setup(fixture);
+    await enterPin(fixture, '1234');
+    await fixture.session.emitUtterance('answer the question');
+    const names = fixture.llm.requests[0]?.tools?.map((tool) => tool.name) ?? [];
     expect(names).toContain('resolve_hitl_voice');
     expect(names).not.toContain('recover_callback');
     expect(names).not.toContain('start_voice_launch');
   });
 
-  it('rebinds to a recovered callback and delegates later frames', async () => {
+  it('rebinds to a recovered callback and delegates later utterances', async () => {
     const port = makePort({
       recoverCallback: vi.fn(
         async (): Promise<CallbackRecoveryView> => ({
@@ -257,23 +262,16 @@ describe('InboundTriageActor', () => {
         }),
       ),
     });
-    const { actor, llm, stub } = makeActor('INBOUND_TRIAGE', port, {
-      withFactory: true,
-    });
-    await setup(actor);
-    llm.enqueue([
+    const fixture = makeActor('INBOUND_TRIAGE', port, { withFactory: true });
+    setup(fixture);
+    fixture.llm.enqueue([
       { text: '', toolCalls: [{ tool: 'recover_callback', contact_name: 'Dana' }] },
     ]);
-    await actor.handleFrame({ type: 'prompt', voicePrompt: 'I am returning a call' });
-    expect(actor.isRebound()).toBe(true);
-    expect(port.recoverCallback).toHaveBeenCalledWith({
-      contactName: 'Dana',
-    });
+    await fixture.session.emitUtterance('I am returning a call');
+    expect(fixture.actor.isRebound()).toBe(true);
+    expect(port.recoverCallback).toHaveBeenCalledWith({ contactName: 'Dana' });
 
-    await actor.handleFrame({ type: 'prompt', voicePrompt: 'continue' });
-    expect(stub?.handleFrame).toHaveBeenCalledWith({
-      type: 'prompt',
-      voicePrompt: 'continue',
-    });
+    await fixture.session.emitUtterance('continue');
+    expect(fixture.stub?.utterances).toEqual(['continue']);
   });
 });

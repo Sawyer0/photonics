@@ -53,7 +53,7 @@ export type CloseReason = z.infer<typeof CloseReasonSchema>;
 export type SetupListener = (setup: SessionSetup) => void;
 export type UtteranceListener = (text: string) => void | Promise<void>;
 export type InterruptListener = (heard: string) => void;
-export type DtmfListener = (digit: string) => void;
+export type DtmfListener = (digit: string) => void | Promise<void>;
 export type SpeakerEventListener = (event: SpeakerEvent) => void;
 export type CloseListener = (reason: CloseReason) => void;
 export type TokensPlayedListener = () => void;

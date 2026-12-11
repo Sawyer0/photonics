@@ -262,6 +262,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       vadMinSpeechMs: options.vadMinSpeechMs ?? 250,
       vadEndSilenceMs: options.vadEndSilenceMs ?? 700,
       eventBus: options.eventBus,
+      ...(options.createInboundTriagePort !== undefined
+        ? { createInboundTriagePort: options.createInboundTriagePort }
+        : {}),
+      ...(options.createCounterpartyActor !== undefined
+        ? { createCounterpartyActor: options.createCounterpartyActor }
+        : {}),
     });
     app.get('/v1/ws/media-streams', { websocket: true }, (socket, req) => {
       const rawSig = req.headers['x-twilio-signature'];

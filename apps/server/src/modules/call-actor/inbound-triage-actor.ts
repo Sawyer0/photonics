@@ -6,13 +6,7 @@ import { InboundTriageToolCallSchema } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
 import type { LlmGateway, LlmStreamChunk } from "../../infra/llm/llm-gateway.js";
 import type { Logger } from "../../infra/logger.js";
-import {
-  parseIncomingRelayFrame,
-  parseTriageStreamChunk,
-  serializeOutgoingRelayFrame,
-  type RelayIncomingFrame,
-  type RelayOutgoingFrame,
-} from "./relay-protocol.js";
+import { parseTriageStreamChunk } from "./relay-protocol.js";
 import {
   buildTriageGreeting,
   buildTriageSystemPrompt,
@@ -22,17 +16,14 @@ import type {
   CallbackRecoveryView,
   CounterpartyActorFactory,
   InboundTriagePort,
-  RebindableRelayActor,
+  RebindableVoiceActor,
 } from "./inbound-triage-port.js";
 import { SilenceWatchdog } from "./silence-watchdog.js";
 import { executeTriageTool } from "./inbound-triage-tools.js";
+import { TriagePinGate } from "./inbound-triage-pin.js";
+import type { VoiceSession } from "./voice-session.js";
 
 const MAX_TOOL_ROUNDS = 2;
-const PIN_LENGTH = 4;
-// Only a whole utterance that is a 4-digit PIN counts; ordinary speech such
-// as "we have an opening at 10:30" must still reach the LLM.
-const SPOKEN_PIN_PATTERN =
-  /^\s*(?:my\s+)?(?:pin\s*(?:is)?\s*)?(\d)[\s,.-]*(\d)[\s,.-]*(\d)[\s,.-]*(\d)\s*$/iu;
 const DEFAULT_SILENCE_TIMEOUT_MS = 8000;
 
 export interface InboundTriageActorOptions {
@@ -43,7 +34,7 @@ export interface InboundTriageActorOptions {
   readonly llm: LlmGateway;
   readonly logger: Logger;
   readonly port: InboundTriagePort;
-  readonly sendFrame: (serializedFrame: string) => void;
+  readonly session: VoiceSession;
   readonly createCounterpartyActor?: CounterpartyActorFactory;
   readonly silenceTimeoutMs?: number;
 }
@@ -54,19 +45,17 @@ interface TriageTurn {
 }
 
 /**
- * ConversationRelay actor for inbound calls without a direct campaign route.
+ * Transport-neutral actor for inbound calls without a direct campaign route.
  * It gates campaign data behind the PIN and can rebind to a recovered callback
  * checkpoint without dropping the live call.
  */
-export class InboundTriageActor implements RebindableRelayActor {
+export class InboundTriageActor {
   private readonly options: InboundTriageActorOptions;
   private readonly watchdog: SilenceWatchdog;
+  private readonly pinGate: TriagePinGate;
   private readonly turns: TriageTurn[] = [];
-  private relaySessionId: string | undefined;
-  private pinBuffer = "";
-  private pinVerified = false;
-  private pinLocked = false;
-  private delegated: RebindableRelayActor | undefined;
+  private sessionId: string | undefined;
+  private delegated: RebindableVoiceActor | undefined;
   private bindingTargetName: string | undefined;
 
   public constructor(options: InboundTriageActorOptions) {
@@ -75,13 +64,19 @@ export class InboundTriageActor implements RebindableRelayActor {
       clock: options.clock,
       silenceTimeoutMs: options.silenceTimeoutMs ?? DEFAULT_SILENCE_TIMEOUT_MS,
     });
+    this.pinGate = new TriagePinGate({
+      port: options.port,
+      logger: options.logger,
+      emitText: (token, last) => { this.emitText(token, last); },
+    });
+    this.subscribeToSession(options.session);
   }
 
-  public getRelaySessionId(): string | undefined {
-    return this.relaySessionId;
+  public getSessionId(): string | undefined {
+    return this.sessionId;
   }
-  public isPinVerified(): boolean { return this.pinVerified; }
-  public isPinLocked(): boolean { return this.pinLocked; }
+  public isPinVerified(): boolean { return this.pinGate.isVerified(); }
+  public isPinLocked(): boolean { return this.pinGate.isLocked(); }
   public isRebound(): boolean { return this.delegated !== undefined; }
   public onAmdHumanDetected(): void {
     this.delegated?.onAmdHumanDetected();
@@ -95,7 +90,7 @@ export class InboundTriageActor implements RebindableRelayActor {
     if (action === "PROMPT_CHECK_IN") {
       this.emitText("Are you still there?", true);
     } else if (action === "CLOSE_GRACEFULLY") {
-      this.emit({ type: "end" });
+      void this.options.session.end();
     }
   }
   public close(): void {
@@ -103,12 +98,10 @@ export class InboundTriageActor implements RebindableRelayActor {
     this.delegated?.close();
   }
 
-  public async handleFrame(raw: unknown): Promise<void> {
-    const frame: RelayIncomingFrame = parseIncomingRelayFrame(raw);
-    if (frame.type === "setup") {
-      this.relaySessionId = frame.sessionId;
+  private subscribeToSession(session: VoiceSession): void {
+    session.onSetup((setup) => {
+      this.sessionId = setup.sessionId;
       if (this.delegated !== undefined) {
-        await this.delegated.handleFrame(raw);
         return;
       }
       this.emitText(
@@ -120,76 +113,39 @@ export class InboundTriageActor implements RebindableRelayActor {
         }),
         true,
       );
-      return;
-    }
-    if (this.delegated !== undefined) {
-      await this.delegated.handleFrame(raw);
-      return;
-    }
-    switch (frame.type) {
-      case "dtmf":
-        await this.handleDtmf(frame.digit);
-        return;
-      case "prompt":
-        await this.handlePrompt(frame.voicePrompt);
-        return;
-      case "interrupt":
+    });
+    session.onUtterance(async (text) => {
+      if (this.delegated === undefined) {
+        await this.handlePrompt(text);
+      }
+    });
+    session.onDtmf((digit) => {
+      if (this.delegated === undefined) {
+        return this.pinGate.acceptDtmf(digit);
+      }
+      return undefined;
+    });
+    session.onInterrupt(() => {
+      if (this.delegated === undefined) {
         this.watchdog.cancel();
-        return;
-      case "speaker-events":
-        if (frame.event === "agentSpeechEnd") { this.watchdog.arm(); }
-        if (frame.event === "clientSpeaking") { this.watchdog.cancel(); }
-        return;
-      default:
-        return;
-    }
-  }
-
-  private async handleDtmf(digit: string): Promise<void> {
-    if (this.pinVerified || this.pinLocked) { return; }
-    this.pinBuffer += digit.replace(/\D/gu, "");
-    if (this.pinBuffer.length >= PIN_LENGTH) {
-      const pin = this.pinBuffer.slice(0, PIN_LENGTH);
-      this.pinBuffer = "";
-      await this.verifyPin(pin);
-    }
-  }
-
-  private async verifyPin(pin: string): Promise<void> {
-    try {
-      const result = await this.options.port.verifyCampaignPin(pin);
-      if (result.verified) {
-        this.pinVerified = true;
-        this.emitText(
-          "Thank you. I have verified your campaign. What would you like to do?",
-          true,
-        );
+      }
+    });
+    session.onSpeakerEvent((event) => {
+      if (this.delegated !== undefined) {
         return;
       }
-      if (result.locked) {
-        this.pinLocked = true;
-        this.emitText(
-          "I cannot verify that PIN on this call. Please use the web Control Room. Goodbye.",
-          true,
-        );
-        return;
-      }
-      this.emitText("That PIN did not match. Please try again.", true);
-    } catch (err: unknown) {
-      this.options.logger.warn(
-        { err, event: "triage_pin_verification_failed" },
-        "PIN verification failed",
-      );
-      this.emitText("I could not verify that PIN right now. Please try again.", true);
-    }
+      if (event.event === "agentSpeechEnd") { this.watchdog.arm(); }
+      if (event.event === "clientSpeaking") { this.watchdog.cancel(); }
+    });
+    session.onClose(() => { this.close(); });
   }
 
   private async handlePrompt(voicePrompt: string): Promise<void> {
     this.watchdog.cancel();
-    if (!this.pinVerified && !this.pinLocked) {
-      const spokenPin = SPOKEN_PIN_PATTERN.exec(voicePrompt);
-      if (spokenPin !== null) {
-        await this.verifyPin(spokenPin.slice(1, 5).join(""));
+    if (!this.pinGate.isVerified() && !this.pinGate.isLocked()) {
+      const spokenPin = this.pinGate.matchSpokenPin(voicePrompt);
+      if (spokenPin !== undefined) {
+        await this.pinGate.verify(spokenPin);
         return;
       }
     }
@@ -218,8 +174,8 @@ export class InboundTriageActor implements RebindableRelayActor {
         const result = await executeTriageTool(call, {
           port: this.options.port,
           logger: this.options.logger,
-          verifyPin: (pin) => this.verifyPin(pin),
-          isPinVerified: () => this.pinVerified,
+          verifyPin: (pin) => this.pinGate.verify(pin),
+          isPinVerified: () => this.pinGate.isVerified(),
           handleRecoveredCallback: (view) => this.handleRecoveredCallback(view),
         });
         this.turns.push({
@@ -232,7 +188,7 @@ export class InboundTriageActor implements RebindableRelayActor {
           return;
         }
         if (result.endCall) {
-          this.emit({ type: "end" });
+          void this.options.session.end();
           return;
         }
       }
@@ -248,14 +204,14 @@ export class InboundTriageActor implements RebindableRelayActor {
             mode: this.options.mode,
             callerNumber: this.options.callerNumber,
             twilioNumber: this.options.twilioNumber,
-            pinVerified: this.pinVerified,
+            pinVerified: this.pinGate.isVerified(),
           }),
         },
         ...this.turns.map((turn) => ({ role: turn.role, content: turn.content })),
       ],
       tools: triageToolDeclarations({
         mode: this.options.mode,
-        pinVerified: this.pinVerified,
+        pinVerified: this.pinGate.isVerified(),
       }),
     });
   }
@@ -288,23 +244,20 @@ export class InboundTriageActor implements RebindableRelayActor {
           ...(view.pluginId !== undefined ? { pluginId: view.pluginId } : {}),
           ...(view.milestone !== undefined ? { milestone: view.milestone } : {}),
         },
-        this.options.sendFrame,
+        this.options.session,
       );
     }
     return "Matched callback; continue in the same call without repeating details";
   }
 
   private emitText(token: string, last: boolean): void {
-    this.emit({
-      type: "text",
-      token,
-      last,
-      interruptible: true,
-      preemptible: true,
-    });
-  }
-
-  private emit(frame: RelayOutgoingFrame): void {
-    this.options.sendFrame(serializeOutgoingRelayFrame(frame));
+    void this.options.session
+      .speak({ token, last, interruptible: true, preemptible: true })
+      .catch((err: unknown) => {
+        this.options.logger.warn(
+          { err, event: "triage_speak_failed" },
+          "Failed to speak triage text",
+        );
+      });
   }
 }

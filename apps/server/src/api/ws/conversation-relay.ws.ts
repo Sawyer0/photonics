@@ -242,7 +242,15 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
               options.createInboundTriagePort !== undefined
             ) {
               const mode = actorMode;
-              boundActor = new InboundTriageActor({
+              const transport = new ConversationRelayTransport({
+                sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
+                logger: options.logger,
+                correlation: () => ({
+                  session_id: frame.sessionId,
+                  target_call_id: targetCallId,
+                }),
+              });
+              const triage = new InboundTriageActor({
                 mode,
                 callerNumber,
                 twilioNumber,
@@ -254,11 +262,12 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
                   twilioNumber,
                   mode,
                 }),
-                sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
+                session: transport,
                 ...(options.createCounterpartyActor !== undefined
                   ? { createCounterpartyActor: options.createCounterpartyActor }
                   : {}),
               });
+              boundActor = bindRelayVoiceActor(transport, triage);
               options.actorRegistry.registerSession(frame.sessionId, boundActor);
             }
             if (boundActor === undefined && targetCallId !== undefined &&
