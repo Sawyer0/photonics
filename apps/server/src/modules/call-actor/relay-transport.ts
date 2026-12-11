@@ -13,6 +13,7 @@ import {
   SessionSetupSchema,
   SpeakerEventSchema,
   SpeechChunkSchema,
+  parseTriageStreamChunk,
   type CloseListener,
   type CloseReason,
   type DtmfListener,
@@ -24,6 +25,7 @@ import {
   type SpeakerEventListener,
   type SpeechChunk,
   type TokensPlayedListener,
+  type TriageStreamChunk,
   type UtteranceListener,
   type VoiceSession,
 } from './voice-session.js';
@@ -165,6 +167,10 @@ export class ConversationRelayTransport implements VoiceSession {
 
   public async end(): Promise<void> {
     this.emit({ type: 'end' });
+  }
+
+  public parseStreamChunk(raw: unknown): TriageStreamChunk {
+    return parseTriageStreamChunk(raw);
   }
 
   public onSetup(listener: SetupListener): void {

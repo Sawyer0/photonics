@@ -1,17 +1,8 @@
-import type {
-  ActorMode,
-  InboundTriageToolCall,
-} from "@swarm-voice/contracts";
-import { InboundTriageToolCallSchema } from "@swarm-voice/contracts";
+import type { ActorMode } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
-import type { LlmGateway, LlmStreamChunk } from "../../infra/llm/llm-gateway.js";
+import type { LlmGateway } from "../../infra/llm/llm-gateway.js";
 import type { Logger } from "../../infra/logger.js";
-import { parseTriageStreamChunk } from "./relay-protocol.js";
-import {
-  buildTriageGreeting,
-  buildTriageSystemPrompt,
-  triageToolDeclarations,
-} from "./inbound-triage-prompt.js";
+import { buildTriageGreeting } from "./inbound-triage-prompt.js";
 import type {
   CallbackRecoveryView,
   CounterpartyActorFactory,
@@ -19,11 +10,13 @@ import type {
   RebindableVoiceActor,
 } from "./inbound-triage-port.js";
 import { SilenceWatchdog } from "./silence-watchdog.js";
-import { executeTriageTool } from "./inbound-triage-tools.js";
+import {
+  TriageConversationLoop,
+  type TriageTurn,
+} from "./inbound-triage-conversation.js";
 import { TriagePinGate } from "./inbound-triage-pin.js";
 import type { VoiceSession } from "./voice-session.js";
 
-const MAX_TOOL_ROUNDS = 2;
 const DEFAULT_SILENCE_TIMEOUT_MS = 8000;
 
 export interface InboundTriageActorOptions {
@@ -39,11 +32,6 @@ export interface InboundTriageActorOptions {
   readonly silenceTimeoutMs?: number;
 }
 
-interface TriageTurn {
-  readonly role: "user" | "assistant" | "tool";
-  readonly content: string;
-}
-
 /**
  * Transport-neutral actor for inbound calls without a direct campaign route.
  * It gates campaign data behind the PIN and can rebind to a recovered callback
@@ -53,6 +41,7 @@ export class InboundTriageActor {
   private readonly options: InboundTriageActorOptions;
   private readonly watchdog: SilenceWatchdog;
   private readonly pinGate: TriagePinGate;
+  private readonly conversation: TriageConversationLoop;
   private readonly turns: TriageTurn[] = [];
   private sessionId: string | undefined;
   private delegated: RebindableVoiceActor | undefined;
@@ -67,6 +56,22 @@ export class InboundTriageActor {
     this.pinGate = new TriagePinGate({
       port: options.port,
       logger: options.logger,
+      emitText: (token, last) => { this.emitText(token, last); },
+    });
+    this.conversation = new TriageConversationLoop({
+      mode: options.mode,
+      callerNumber: options.callerNumber,
+      twilioNumber: options.twilioNumber,
+      llm: options.llm,
+      port: options.port,
+      logger: options.logger,
+      session: options.session,
+      turns: this.turns,
+      isPinVerified: () => this.pinGate.isVerified(),
+      verifyPin: (pin) => this.pinGate.verify(pin),
+      handleRecoveredCallback: (view) => this.handleRecoveredCallback(view),
+      isDelegated: () => this.delegated !== undefined,
+      cancelWatchdog: () => { this.watchdog.cancel(); },
       emitText: (token, last) => { this.emitText(token, last); },
     });
     this.subscribeToSession(options.session);
@@ -150,70 +155,7 @@ export class InboundTriageActor {
       }
     }
     this.turns.push({ role: "user", content: voicePrompt });
-    await this.runLlmRounds();
-  }
-
-  private async runLlmRounds(): Promise<void> {
-    for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
-      const toolCalls: InboundTriageToolCall[] = [];
-      let text = "";
-      for await (const chunk of this.streamChat()) {
-        const parsed = parseTriageStreamChunk(chunk);
-        text += parsed.text;
-        for (const call of parsed.toolCalls ?? []) {
-          const triage = InboundTriageToolCallSchema.safeParse(call);
-          if (triage.success) { toolCalls.push(triage.data); }
-        }
-      }
-      if (text.length > 0) {
-        this.turns.push({ role: "assistant", content: text });
-        this.emitText(text, true);
-      }
-      if (toolCalls.length === 0) { return; }
-      for (const call of toolCalls) {
-        const result = await executeTriageTool(call, {
-          port: this.options.port,
-          logger: this.options.logger,
-          verifyPin: (pin) => this.pinGate.verify(pin),
-          isPinVerified: () => this.pinGate.isVerified(),
-          handleRecoveredCallback: (view) => this.handleRecoveredCallback(view),
-        });
-        this.turns.push({
-          role: "tool",
-          content: `${call.tool}: ${result.summary}`,
-        });
-        if (this.delegated !== undefined) {
-          // The rebound counterparty actor owns the rest of the conversation.
-          this.watchdog.cancel();
-          return;
-        }
-        if (result.endCall) {
-          void this.options.session.end();
-          return;
-        }
-      }
-    }
-  }
-
-  private streamChat(): AsyncIterable<LlmStreamChunk> {
-    return this.options.llm.streamChat({
-      messages: [
-        {
-          role: "system",
-          content: buildTriageSystemPrompt({
-            mode: this.options.mode,
-            callerNumber: this.options.callerNumber,
-            twilioNumber: this.options.twilioNumber,
-            pinVerified: this.pinGate.isVerified(),
-          }),
-        },
-        ...this.turns.map((turn) => ({ role: turn.role, content: turn.content })),
-      ],
-      tools: triageToolDeclarations({
-        mode: this.options.mode,
-        pinVerified: this.pinGate.isVerified(),
-      }),
-    });
+    await this.conversation.run();
   }
 
   private handleRecoveredCallback(view: CallbackRecoveryView): string {

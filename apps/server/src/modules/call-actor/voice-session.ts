@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  CallActorToolCallSchema,
+  InboundTriageToolCallSchema,
+} from '@swarm-voice/contracts';
 
 /**
  * Consumer-owned voice transport port. `CallActor` defines what it needs and
@@ -58,12 +62,41 @@ export type SpeakerEventListener = (event: SpeakerEvent) => void;
 export type CloseListener = (reason: CloseReason) => void;
 export type TokensPlayedListener = () => void;
 
+const TriageToolCallSchema = z.union([
+  CallActorToolCallSchema,
+  InboundTriageToolCallSchema,
+]);
+
+const TriageStreamChunkSchema = z.object({
+  text: z.string(),
+  done: z.boolean().optional(),
+  tool_calls: z.array(TriageToolCallSchema).optional(),
+  toolCalls: z.array(TriageToolCallSchema).optional(),
+});
+
+export interface TriageStreamChunk {
+  readonly text: string;
+  readonly done: boolean | undefined;
+  readonly toolCalls: readonly unknown[] | undefined;
+}
+
+/** Parses one LLM stream chunk for triage; throws on malformed chunks. */
+export function parseTriageStreamChunk(raw: unknown): TriageStreamChunk {
+  const parsed = TriageStreamChunkSchema.parse(raw);
+  return {
+    text: parsed.text,
+    done: parsed.done,
+    toolCalls: parsed.tool_calls ?? parsed.toolCalls,
+  };
+}
+
 export interface VoiceSession {
   speak(chunk: SpeechChunk): Promise<void>;
   sendHints(hints: readonly string[]): Promise<void>;
   sendDigits(digits: string): Promise<void>;
   configureSession(config: SessionConfig): Promise<void>;
   end(): Promise<void>;
+  parseStreamChunk(raw: unknown): TriageStreamChunk;
   onSetup(listener: SetupListener): void;
   onUtterance(listener: UtteranceListener): void;
   onInterrupt(listener: InterruptListener): void;

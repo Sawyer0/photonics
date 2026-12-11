@@ -10,9 +10,11 @@ import type {
   SpeakerEventListener,
   SpeechChunk,
   TokensPlayedListener,
+  TriageStreamChunk,
   UtteranceListener,
   VoiceSession,
 } from '../../src/modules/call-actor/voice-session.js';
+import { parseTriageStreamChunk } from '../../src/modules/call-actor/voice-session.js';
 
 export type ScriptedOutbound =
   | {
@@ -56,6 +58,10 @@ export class ScriptedVoiceSession implements VoiceSession {
 
   public async end(): Promise<void> {
     this.frames.push({ type: 'end' });
+  }
+
+  public parseStreamChunk(raw: unknown): TriageStreamChunk {
+    return parseTriageStreamChunk(raw);
   }
 
   public onSetup(listener: SetupListener): void { this.setupListeners.push(listener); }

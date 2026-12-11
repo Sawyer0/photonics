@@ -6,25 +6,27 @@ import {
   decodeMediaPayload,
   type MediaStreamOutboundFrame,
 } from './media-streams-protocol.js';
+import { MediaStreamsSpeechWriter } from './media-streams-speech-writer.js';
 import { MediaStreamsTranscriptSource } from './media-streams-transcript-source.js';
+import { VoiceSessionListenerRegistry } from './voice-session-listener-registry.js';
 import type { TurnDetector } from './turn-detector.js';
 import {
   CloseReasonSchema,
   SessionConfigSchema,
   SessionSetupSchema,
   SpeakerEventSchema,
-  SpeechChunkSchema,
+  parseTriageStreamChunk,
   type CloseListener,
   type CloseReason,
   type DtmfListener,
   type InterruptListener,
   type SessionConfig,
-  type SessionSetup,
   type SetupListener,
   type SpeakerEvent,
   type SpeakerEventListener,
   type SpeechChunk,
   type TokensPlayedListener,
+  type TriageStreamChunk,
   type UtteranceListener,
   type VoiceSession,
 } from './voice-session.js';
@@ -48,18 +50,9 @@ export interface MediaStreamsTransportOptions {
 export class MediaStreamsTransport implements VoiceSession {
   private readonly options: MediaStreamsTransportOptions;
   private readonly playout: MediaStreamsPlayout;
+  private readonly speechWriter: MediaStreamsSpeechWriter;
   private readonly transcripts: MediaStreamsTranscriptSource;
-  private readonly setupListeners: SetupListener[] = [];
-  private readonly utteranceListeners: UtteranceListener[] = [];
-  private readonly interruptListeners: InterruptListener[] = [];
-  private readonly dtmfListeners: DtmfListener[] = [];
-  private readonly speakerListeners: SpeakerEventListener[] = [];
-  private readonly closeListeners: CloseListener[] = [];
-  private readonly tokensPlayedListeners: TokensPlayedListener[] = [];
-  private setup: SessionSetup | undefined;
-  private closeReason: CloseReason | undefined;
-  private utteranceText = '';
-  private speakQueue: Promise<void> = Promise.resolve();
+  private readonly listeners = new VoiceSessionListenerRegistry();
   private closed = false;
 
   public constructor(options: MediaStreamsTransportOptions) {
@@ -77,6 +70,7 @@ export class MediaStreamsTransport implements VoiceSession {
         });
       },
     });
+    this.speechWriter = new MediaStreamsSpeechWriter({ playout: this.playout });
     this.transcripts = new MediaStreamsTranscriptSource({
       stt: options.stt,
       onUtterance: (text) => this.deliverUtterance(text),
@@ -89,10 +83,7 @@ export class MediaStreamsTransport implements VoiceSession {
       sessionId: this.options.streamSid,
       ...(connectionType !== undefined ? { connectionType } : {}),
     });
-    this.setup = setup;
-    for (const listener of [...this.setupListeners]) {
-      listener(setup);
-    }
+    this.listeners.publishSetup(setup);
   }
 
   public getStreamSid(): string {
@@ -117,44 +108,30 @@ export class MediaStreamsTransport implements VoiceSession {
   public receiveMark(name: string): void {
     const text = this.playout.handleMark(name);
     if (text !== undefined) {
-      for (const listener of [...this.tokensPlayedListeners]) {
+      for (const listener of this.listeners.tokensPlayedSnapshot()) {
         listener();
       }
     }
   }
 
   public async receiveDtmf(digit: string): Promise<void> {
-    for (const listener of [...this.dtmfListeners]) {
+    for (const listener of this.listeners.dtmfSnapshot()) {
       await listener(digit);
     }
   }
 
   public notifyClosed(reason: CloseReason): void {
     const parsed = CloseReasonSchema.parse(reason);
-    if (this.closeReason !== undefined) {
+    if (this.listeners.hasClosed()) {
       return;
     }
-    this.closeReason = parsed;
     this.closed = true;
     void this.transcripts.close();
-    for (const listener of [...this.closeListeners]) {
-      listener(parsed);
-    }
+    this.listeners.publishClose(parsed);
   }
 
   public async speak(chunk: SpeechChunk): Promise<void> {
-    const parsed = SpeechChunkSchema.parse(chunk);
-    this.utteranceText += parsed.token;
-    if (!parsed.last) {
-      return;
-    }
-    const text = this.utteranceText.trim();
-    this.utteranceText = '';
-    if (text.length === 0) {
-      return;
-    }
-    this.speakQueue = this.speakQueue.then(() => this.playout.speak(text));
-    await this.speakQueue;
+    await this.speechWriter.append(chunk);
   }
 
   public async sendHints(hints: readonly string[]): Promise<void> {
@@ -183,64 +160,58 @@ export class MediaStreamsTransport implements VoiceSession {
     this.options.closeSocket(1000, 'normal');
   }
 
+  public parseStreamChunk(raw: unknown): TriageStreamChunk {
+    return parseTriageStreamChunk(raw);
+  }
+
   public onSetup(listener: SetupListener): void {
-    const setup = this.setup;
-    if (setup !== undefined) {
-      listener(setup);
-      return;
-    }
-    this.setupListeners.push(listener);
+    this.listeners.onSetup(listener);
   }
 
   public onUtterance(listener: UtteranceListener): void {
-    this.utteranceListeners.push(listener);
+    this.listeners.onUtterance(listener);
   }
 
   public onInterrupt(listener: InterruptListener): void {
-    this.interruptListeners.push(listener);
+    this.listeners.onInterrupt(listener);
   }
 
   public onDtmf(listener: DtmfListener): void {
-    this.dtmfListeners.push(listener);
+    this.listeners.onDtmf(listener);
   }
 
   public onSpeakerEvent(listener: SpeakerEventListener): void {
-    this.speakerListeners.push(listener);
+    this.listeners.onSpeakerEvent(listener);
   }
 
   public onClose(listener: CloseListener): void {
-    const reason = this.closeReason;
-    if (reason !== undefined) {
-      listener(reason);
-      return;
-    }
-    this.closeListeners.push(listener);
+    this.listeners.onClose(listener);
   }
 
   public onTokensPlayed(listener: TokensPlayedListener): void {
-    this.tokensPlayedListeners.push(listener);
+    this.listeners.onTokensPlayed(listener);
   }
 
   private async deliverUtterance(text: string): Promise<void> {
-    for (const listener of [...this.utteranceListeners]) {
+    for (const listener of this.listeners.utteranceSnapshot()) {
       await listener(text);
     }
   }
 
   private handleBargeIn(): void {
-    this.utteranceText = '';
+    this.speechWriter.reset();
     const heard = this.playout.interrupt();
     if (heard === undefined) {
       return;
     }
-    for (const listener of [...this.interruptListeners]) {
+    for (const listener of this.listeners.interruptSnapshot()) {
       listener(heard);
     }
   }
 
   private emitSpeaker(event: SpeakerEvent): void {
     const parsed = SpeakerEventSchema.parse(event);
-    for (const listener of [...this.speakerListeners]) {
+    for (const listener of this.listeners.speakerSnapshot()) {
       listener(parsed);
     }
   }

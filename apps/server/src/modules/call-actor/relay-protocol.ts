@@ -1,7 +1,3 @@
-import {
-  CallActorToolCallSchema,
-  InboundTriageToolCallSchema,
-} from '@swarm-voice/contracts';
 import { z } from 'zod';
 
 export const KNOWN_RELAY_ERROR_CODES = new Set<number>([64101, 64105, 64106, 64107]);
@@ -158,33 +154,6 @@ export function parseIncomingRelayFrame(raw: unknown): RelayIncomingFrame {
 export function serializeOutgoingRelayFrame(frame: RelayOutgoingFrame): string {
   const validated = RelayOutgoingFrameSchema.parse(frame);
   return JSON.stringify(validated);
-}
-
-const TriageToolCallSchema = z.union([
-  CallActorToolCallSchema,
-  InboundTriageToolCallSchema,
-]);
-
-const TriageStreamChunkSchema = z.object({
-  text: z.string(),
-  done: z.boolean().optional(),
-  tool_calls: z.array(TriageToolCallSchema).optional(),
-  toolCalls: z.array(TriageToolCallSchema).optional(),
-});
-
-export interface TriageStreamChunk {
-  readonly text: string;
-  readonly done: boolean | undefined;
-  readonly toolCalls: readonly unknown[] | undefined;
-}
-
-export function parseTriageStreamChunk(raw: unknown): TriageStreamChunk {
-  const parsed = TriageStreamChunkSchema.parse(raw);
-  return {
-    text: parsed.text,
-    done: parsed.done,
-    toolCalls: parsed.tool_calls ?? parsed.toolCalls,
-  };
 }
 
 export function isKnownRelayErrorCode(code: number | string | undefined): boolean {
