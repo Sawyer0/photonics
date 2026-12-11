@@ -1,77 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
+import { FakeClock, toUtcIso } from '../../src/infra/clock.js';
+import { TimerRepo } from '../../src/infra/db/repositories/timer.repo.js';
 import {
-  CampaignSpecSchema,
-  type CampaignSpec,
-} from '@swarm-voice/contracts';
-import { createCoordinatorRuntime } from '../../src/bootstrap/coordinator-runtime.js';
-import { FakeClock } from '../../src/infra/clock.js';
-import type { DbClient } from '../../src/infra/db/client.js';
-import { runMigrations } from '../../src/infra/db/migrator.js';
-import { PostgresClient } from '../../src/infra/db/postgres-client.js';
-import { createLogger } from '../../src/infra/logger.js';
-import { EventBus } from '../../src/modules/coordinator/event-bus.js';
+  createPostgresHarness,
+  describePostgres,
+  makeCampaignSpec,
+} from '../harness/postgres-coordination-harness.js';
 
-const DATABASE_URL = process.env['DATABASE_URL'];
-const describePostgres = DATABASE_URL === undefined ? describe.skip : describe;
+const NOW = '2026-12-11T12:00:00.000Z';
 
-function makeSpec(campaignId: string): CampaignSpec {
-  return CampaignSpecSchema.parse({
-    campaign_id: campaignId,
-    plugin_id: 'quote-swarm',
-    goal: 'Multi-instance ordering check',
-    hard_constraints: [],
-    ranking_rules: [],
-    hitl_policy: {},
-    targets: [
-      { id: 't1', name: 'Shop A', phone: '+14155550101' },
-      { id: 't2', name: 'Shop B', phone: '+14155550102' },
-    ],
-  });
-}
-
-/**
- * Runs against a real PostgreSQL when DATABASE_URL is set (for example the
- * docker-compose service). Skipped otherwise so the default suite stays
- * dialect-independent.
- */
 describePostgres('durable coordination on PostgreSQL', () => {
-  const clients: DbClient[] = [];
-
-  afterEach(async () => {
-    while (clients.length > 0) {
-      await clients.pop()?.close();
-    }
-  });
-
-  async function connect(): Promise<DbClient> {
-    if (DATABASE_URL === undefined) {
-      throw new Error('DATABASE_URL is required');
-    }
-    const client = new PostgresClient(DATABASE_URL);
-    await runMigrations(client);
-    clients.push(client);
-    return client;
-  }
-
-  function runtimeFor(db: DbClient, clock: FakeClock) {
-    return createCoordinatorRuntime({
-      db,
-      clock,
-      logger: createLogger('silent'),
-      eventBus: new EventBus(),
-      lockLeaseSec: 300,
-    }).coordinator;
-  }
+  const harness = createPostgresHarness();
+  afterEach(harness.cleanup);
 
   it('orders a lock across two instances and survives an instance restart', async () => {
-    const dbA = await connect();
-    const dbB = await connect();
-    const clock = new FakeClock('2026-12-11T12:00:00.000Z');
-    const instanceA = runtimeFor(dbA, clock);
-    const instanceB = runtimeFor(dbB, clock);
+    const dbA = await harness.connect();
+    const dbB = await harness.connect();
+    const clock = new FakeClock(NOW);
+    const instanceA = harness.runtimeFor(dbA, clock);
+    const instanceB = harness.runtimeFor(dbB, clock);
     const campaignId = `cmp_pg_${randomUUID().replaceAll('-', '')}`;
-    const spec = makeSpec(campaignId);
+    const spec = makeCampaignSpec(campaignId);
 
     const created = await instanceA.createCampaign(spec);
     const observedByB = await instanceB.getBlackboard(campaignId);
@@ -97,8 +47,8 @@ describePostgres('durable coordination on PostgreSQL', () => {
 
     // Simulate a process restart of instance B against the same database.
     clock.advanceByMs(31_000);
-    const dbC = await connect();
-    const instanceC = runtimeFor(dbC, clock);
+    const dbC = await harness.connect();
+    const instanceC = harness.runtimeFor(dbC, clock);
     const replayed = await instanceC.replayCampaign(campaignId);
     expect(replayed.lock_state.status).toBe('LOCKED');
     expect(replayed.lock_state.holder_call_id).toBe(`${campaignId}:t1`);
@@ -114,8 +64,48 @@ describePostgres('durable coordination on PostgreSQL', () => {
       leaseToken: leaseToken ?? '',
     });
     expect(confirmed.status).toBe('BOOKED');
+    expect((await instanceA.getBlackboard(campaignId)).status).toBe('BOOKED');
+  });
 
-    const observedByA = await instanceA.getBlackboard(campaignId);
-    expect(observedByA.status).toBe('BOOKED');
+  it('fences timer claims between two instances', async () => {
+    const dbA = await harness.connect();
+    const dbB = await harness.connect();
+    const clock = new FakeClock(NOW);
+    const timerRepo = new TimerRepo();
+    const campaignId = `cmp_pg_timer_${randomUUID().replaceAll('-', '')}`;
+    const timerId = `timer_${randomUUID()}`;
+    const nowIso = clock.now().toISOString();
+    const claimExpiresAt = toUtcIso(clock.nowMs() + 30_000);
+    await harness.runtimeFor(dbA, clock).createCampaign(makeCampaignSpec(campaignId));
+    await dbA.execRaw('DELETE FROM scheduled_timers');
+
+    await dbA.transaction((tx) =>
+      timerRepo.schedule(tx, {
+        timer_id: timerId,
+        campaign_id: campaignId,
+        target_call_id: null,
+        timer_type: 'TEST_TIMER',
+        payload_json: '{}',
+        fire_at: nowIso,
+        status: 'PENDING',
+        claimed_at: null,
+        created_at: nowIso,
+      }),
+    );
+
+    const claimedByA = await timerRepo.claimDueTimers(dbA, nowIso, claimExpiresAt);
+    expect(claimedByA).toHaveLength(1);
+    const claimToken = claimedByA[0]?.claim_token ?? '';
+    expect(claimToken.length).toBeGreaterThan(0);
+
+    const claimedByB = await timerRepo.claimDueTimers(dbB, nowIso, claimExpiresAt);
+    expect(claimedByB).toHaveLength(0);
+
+    expect(
+      await dbB.transaction((tx) => timerRepo.markFired(tx, timerId, 'stale-token')),
+    ).toBe(false);
+    expect(
+      await dbA.transaction((tx) => timerRepo.markFired(tx, timerId, claimToken)),
+    ).toBe(true);
   });
 });
