@@ -81,6 +81,7 @@ export interface OpenAiSdkClient {
 
 export interface OpenAIProviderConfig extends RetryPolicyAdapterConfig {
   readonly apiKey: string;
+  readonly baseUrl?: string | undefined;
   readonly defaultModel?: string;
   readonly defaultMaxOutputTokens?: number;
   readonly sdkClient?: OpenAiSdkClient;
@@ -111,7 +112,13 @@ export class OpenAIProvider implements LlmGateway {
     this.defaultModel = config.defaultModel ?? DEFAULT_OPENAI_MODEL;
     this.defaultMaxOutputTokens = config.defaultMaxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
     this.retryPolicy = resolveRetryPolicyOptions(config, { timeoutMs: DEFAULT_TIMEOUT_MS });
-    this.sdk = config.sdkClient ?? new OpenAI({ apiKey: config.apiKey, maxRetries: 0 });
+    this.sdk =
+      config.sdkClient ??
+      new OpenAI({
+        apiKey: config.apiKey,
+        maxRetries: 0,
+        ...(config.baseUrl !== undefined ? { baseURL: config.baseUrl } : {}),
+      });
   }
 
   public async generateStructuredJson<TOutput>(

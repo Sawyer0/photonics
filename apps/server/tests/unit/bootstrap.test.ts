@@ -52,6 +52,12 @@ describe('server bootstrap composition', () => {
     ).toBe(false);
   });
 
+  it('rejects a malformed OPENAI_BASE_URL at startup', () => {
+    expect(() =>
+      loadConfig({ SWARM_API_KEY: 'test-key', OPENAI_BASE_URL: 'not-a-url' }),
+    ).toThrow(/OPENAI_BASE_URL/u);
+  });
+
   it('rejects startup when required Twilio credentials are missing', async () => {
     const config = loadConfig({
       SWARM_API_KEY: 'test-key',

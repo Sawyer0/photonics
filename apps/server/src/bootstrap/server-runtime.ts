@@ -83,18 +83,27 @@ function requireTwilioConfig(config: ServerConfig): RequiredTwilioConfig {
   };
 }
 
-function createLlmGateway(config: ServerConfig): LlmGateway {
+export function createLlmGateway(config: ServerConfig): LlmGateway {
   if (config.LLM_PROVIDER === 'gemini') {
     if (config.GEMINI_API_KEY === undefined) {
       throw new ConfigError('GEMINI_API_KEY is required when LLM_PROVIDER=gemini');
     }
-    return new GeminiProvider({ apiKey: config.GEMINI_API_KEY });
+    return new GeminiProvider({
+      apiKey: config.GEMINI_API_KEY,
+      ...(config.LLM_MODEL !== undefined ? { defaultModel: config.LLM_MODEL } : {}),
+    });
   }
   if (config.LLM_PROVIDER === 'openai') {
     if (config.OPENAI_API_KEY === undefined) {
       throw new ConfigError('OPENAI_API_KEY is required when LLM_PROVIDER=openai');
     }
-    return new OpenAIProvider({ apiKey: config.OPENAI_API_KEY });
+    return new OpenAIProvider({
+      apiKey: config.OPENAI_API_KEY,
+      ...(config.OPENAI_BASE_URL !== undefined
+        ? { baseUrl: config.OPENAI_BASE_URL }
+        : {}),
+      ...(config.LLM_MODEL !== undefined ? { defaultModel: config.LLM_MODEL } : {}),
+    });
   }
   throw new ConfigError(
     'LLM_PROVIDER=mock is test-only; configure a live LLM provider before starting the server',
