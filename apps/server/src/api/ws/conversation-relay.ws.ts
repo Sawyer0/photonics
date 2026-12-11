@@ -32,6 +32,7 @@ export const TERMINAL_CALL_STATUSES: ReadonlySet<string> = new Set([
 
 export interface RelayWebSocket {
   on(event: 'message', listener: (data: Buffer) => void): void;
+  on(event: 'close', listener: () => void): void;
   send(data: string): void;
   close(code?: number, reason?: string): void;
 }
@@ -187,8 +188,19 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
   options.wss.on('connection', (ws: RelayWebSocket) => {
     let boundActor: RelayActor | undefined;
     let sessionId: string | undefined;
+    let boundTargetCallId: string | undefined;
     let malformedCount = 0;
     let socketClosed = false;
+
+    ws.on('close', () => {
+      socketClosed = true;
+      if (boundTargetCallId !== undefined) {
+        options.actorRegistry.remove(boundTargetCallId);
+      }
+      if (sessionId !== undefined) {
+        options.actorRegistry.removeSession(sessionId);
+      }
+    });
 
     ws.on('message', (rawBuffer: Buffer) => {
       void (async () => {
@@ -266,6 +278,7 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
               return;
             }
             if (targetCallId !== undefined) {
+              boundTargetCallId = targetCallId;
               options.actorRegistry.bindSession(targetCallId, frame.sessionId);
             }
           }

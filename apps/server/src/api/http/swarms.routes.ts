@@ -11,6 +11,7 @@ import { z } from 'zod';
 import type { DbClient } from '../../infra/db/client.js';
 import { CheckpointRepo } from '../../infra/db/repositories/checkpoint.repo.js';
 import { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
+import type { HitlEscalatorService } from '../../modules/hitl-escalator/hitl-escalator.service.js';
 import {
   CampaignNotFoundError,
   PolicyViolationError,
@@ -69,6 +70,7 @@ export interface SwarmsRoutesOptions {
   readonly twilioGateway: TwilioGateway;
   readonly twilioFromNumber: string | undefined;
   readonly publicBaseUrl: string;
+  readonly hitlEscalator?: HitlEscalatorService;
 }
 
 export function registerSwarmsRoutes(
@@ -186,13 +188,19 @@ export function registerSwarmsRoutes(
         issues: parsed.error.issues,
       });
     }
-    await options.coordinator.applyVerifiedUserFacts(
-      id,
-      parsed.data.facts,
-      idempotencyKey,
-    );
-    const blackboard = await options.coordinator.getBlackboard(id);
-    return reply.status(200).send({
+    const openEscalations = await new HitlRepo().listOpenByCampaign(options.db, id);
+    if (openEscalations.length > 0 && options.hitlEscalator !== undefined) {
+      // An operator answering a HITL prompt must resolve the escalation and
+      // resume the waiting call, not only merge the facts.
+      await options.hitlEscalator.handleUserAnswered(id, parsed.data.facts);
+    } else {
+      await options.coordinator.applyVerifiedUserFacts(
+        id,
+        parsed.data.facts,
+        idempotencyKey,
+      );
+    }
+    const blackboard = await options.coordinator.getBlackboard(id);    return reply.status(200).send({
       campaign_id: blackboard.campaign_id,
       blackboard_version: blackboard.blackboard_version,
       verified_user_facts: blackboard.verified_user_facts,

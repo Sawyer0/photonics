@@ -130,6 +130,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     twilioGateway: options.twilioGateway,
     twilioFromNumber: options.config.TWILIO_FROM_NUMBER,
     publicBaseUrl: options.config.PUBLIC_BASE_URL,
+    ...(options.hitlEscalator !== undefined
+      ? { hitlEscalator: options.hitlEscalator }
+      : {}),
   });
   registerTwilioWebhookRoutes(app, {
     publicBaseUrl: options.config.PUBLIC_BASE_URL,

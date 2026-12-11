@@ -9,6 +9,10 @@ import { createTwilioSignatureVerifier } from '../../src/infra/twilio/signature.
 import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
 import { WebhookIngestor } from '../../src/modules/channel-router/webhook-ingestor.js';
 import { GoalCompilerService } from '../../src/modules/goal-compiler/goal-compiler.service.js';
+import { HitlEscalatorService } from '../../src/modules/hitl-escalator/hitl-escalator.service.js';
+import { HitlDialRepo } from '../../src/infra/db/repositories/hitl-dial.repo.js';
+import { HitlRepo } from '../../src/infra/db/repositories/hitl.repo.js';
+import { TimerRepo } from '../../src/infra/db/repositories/timer.repo.js';
 import { PluginRegistry } from '../../src/modules/plugins/plugin-registry.js';
 import { PolicyGateService } from '../../src/modules/policy-gate/policy-gate.service.js';
 import type { VoiceLaunchService } from '../../src/modules/coordinator/voice-launch.js';
@@ -20,12 +24,14 @@ export interface HttpApiTestServer {
   readonly app: FastifyInstance;
   readonly harness: Awaited<ReturnType<typeof createTestHarness>>;
   readonly port: number;
+  readonly hitlEscalator?: HitlEscalatorService;
   close(): Promise<void>;
 }
 
 export async function setupServer(options: {
   readonly voiceLaunchService?: VoiceLaunchService;
   readonly env?: Readonly<Record<string, string>>;
+  readonly withHitlEscalator?: boolean;
 } = {}): Promise<HttpApiTestServer> {
   const harness = await createTestHarness();
   const config = loadConfig({
@@ -75,6 +81,21 @@ export async function setupServer(options: {
     logger: harness.logger,
   });
   const signatureVerifier = createTwilioSignatureVerifier('test-twilio-auth-token');
+  const hitlEscalator = options.withHitlEscalator === true
+    ? new HitlEscalatorService({
+        clock: harness.clock,
+        db: harness.db,
+        hitlRepo: new HitlRepo(),
+        hitlDialRepo: new HitlDialRepo(),
+        timerRepo: new TimerRepo(),
+        twilio: harness.twilio,
+        coordinator: harness.coordinator,
+        logger: harness.logger,
+        fromNumber: '+15550000001',
+        twimlBaseUrl: 'https://example.ngrok.io',
+        statusCallbackUrl: 'https://example.ngrok.io/v1/webhooks/twilio/status',
+      })
+    : undefined;
 
   const app = await buildApp({
     config,
@@ -92,6 +113,7 @@ export async function setupServer(options: {
     ...(options.voiceLaunchService !== undefined
       ? { voiceLaunchService: options.voiceLaunchService }
       : {}),
+    ...(hitlEscalator !== undefined ? { hitlEscalator } : {}),
   });
 
   await app.listen({ port: 0, host: '127.0.0.1' });
@@ -102,6 +124,7 @@ export async function setupServer(options: {
     harness,
     app,
     port,
+    ...(hitlEscalator !== undefined ? { hitlEscalator } : {}),
     close: async () => {
       await app.close();
       await harness.db.close();
