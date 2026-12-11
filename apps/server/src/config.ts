@@ -42,6 +42,17 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((value) => value === "true"),
+  MEDIA_STREAMS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  STT_PROVIDER: z.enum(["deepgram"]).default("deepgram"),
+  TTS_PROVIDER: z.enum(["deepgram"]).default("deepgram"),
+  STT_API_KEY: z.string().optional(),
+  TTS_API_KEY: z.string().optional(),
+  VAD_MIN_SPEECH_MS: z.coerce.number().int().positive().default(250),
+  VAD_END_SILENCE_MS: z.coerce.number().int().positive().default(700),
+  FILLER_MAX_MS: z.coerce.number().int().positive().default(1200),
 });
 
 const E164_PATTERN = /^\+[1-9]\d{1,14}$/;
