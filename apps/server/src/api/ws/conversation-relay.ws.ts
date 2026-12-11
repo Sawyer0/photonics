@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type {
-  CallCheckpoint, CampaignSpec, HardConstraint, SharedBlackboard,
+  CallCheckpoint, CampaignSpec, SharedBlackboard,
 } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
@@ -9,6 +9,7 @@ import type { Logger } from '../../infra/logger.js';
 import type { TwilioSignatureVerifier } from '../../infra/twilio/signature.js';
 import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import { CallActor } from '../../modules/call-actor/call-actor.js';
+import { describeHardConstraint } from '../../modules/call-actor/constraint-description.js';
 import { resolveFreightMilestone } from '../../modules/call-actor/freight-milestone-scripts.js';
 import { InboundTriageActor } from '../../modules/call-actor/inbound-triage-actor.js';
 import type {
@@ -89,14 +90,6 @@ export function buildWssBaseUrl(publicBaseUrl: string): string | undefined {
   return `wss://${base.slice(scheme.length)}`;
 }
 
-function describeConstraint(constraint: HardConstraint): string {
-  const unit = constraint.unit === undefined ? '' : ` ${constraint.unit}`;
-  const value = Array.isArray(constraint.value)
-    ? constraint.value.join(', ')
-    : String(constraint.value);
-  return `${constraint.field} ${constraint.operator} ${value}${unit}`;
-}
-
 function frameCorrelation(raw: unknown): Record<string, string | undefined> {
   if (typeof raw !== 'object' || raw === null) { return {}; }
   const record: Record<string, unknown> = { ...raw };
@@ -165,7 +158,7 @@ async function rehydrateCallActor(
     targetCallId,
     targetName: checkpoint.target_name,
     goal: spec.goal,
-    hardConstraints: spec.hard_constraints.map(describeConstraint),
+    hardConstraints: spec.hard_constraints.map(describeHardConstraint),
     disclosureText: options.disclosureText,
     sttHints: spec.stt_hints ?? [],
     initialBlackboard: blackboard,
