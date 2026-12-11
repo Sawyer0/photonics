@@ -1,57 +1,30 @@
 import {
   type CallActorToolCall,
-  type FreightMilestone,
   type SharedBlackboard,
 } from '@swarm-voice/contracts';
-import type { Clock } from '../../infra/clock.js';
-import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
-import type { Logger } from '../../infra/logger.js';
-import type { EventBus } from '../coordinator/event-bus.js';
-import { streamAssistantTurn } from './assistant-turn.js';
+import { AssistantTurnRunner } from './assistant-turn-runner.js';
 import { CallToolFlow } from './call-tool-flow.js';
 import { FreightCallFlow } from './freight-call-flow.js';
 import { classifyOpener, type OpenerCategory } from './opener-classifier.js';
 import {
   assemblePrompt, buildRollingContext, type LocalTurn,
 } from './prompt-assembler.js';
-import { applyInterruptTruncation } from './interrupt-truncation.js';
 import { RelaySessionFlow } from './relay-session-flow.js';
 import { RemoteHoldFlow } from './remote-hold-flow.js';
 import { isRemoteHoldPhrase } from './remote-hold-detector.js';
 import { SilenceWatchdog } from './silence-watchdog.js';
 import {
-  SequentialToolExecutor, type CoordinatorPort, type ToolExecutionResult,
+  SequentialToolExecutor, type ToolExecutionResult,
 } from './tool-executor.js';
 import type { CloseReason, VoiceSession } from './voice-session.js';
+import {
+  DEFAULT_SILENCE_TIMEOUT_MS,
+  type CallActorOptions,
+} from './call-actor-options.js';
 
 export { DISCLOSURE_SETTLE_MS } from './relay-session-flow.js';
 export { EXCEPTION_TTS_SAFETY_MS } from './freight-call-flow.js';
-
-export const DEFAULT_SILENCE_TIMEOUT_MS = 8000;
-
-export interface CallActorOptions {
-  readonly campaignId: string;
-  readonly targetCallId: string;
-  readonly targetName: string;
-  readonly goal: string;
-  readonly hardConstraints: readonly string[];
-  readonly disclosureText: string;
-  readonly sttHints: readonly string[];
-  readonly initialBlackboard: SharedBlackboard;
-  readonly clock: Clock;
-  readonly llm: LlmGateway;
-  readonly logger: Logger;
-  readonly coordinator: CoordinatorPort;
-  readonly session: VoiceSession;
-  readonly silenceTimeoutMs?: number;
-  readonly eventBus?: EventBus;
-  readonly callerIdE164?: string;
-  readonly collectContactDetails?: boolean;
-  /** Enables the deterministic pre-LLM freight exception gate. */
-  readonly enableFreightExceptionGate?: boolean;
-  /** Freight milestone script injected into Zone 1. */
-  readonly milestone?: FreightMilestone;
-}
+export { DEFAULT_SILENCE_TIMEOUT_MS, type CallActorOptions } from './call-actor-options.js';
 
 export class CallActor {
   private readonly options: CallActorOptions;
@@ -63,10 +36,9 @@ export class CallActor {
   private readonly remoteHold: RemoteHoldFlow;
   private readonly toolFlow: CallToolFlow;
   private readonly freightFlow: FreightCallFlow | undefined;
+  private readonly assistantTurn: AssistantTurnRunner;
   private blackboard: SharedBlackboard;
   private openerCategory: OpenerCategory | undefined;
-  private activeStreamAbort: AbortController | undefined;
-  private inFlightAssistantIndex: number | undefined;
   private resumeSummary: string | undefined;
   private closed = false;
 
@@ -105,6 +77,12 @@ export class CallActor {
       coordinator: options.coordinator,
       clock: options.clock,
       logger: options.logger,
+    });
+    this.assistantTurn = new AssistantTurnRunner({
+      llm: options.llm,
+      turns: this.turns,
+      session: options.session,
+      executeTools: (calls) => this.executeTools(calls),
     });
     this.freightFlow = options.enableFreightExceptionGate === true
       ? new FreightCallFlow({
@@ -148,9 +126,7 @@ export class CallActor {
   public onAmdHumanDetected(): void { this.sessionFlow.onAmdHumanDetected(); }
 
   public onMachineDetected(): void {
-    this.activeStreamAbort?.abort();
-    this.activeStreamAbort = undefined;
-    this.inFlightAssistantIndex = undefined;
+    this.assistantTurn.abort();
   }
 
   public tickTimers(): void {
@@ -197,9 +173,7 @@ export class CallActor {
       },
       'Voice session closed',
     );
-    this.activeStreamAbort?.abort();
-    this.activeStreamAbort = undefined;
-    this.inFlightAssistantIndex = undefined;
+    this.assistantTurn.abort();
     this.watchdog.cancel();
     this.close();
   }
@@ -219,11 +193,7 @@ export class CallActor {
     }
     this.watchdog.cancel();
     this.sessionFlow.emitDisclosureIfNeeded();
-    if (this.activeStreamAbort !== undefined) {
-      this.activeStreamAbort.abort();
-      this.activeStreamAbort = undefined;
-      this.inFlightAssistantIndex = undefined;
-    }
+    this.assistantTurn.abort();
     if (this.openerCategory === undefined) {
       this.openerCategory = classifyOpener(voicePrompt);
     }
@@ -244,50 +214,11 @@ export class CallActor {
       ...(o.milestone !== undefined ? { milestone: o.milestone } : {}),
     });
 
-    const controller = new AbortController();
-    this.activeStreamAbort = controller;
-    const assistantIdx = this.turns.length;
-    this.turns.push({ role: 'assistant', content: '' });
-    this.inFlightAssistantIndex = assistantIdx;
-
-    try {
-      const emittedText = await streamAssistantTurn({
-        llm: o.llm,
-        messages: assembled.messages,
-        signal: controller.signal,
-        turns: this.turns,
-        assistantIndex: assistantIdx,
-        speak: (token, last) => this.emitTurnText(token, last),
-        executeTools: (calls) => this.executeTools(calls),
-      });
-      if (!controller.signal.aborted && emittedText) {
-        await this.emitTurnText('', true);
-      }
-    } catch (err: unknown) {
-      if (!controller.signal.aborted) { throw err; }
-    } finally {
-      if (this.activeStreamAbort === controller) {
-        this.activeStreamAbort = undefined; this.inFlightAssistantIndex = undefined;
-      }
-    }
-  }
-
-  private async emitTurnText(token: string, last: boolean): Promise<void> {
-    await this.options.session.speak({
-      token, last, interruptible: true, preemptible: true,
-    });
+    await this.assistantTurn.run(assembled.messages);
   }
 
   private handleInterrupt(utteranceUntilInterrupt: string): void {
     this.watchdog.cancel();
-    if (this.activeStreamAbort !== undefined) {
-      this.activeStreamAbort.abort();
-      this.activeStreamAbort = undefined;
-    }
-    this.inFlightAssistantIndex = applyInterruptTruncation({
-      utteranceUntilInterrupt,
-      turns: this.turns,
-      inFlightAssistantIndex: this.inFlightAssistantIndex,
-    });
+    this.assistantTurn.truncate(utteranceUntilInterrupt);
   }
 }
