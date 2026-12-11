@@ -38,6 +38,10 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  OUTBOUND_SMS_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
 });
 
 const E164_PATTERN = /^\+[1-9]\d{1,14}$/;

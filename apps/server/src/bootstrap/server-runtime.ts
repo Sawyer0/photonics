@@ -24,6 +24,8 @@ import { OpenAIProvider } from '../infra/llm/openai-provider.js';
 import { createLogger, type Logger } from '../infra/logger.js';
 import { createTwilioSignatureVerifier } from '../infra/twilio/signature.js';
 import { TwilioClient } from '../infra/twilio/twilio-client.js';
+import { SmsSuppressedTwilioGateway } from '../infra/twilio/sms-suppressed-gateway.js';
+import type { TwilioGateway } from '../infra/twilio/twilio-gateway.js';
 import type { RelayRehydrationSource } from '../api/ws/conversation-relay.ws.js';
 import { ActorRegistry } from '../modules/call-actor/actor-registry.js';
 import type { CoordinatorPort } from '../modules/call-actor/tool-executor.js';
@@ -118,7 +120,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
   await runMigrations(db);
 
   const eventBus = new EventBus();
-  const twilioGateway = new TwilioClient({
+  const twilioSdkGateway = new TwilioClient({
     accountSid: twilioConfig.accountSid,
     authToken: twilioConfig.authToken,
     ...(config.TWILIO_API_KEY !== undefined
@@ -131,6 +133,9 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       ? { twimlAppSid: config.TWILIO_TWIML_APP_SID }
       : {}),
   });
+  const twilioGateway: TwilioGateway = config.OUTBOUND_SMS_ENABLED
+    ? twilioSdkGateway
+    : new SmsSuppressedTwilioGateway(twilioSdkGateway, logger);
   const pluginRegistry = new PluginRegistry([
     new QuoteSwarmPlugin(),
     new SlotHuntPlugin(),

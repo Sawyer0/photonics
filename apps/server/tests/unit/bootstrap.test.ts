@@ -44,6 +44,14 @@ describe('server bootstrap composition', () => {
     }
   });
 
+  it('defaults outbound SMS on and parses the suppression flag', () => {
+    const base = { SWARM_API_KEY: 'test-key' };
+    expect(loadConfig(base).OUTBOUND_SMS_ENABLED).toBe(true);
+    expect(
+      loadConfig({ ...base, OUTBOUND_SMS_ENABLED: 'false' }).OUTBOUND_SMS_ENABLED,
+    ).toBe(false);
+  });
+
   it('rejects startup when required Twilio credentials are missing', async () => {
     const config = loadConfig({
       SWARM_API_KEY: 'test-key',

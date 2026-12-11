@@ -40,6 +40,7 @@ Key variables:
 - `DATABASE_URL`: `postgres://postgres:postgres@localhost:5432/swarm_voice` (when using `postgres`)
 - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
 - `TWILIO_CONVERSATION_CONFIG_ID`: optional Conversation Orchestrator configuration ID attached to freight ConversationRelay sessions (TAC)
+- `OUTBOUND_SMS_ENABLED`: set `false` to suppress every outbound SMS (logged as `sms_suppressed`) while keeping voice flows intact
 - `LLM_PROVIDER`: `gemini` (or `openai`) with `GEMINI_API_KEY` / `OPENAI_API_KEY`
 
 ### 3. Optional: Local PostgreSQL 16
