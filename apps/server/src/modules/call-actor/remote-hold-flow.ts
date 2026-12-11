@@ -1,8 +1,8 @@
 import type { Logger } from '../../infra/logger.js';
 import type { LocalTurn } from './prompt-assembler.js';
-import type { RelayOutgoingFrame } from './relay-protocol.js';
 import type { SilenceWatchdog } from './silence-watchdog.js';
 import type { CoordinatorPort } from './tool-executor.js';
+import type { VoiceSession } from './voice-session.js';
 
 export interface RemoteHoldFlowDeps {
   readonly campaignId: string;
@@ -11,7 +11,7 @@ export interface RemoteHoldFlowDeps {
   readonly logger: Logger;
   readonly watchdog: SilenceWatchdog;
   readonly turns: LocalTurn[];
-  readonly emit: (frame: RelayOutgoingFrame) => void;
+  readonly session: VoiceSession;
 }
 
 /** Tracks the counterparty placing the agent on hold and resuming it. */
@@ -82,8 +82,7 @@ export class RemoteHoldFlow {
         'Failed to persist remote hold resume',
       );
     }
-    this.deps.emit({
-      type: 'text',
+    await this.deps.session.speak({
       token: 'Thanks for holding. I am still here; let us continue.',
       last: true,
       interruptible: true,
@@ -93,12 +92,9 @@ export class RemoteHoldFlow {
   }
 
   private emitConfig(hold: boolean): void {
-    this.deps.emit({
-      type: 'config',
-      session: {
-        speechTimeout: hold ? '5000' : '2000',
-        turnMinSilence: hold ? '1500' : '300',
-      },
+    void this.deps.session.configureSession({
+      speechTimeout: hold ? '5000' : '2000',
+      turnMinSilence: hold ? '1500' : '300',
     });
   }
 

@@ -3,20 +3,20 @@ import type { Clock } from '../../infra/clock.js';
 import type { Logger } from '../../infra/logger.js';
 import { deriveCallDirective } from '../coordinator/blackboard-builder.js';
 import { CommitLeaseHeartbeat } from './commit-lease-heartbeat.js';
-import type { RelayOutgoingFrame } from './relay-protocol.js';
 import type {
   CoordinatorPort,
   SequentialToolExecutor,
   ToolExecutionContext,
   ToolExecutionResult,
 } from './tool-executor.js';
+import type { VoiceSession } from './voice-session.js';
 
 export interface CallToolFlowDeps {
   readonly campaignId: string;
   readonly targetCallId: string;
   readonly getBlackboard: () => SharedBlackboard;
   readonly setBlackboard: (next: SharedBlackboard) => void;
-  readonly emit: (frame: RelayOutgoingFrame) => void;
+  readonly session: VoiceSession;
   readonly beginRemoteHold: () => void;
   readonly executor: SequentialToolExecutor;
   readonly coordinator: CoordinatorPort;
@@ -92,11 +92,10 @@ export class CallToolFlow {
       getBlackboard: this.deps.getBlackboard,
       updateBlackboard: this.deps.setBlackboard,
       sendDtmf: (digits) => {
-        this.deps.emit({ type: 'sendDigits', digits });
+        void this.deps.session.sendDigits(digits);
       },
       sendNonInterruptibleText: (text) => {
-        this.deps.emit({
-          type: 'text',
+        void this.deps.session.speak({
           token: text,
           last: true,
           interruptible: false,

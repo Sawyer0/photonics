@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import type { SharedBlackboard } from '@swarm-voice/contracts';
 import { FakeClock } from '../../src/infra/clock.js';
 import type {
@@ -8,7 +7,6 @@ import type {
   LlmStreamChunk,
 } from '../../src/infra/llm/llm-gateway.js';
 import { createLogger } from '../../src/infra/logger.js';
-import { ActorRegistry } from '../../src/modules/call-actor/actor-registry.js';
 import { CallActor, DISCLOSURE_SETTLE_MS } from '../../src/modules/call-actor/call-actor.js';
 import { classifyOpener } from '../../src/modules/call-actor/opener-classifier.js';
 import { assemblePrompt, MAX_LOCAL_TURNS } from '../../src/modules/call-actor/prompt-assembler.js';
@@ -17,6 +15,7 @@ import {
   serializeOutgoingRelayFrame,
 } from '../../src/modules/call-actor/relay-protocol.js';
 import type { CoordinatorPort } from '../../src/modules/call-actor/tool-executor.js';
+import { ScriptedVoiceSession } from '../harness/scripted-voice-session.js';
 
 function makeBlackboard(version = 1): SharedBlackboard {
   return {
@@ -153,7 +152,7 @@ describe('CallActor & ConversationRelay protocol', () => {
 
   it('emits hints after setup, delays disclosure, streams preemptible text, and truncates on interrupt', async () => {
     const clock = new FakeClock();
-    const sent: Array<Record<string, unknown>> = [];
+    const session = new ScriptedVoiceSession();
     const actor = new CallActor({
       campaignId: 'camp-1',
       targetCallId: 'call-1',
@@ -167,24 +166,19 @@ describe('CallActor & ConversationRelay protocol', () => {
       llm: makeMockLlm(['We can ', 'offer Tuesday ', 'at 2 PM.']),
       logger: createLogger('silent'),
       coordinator: makeMockCoordinator(1),
-      sendFrame: (raw) => {
-        sent.push(z.record(z.string(), z.unknown()).parse(JSON.parse(raw)));
-      },
+      session,
     });
 
-    await actor.handleFrame({
-      type: 'setup',
+    session.emitSetup({
       sessionId: 'sess-1',
-      callSid: 'CA123',
-      customParameters: { targetCallId: 'call-1', campaignId: 'camp-1' },
     });
 
-    expect(sent[0]).toEqual({ type: 'hints', hints: 'Acme Auto,synthetic oil' });
-    expect(sent).toHaveLength(1);
+    expect(session.frames[0]).toEqual({ type: 'hints', hints: 'Acme Auto,synthetic oil' });
+    expect(session.frames).toHaveLength(1);
 
     clock.advanceByMs(DISCLOSURE_SETTLE_MS);
     actor.tickTimers();
-    expect(sent[1]).toEqual({
+    expect(session.frames[1]).toEqual({
       type: 'text',
       token: 'Hi, I am an AI assistant calling on behalf of Alex.',
       last: true,
@@ -192,8 +186,8 @@ describe('CallActor & ConversationRelay protocol', () => {
       preemptible: false,
     });
 
-    await actor.handleFrame({ type: 'prompt', voicePrompt: 'Sure, what time works?' });
-    expect(sent[2]).toEqual({
+    await session.emitUtterance('Sure, what time works?');
+    expect(session.frames[2]).toEqual({
       type: 'text',
       token: 'We can ',
       last: false,
@@ -201,10 +195,7 @@ describe('CallActor & ConversationRelay protocol', () => {
       preemptible: true,
     });
 
-    await actor.handleFrame({
-      type: 'interrupt',
-      utteranceUntilInterrupt: 'We can offer',
-    });
+    session.emitInterrupt('We can offer');
     const turns = actor.getTurns();
     expect(turns[turns.length - 1]).toEqual({
       role: 'assistant',
@@ -214,7 +205,7 @@ describe('CallActor & ConversationRelay protocol', () => {
 
   it('arms SilenceWatchdog on speaker-events end and closes on second timeout', async () => {
     const clock = new FakeClock();
-    const sent: Array<Record<string, unknown>> = [];
+    const session = new ScriptedVoiceSession();
     const actor = new CallActor({
       campaignId: 'camp-1',
       targetCallId: 'call-1',
@@ -228,23 +219,19 @@ describe('CallActor & ConversationRelay protocol', () => {
       llm: makeMockLlm(['Okay.']),
       logger: createLogger('silent'),
       coordinator: makeMockCoordinator(1),
-      sendFrame: (raw) => {
-        sent.push(z.record(z.string(), z.unknown()).parse(JSON.parse(raw)));
-      },
+      session,
       silenceTimeoutMs: 5000,
     });
 
-    await actor.handleFrame({
-      type: 'setup',
+    session.emitSetup({
       sessionId: 'sess-1',
-      callSid: 'CA123',
       connectionType: 'reconnect',
     });
 
-    await actor.handleFrame({ type: 'speaker-events', event: 'agentSpeechEnd' });
+    session.emitSpeakerEvent({ event: 'agentSpeechEnd' });
     clock.advanceByMs(5000);
     actor.tickTimers();
-    expect(sent[0]).toEqual({
+    expect(session.frames[0]).toEqual({
       type: 'text',
       token: 'Are you still there?',
       last: true,
@@ -252,15 +239,15 @@ describe('CallActor & ConversationRelay protocol', () => {
       preemptible: true,
     });
 
-    await actor.handleFrame({ type: 'speaker-events', event: 'agentSpeechEnd' });
+    session.emitSpeakerEvent({ event: 'agentSpeechEnd' });
     clock.advanceByMs(5000);
     actor.tickTimers();
-    expect(sent[1]).toEqual({ type: 'end' });
+    expect(session.frames[1]).toEqual({ type: 'end' });
   });
 
   it('chains report_fact before request_commit_lock in same turn without stale version', async () => {
     const clock = new FakeClock();
-    const registry = new ActorRegistry();
+    const session = new ScriptedVoiceSession();
     const actor = new CallActor({
       campaignId: 'camp-1',
       targetCallId: 'call-1',
@@ -274,9 +261,8 @@ describe('CallActor & ConversationRelay protocol', () => {
       llm: makeMockLlm([]),
       logger: createLogger('silent'),
       coordinator: makeMockCoordinator(1),
-      sendFrame: () => {},
+      session,
     });
-    registry.register('call-1', actor);
 
     const results = await actor.executeTools([
       { tool: 'report_fact', fact_key: 'price_cents', fact_value: 8500, confidence: 0.95 },

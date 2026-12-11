@@ -1,6 +1,6 @@
 import type { Clock } from '../../infra/clock.js';
-import type { RelayOutgoingFrame } from './relay-protocol.js';
 import type { SilenceWatchdog } from './silence-watchdog.js';
+import type { VoiceSession } from './voice-session.js';
 
 export const DISCLOSURE_SETTLE_MS = 1500;
 
@@ -9,7 +9,7 @@ export interface RelaySessionFlowDeps {
   readonly sttHints: readonly string[];
   readonly disclosureText: string;
   readonly watchdog: SilenceWatchdog;
-  readonly emit: (frame: RelayOutgoingFrame) => void;
+  readonly session: VoiceSession;
 }
 
 /** Owns relay session identity, disclosure timing, and speaker events. */
@@ -33,7 +33,7 @@ export class RelaySessionFlow {
   ): void {
     this.relaySessionId = sessionId;
     if (this.deps.sttHints.length > 0) {
-      this.deps.emit({ type: 'hints', hints: this.deps.sttHints.join(',') });
+      void this.deps.session.sendHints(this.deps.sttHints);
     }
     if (connectionType === 'reconnect') {
       this.disclosureSent = true;
@@ -88,8 +88,7 @@ export class RelaySessionFlow {
     }
     this.disclosureSent = true;
     this.settleDeadlineMs = undefined;
-    this.deps.emit({
-      type: 'text',
+    void this.deps.session.speak({
       token: this.deps.disclosureText,
       last: true,
       interruptible: false,

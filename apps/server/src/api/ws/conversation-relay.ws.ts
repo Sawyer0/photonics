@@ -17,6 +17,8 @@ import type {
 } from '../../modules/call-actor/inbound-triage-port.js';
 import type { RelayActor } from '../../modules/call-actor/relay-actor.js';
 import { parseIncomingRelayFrame } from '../../modules/call-actor/relay-protocol.js';
+import { ConversationRelayTransport } from '../../modules/call-actor/relay-transport.js';
+import { bindRelayVoiceActor } from '../../modules/call-actor/relay-voice-actor.js';
 import type { CoordinatorPort } from '../../modules/call-actor/tool-executor.js';
 import type { EventBus } from '../../modules/coordinator/event-bus.js';
 
@@ -140,7 +142,7 @@ async function rehydrateCallActor(
   ws: RelayWebSocket,
   targetCallId: string,
   sessionId: string,
-): Promise<CallActor | undefined> {
+): Promise<RelayActor | undefined> {
   const checkpoint = await options.rehydrationSource.getCheckpoint(targetCallId);
   if (checkpoint === undefined) { return undefined; }
   if (TERMINAL_CALL_STATUSES.has(checkpoint.status)) { return undefined; }
@@ -150,6 +152,14 @@ async function rehydrateCallActor(
   const milestone = spec.plugin_id === 'freight-swarm'
     ? resolveFreightMilestone(spec, checkpoint.target_id)
     : undefined;
+  const transport = new ConversationRelayTransport({
+    sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
+    logger: options.logger,
+    correlation: () => ({
+      campaign_id: checkpoint.campaign_id,
+      target_call_id: targetCallId,
+    }),
+  });
   const actor = new CallActor({
     campaignId: checkpoint.campaign_id,
     targetCallId,
@@ -163,7 +173,7 @@ async function rehydrateCallActor(
     llm: options.llm,
     logger: options.logger,
     coordinator: options.coordinator,
-    sendFrame: (serializedFrame) => { ws.send(serializedFrame); },
+    session: transport,
     ...(options.eventBus !== undefined ? { eventBus: options.eventBus } : {}),
     ...(spec.twilio_from_number !== undefined
       ? { callerIdE164: spec.twilio_from_number }
@@ -177,9 +187,10 @@ async function rehydrateCallActor(
   if (checkpoint.resume_anchor !== null) {
     actor.seedResumeSummary(checkpoint.resume_anchor.summary);
   }
-  options.actorRegistry.register(targetCallId, actor);
+  const relayActor = bindRelayVoiceActor(transport, actor);
+  options.actorRegistry.register(targetCallId, relayActor);
   options.actorRegistry.bindSession(targetCallId, sessionId);
-  return actor;
+  return relayActor;
 }
 
 export function attachConversationRelayWs(options: ConversationRelayWsOptions): {
@@ -200,6 +211,7 @@ export function attachConversationRelayWs(options: ConversationRelayWsOptions): 
       if (sessionId !== undefined) {
         options.actorRegistry.removeSession(sessionId);
       }
+      boundActor?.close();
     });
 
     ws.on('message', (rawBuffer: Buffer) => {

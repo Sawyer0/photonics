@@ -32,6 +32,7 @@ import { PluginRegistry } from '../../src/modules/plugins/plugin-registry.js';
 import { QuoteSwarmPlugin } from '../../src/modules/plugins/presets/quote-swarm.plugin.js';
 import { PolicyGateService } from '../../src/modules/policy-gate/policy-gate.service.js';
 import { createTestHarness, type TestHarness } from '../harness/test-harness.js';
+import { ScriptedVoiceSession } from '../harness/scripted-voice-session.js';
 
 const TWILIO_NUMBER = '+15550001111';
 const OWNER_NUMBER = '+15559990000';
@@ -214,6 +215,7 @@ describe('Inbound triage and voice launcher', () => {
       const llm = new ToolCallingLlm();
       const { port, reportFact, requestCommitLock } =
         makeCoordinatorPort(recoveredBlackboard);
+      const session = new ScriptedVoiceSession();
       const actor = new CallActor({
         campaignId: 'cmp_rec',
         targetCallId: 'cmp_rec:t1',
@@ -227,13 +229,11 @@ describe('Inbound triage and voice launcher', () => {
         llm,
         logger: createLogger('silent'),
         coordinator: port,
-        sendFrame: () => {},
+        session,
       });
       actor.seedResumeSummary(recoveredCheckpoint.resume_anchor?.summary ?? '');
-      await actor.handleFrame({
-        type: 'setup',
+      session.emitSetup({
         sessionId: 'sess_rec',
-        callSid: 'CA_rec',
         connectionType: 'initial',
       });
       llm.enqueue([
@@ -249,10 +249,7 @@ describe('Inbound triage and voice launcher', () => {
           summary: 'Lowest quote',
         },
       ]);
-      await actor.handleFrame({
-        type: 'prompt',
-        voicePrompt: 'The price is 250 dollars, can you book it?',
-      });
+      await session.emitUtterance('The price is 250 dollars, can you book it?');
 
       expect(reportFact).toHaveBeenCalledTimes(1);
       expect(reportFact.mock.calls[0]?.[0]).toMatchObject({

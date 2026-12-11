@@ -1,5 +1,4 @@
 import {
-  CallActorToolCallSchema,
   type CallActorToolCall,
   type FreightMilestone,
   type SharedBlackboard,
@@ -8,6 +7,7 @@ import type { Clock } from '../../infra/clock.js';
 import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
 import type { Logger } from '../../infra/logger.js';
 import type { EventBus } from '../coordinator/event-bus.js';
+import { streamAssistantTurn } from './assistant-turn.js';
 import { CallToolFlow } from './call-tool-flow.js';
 import { FreightCallFlow } from './freight-call-flow.js';
 import { classifyOpener, type OpenerCategory } from './opener-classifier.js';
@@ -15,16 +15,14 @@ import {
   assemblePrompt, buildRollingContext, type LocalTurn,
 } from './prompt-assembler.js';
 import { applyInterruptTruncation } from './interrupt-truncation.js';
-import {
-  isKnownRelayErrorCode, isTokensPlayedInfoFrame, parseIncomingRelayFrame,
-  parseLlmStreamChunk, serializeOutgoingRelayFrame, type RelayIncomingFrame,
-  type RelayOutgoingFrame,
-} from './relay-protocol.js';
 import { RelaySessionFlow } from './relay-session-flow.js';
 import { RemoteHoldFlow } from './remote-hold-flow.js';
 import { isRemoteHoldPhrase } from './remote-hold-detector.js';
 import { SilenceWatchdog } from './silence-watchdog.js';
-import { SequentialToolExecutor, type CoordinatorPort, type ToolExecutionResult } from './tool-executor.js';
+import {
+  SequentialToolExecutor, type CoordinatorPort, type ToolExecutionResult,
+} from './tool-executor.js';
+import type { CloseReason, VoiceSession } from './voice-session.js';
 
 export { DISCLOSURE_SETTLE_MS } from './relay-session-flow.js';
 export { EXCEPTION_TTS_SAFETY_MS } from './freight-call-flow.js';
@@ -44,7 +42,7 @@ export interface CallActorOptions {
   readonly llm: LlmGateway;
   readonly logger: Logger;
   readonly coordinator: CoordinatorPort;
-  readonly sendFrame: (serializedFrame: string) => void;
+  readonly session: VoiceSession;
   readonly silenceTimeoutMs?: number;
   readonly eventBus?: EventBus;
   readonly callerIdE164?: string;
@@ -70,6 +68,7 @@ export class CallActor {
   private activeStreamAbort: AbortController | undefined;
   private inFlightAssistantIndex: number | undefined;
   private resumeSummary: string | undefined;
+  private closed = false;
 
   public constructor(options: CallActorOptions) {
     this.options = options;
@@ -84,7 +83,7 @@ export class CallActor {
       sttHints: options.sttHints,
       disclosureText: options.disclosureText,
       watchdog: this.watchdog,
-      emit: (frame) => { this.emit(frame); },
+      session: options.session,
     });
     this.remoteHold = new RemoteHoldFlow({
       campaignId: options.campaignId,
@@ -93,14 +92,14 @@ export class CallActor {
       logger: options.logger,
       watchdog: this.watchdog,
       turns: this.turns,
-      emit: (frame) => { this.emit(frame); },
+      session: options.session,
     });
     this.toolFlow = new CallToolFlow({
       campaignId: options.campaignId,
       targetCallId: options.targetCallId,
       getBlackboard: () => this.blackboard,
       setBlackboard: (next) => { this.blackboard = next; },
-      emit: (frame) => { this.emit(frame); },
+      session: options.session,
       beginRemoteHold: () => { this.remoteHold.begin(); },
       executor: this.toolExecutor,
       coordinator: options.coordinator,
@@ -114,7 +113,7 @@ export class CallActor {
           clock: options.clock,
           logger: options.logger,
           coordinator: options.coordinator,
-          emit: (frame) => { this.emit(frame); },
+          session: options.session,
           getBlackboard: () => this.blackboard,
           setBlackboard: (next) => { this.blackboard = next; },
         })
@@ -123,9 +122,21 @@ export class CallActor {
       options.campaignId,
       (nextBlackboard) => { this.updateBlackboard(nextBlackboard); },
     );
+    this.subscribeToSession(options.session);
   }
-  public close(): void { this.unsubscribeEventBus?.(); }
-  public getRelaySessionId(): string | undefined { return this.sessionFlow.getRelaySessionId(); }
+
+  public close(): void {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    this.unsubscribeEventBus?.();
+  }
+
+  public getRelaySessionId(): string | undefined {
+    return this.sessionFlow.getRelaySessionId();
+  }
+
   public getTurns(): readonly LocalTurn[] { return this.turns; }
   public getOpenerCategory(): OpenerCategory | undefined { return this.openerCategory; }
   public getBlackboard(): SharedBlackboard { return this.blackboard; }
@@ -133,39 +144,6 @@ export class CallActor {
   public seedResumeSummary(summary: string): void { this.resumeSummary = summary; }
   public isOnRemoteHold(): boolean { return this.remoteHold.isOnRemoteHold(); }
   public getHoldUtterances(): readonly string[] { return this.remoteHold.getHoldUtterances(); }
-
-  public async handleFrame(raw: unknown): Promise<void> {
-    const frame: RelayIncomingFrame = parseIncomingRelayFrame(raw);
-    switch (frame.type) {
-      case 'setup':
-        this.sessionFlow.handleSetup(frame.sessionId, frame.connectionType);
-        return;
-      case 'prompt': await this.handlePrompt(frame.voicePrompt); return;
-      case 'interrupt': this.handleInterrupt(frame.utteranceUntilInterrupt); return;
-      case 'dtmf': this.watchdog.cancel(); return;
-      case 'speaker-events':
-        this.sessionFlow.handleSpeakerEvent(frame.event, frame.speaker, frame.status);
-        return;
-      case 'info':
-        if (isTokensPlayedInfoFrame(frame)) {
-          this.freightFlow?.handleTokensPlayed();
-        }
-        this.options.logger.debug(
-          { ...this.correlation(), event: 'relay_info', name: frame.name },
-          'ConversationRelay info frame');
-        return;
-      case 'error':
-        this.options.logger.warn(
-          {
-            ...this.correlation(), event: 'relay_error', code: frame.code,
-            known_code: isKnownRelayErrorCode(frame.code),
-            description: frame.description,
-          },
-          'ConversationRelay error frame',
-        );
-        return;
-    }
-  }
 
   public onAmdHumanDetected(): void { this.sessionFlow.onAmdHumanDetected(); }
 
@@ -181,12 +159,12 @@ export class CallActor {
     this.sessionFlow.tickDisclosure(this.options.clock.nowMs());
     const action = this.watchdog.tick();
     if (action === 'PROMPT_CHECK_IN') {
-      this.emit({
-        type: 'text', token: 'Are you still there?', last: true,
+      void this.options.session.speak({
+        token: 'Are you still there?', last: true,
         interruptible: true, preemptible: true,
       });
     } else if (action === 'CLOSE_GRACEFULLY') {
-      this.emit({ type: 'end' });
+      void this.options.session.end();
     }
   }
 
@@ -194,6 +172,38 @@ export class CallActor {
     Promise<readonly ToolExecutionResult[]> {
     return this.toolFlow.executeTools(calls);
   }
+
+  private subscribeToSession(session: VoiceSession): void {
+    session.onSetup((setup) => {
+      this.sessionFlow.handleSetup(setup.sessionId, setup.connectionType);
+    });
+    session.onUtterance((text) => this.handlePrompt(text));
+    session.onInterrupt((heard) => { this.handleInterrupt(heard); });
+    session.onDtmf(() => { this.watchdog.cancel(); });
+    session.onSpeakerEvent((event) => {
+      this.sessionFlow.handleSpeakerEvent(event.event, event.speaker, event.status);
+    });
+    session.onTokensPlayed(() => { this.freightFlow?.handleTokensPlayed(); });
+    session.onClose((reason) => { this.handleClose(reason); });
+  }
+
+  private handleClose(reason: CloseReason): void {
+    this.options.logger.debug(
+      {
+        ...this.correlation(),
+        event: 'voice_session_closed',
+        code: reason.code,
+        reason: reason.reason,
+      },
+      'Voice session closed',
+    );
+    this.activeStreamAbort?.abort();
+    this.activeStreamAbort = undefined;
+    this.inFlightAssistantIndex = undefined;
+    this.watchdog.cancel();
+    this.close();
+  }
+
   private correlation(): Record<string, string> {
     return {
       campaign_id: this.options.campaignId,
@@ -240,32 +250,18 @@ export class CallActor {
     this.turns.push({ role: 'assistant', content: '' });
     this.inFlightAssistantIndex = assistantIdx;
 
-    let accumulated = '';
-    let emittedText = false;
     try {
-      for await (const chunk of o.llm.streamChat({
-        messages: assembled.messages, signal: controller.signal,
-      })) {
-        if (controller.signal.aborted) { break; }
-        const parsed = parseLlmStreamChunk(chunk);
-        if (parsed.text.length > 0) {
-          accumulated += parsed.text;
-          this.turns[assistantIdx] = { role: 'assistant', content: accumulated };
-          this.emitTurnText(parsed.text, false);
-          emittedText = true;
-        }
-        if (parsed.toolCalls !== undefined && parsed.toolCalls.length > 0) {
-          const actorCalls = parsed.toolCalls
-            .map((call) => CallActorToolCallSchema.safeParse(call))
-            .filter((parsedCall) => parsedCall.success)
-            .map((parsedCall) => parsedCall.data);
-          if (actorCalls.length > 0) {
-            await this.executeTools(actorCalls);
-          }
-        }
-      }
+      const emittedText = await streamAssistantTurn({
+        llm: o.llm,
+        messages: assembled.messages,
+        signal: controller.signal,
+        turns: this.turns,
+        assistantIndex: assistantIdx,
+        speak: (token, last) => this.emitTurnText(token, last),
+        executeTools: (calls) => this.executeTools(calls),
+      });
       if (!controller.signal.aborted && emittedText) {
-        this.emitTurnText('', true);
+        await this.emitTurnText('', true);
       }
     } catch (err: unknown) {
       if (!controller.signal.aborted) { throw err; }
@@ -276,9 +272,9 @@ export class CallActor {
     }
   }
 
-  private emitTurnText(token: string, last: boolean): void {
-    this.emit({
-      type: 'text', token, last, interruptible: true, preemptible: true,
+  private async emitTurnText(token: string, last: boolean): Promise<void> {
+    await this.options.session.speak({
+      token, last, interruptible: true, preemptible: true,
     });
   }
 
@@ -293,8 +289,5 @@ export class CallActor {
       turns: this.turns,
       inFlightAssistantIndex: this.inFlightAssistantIndex,
     });
-  }
-  private emit(frame: RelayOutgoingFrame): void {
-    this.options.sendFrame(serializeOutgoingRelayFrame(frame));
   }
 }

@@ -6,6 +6,7 @@ import type { TwilioGateway } from "../../src/infra/twilio/twilio-gateway.js";
 import { createCoordinatorRuntime } from "../../src/bootstrap/coordinator-runtime.js";
 import { CallActor } from "../../src/modules/call-actor/call-actor.js";
 import { deriveCallDirective } from "../../src/modules/coordinator/blackboard-builder.js";
+import { ScriptedVoiceSession } from "../harness/scripted-voice-session.js";
 import { createTestHarness } from "../harness/test-harness.js";
 
 function makeBaseSpec(overrides: Partial<CampaignSpec> = {}): CampaignSpec {
@@ -122,7 +123,7 @@ describe("Parallel fan-out, EventBus blackboard sync, and lease saga", () => {
         enterRemoteHold: async () => ({ blackboard: initialBb }),
         resumeRemoteHold: async () => ({ blackboard: initialBb }),
       },
-      sendFrame: () => undefined,
+      session: new ScriptedVoiceSession(),
     });
 
     await harness.coordinator.reportFact({

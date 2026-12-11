@@ -3,8 +3,8 @@ import type { Clock } from '../../infra/clock.js';
 import type { Logger } from '../../infra/logger.js';
 import { detectFreightException } from './freight-exception-detector.js';
 import type { LocalTurn } from './prompt-assembler.js';
-import type { RelayOutgoingFrame } from './relay-protocol.js';
 import type { CoordinatorPort } from './tool-executor.js';
+import type { VoiceSession } from './voice-session.js';
 
 /** Fallback wait for `tokens-played` after a RED closing line. */
 export const EXCEPTION_TTS_SAFETY_MS = 3000;
@@ -24,7 +24,7 @@ export interface FreightCallFlowDeps {
   readonly clock: Clock;
   readonly logger: Logger;
   readonly coordinator: CoordinatorPort;
-  readonly emit: (frame: RelayOutgoingFrame) => void;
+  readonly session: VoiceSession;
   readonly getBlackboard: () => SharedBlackboard;
   readonly setBlackboard: (next: SharedBlackboard) => void;
 }
@@ -122,8 +122,7 @@ export class FreightCallFlow {
     this.outcome = outcome;
     this.ttsPending = true;
     this.deadlineMs = deps.clock.nowMs() + EXCEPTION_TTS_SAFETY_MS;
-    deps.emit({
-      type: 'text',
+    await deps.session.speak({
       token: FREIGHT_ESCALATION_CLOSING[outcome],
       last: true,
       interruptible: false,
@@ -140,7 +139,7 @@ export class FreightCallFlow {
     this.deadlineMs = undefined;
     if (this.outcome === 'BUSY_SMS_FALLBACK') {
       // The driver was never held, so ending the AI leg is safe.
-      this.deps.emit({ type: 'end' });
+      await this.deps.session.end();
       return;
     }
     try {

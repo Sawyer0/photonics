@@ -7,6 +7,7 @@ import { createCoordinatorRuntime } from "../../src/bootstrap/coordinator-runtim
 import { CallActor } from "../../src/modules/call-actor/call-actor.js";
 import { deriveCallDirective } from "../../src/modules/coordinator/blackboard-builder.js";
 import { createTestHarness } from "../harness/test-harness.js";
+import { ScriptedVoiceSession } from "../harness/scripted-voice-session.js";
 
 function makeCampaignSpec(): CampaignSpec {
   return {
@@ -172,7 +173,7 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
             blackboard: await coordinator.getBlackboard("x"),
           }),
         },
-        sendFrame: () => undefined,
+        session: new ScriptedVoiceSession(),
       });
 
     const actor1 = buildActor("t1", "Bistro One");

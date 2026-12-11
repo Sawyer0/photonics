@@ -12,6 +12,7 @@ import { CallActor } from '../../src/modules/call-actor/call-actor.js';
 import { assemblePrompt, spellPhoneDigits } from '../../src/modules/call-actor/prompt-assembler.js';
 import type { CoordinatorPort } from '../../src/modules/call-actor/tool-executor.js';
 import { createTestHarness, type TestHarness } from '../harness/test-harness.js';
+import { ScriptedVoiceSession } from '../harness/scripted-voice-session.js';
 
 const CAMPAIGN_ID = 'cmp_hold';
 const CALL_ID = `${CAMPAIGN_ID}:t1`;
@@ -89,7 +90,7 @@ function makeMockCoordinator(spies: Spies): CoordinatorPort {
   };
 }
 
-function makeActor(clock: FakeClock, spies: Spies, frames: string[]): CallActor {
+function makeActor(clock: FakeClock, spies: Spies, session: ScriptedVoiceSession): CallActor {
   return new CallActor({
     campaignId: CAMPAIGN_ID,
     targetCallId: CALL_ID,
@@ -103,7 +104,7 @@ function makeActor(clock: FakeClock, spies: Spies, frames: string[]): CallActor 
     llm: makeMockLlm(['unexpected model reply']),
     logger: createLogger('silent'),
     coordinator: makeMockCoordinator(spies),
-    sendFrame: (frame) => { frames.push(frame); },
+    session,
   });
 }
 
@@ -189,52 +190,44 @@ describe('Integration: remote hold and transfer', () => {
   it('recognizes hold boilerplate, pauses speech, and restores timing on return', async () => {
     const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const spies: Spies = { entered: [], resumed: 0 };
-    const frames: string[] = [];
-    const actor = makeActor(clock, spies, frames);
+    const session = new ScriptedVoiceSession();
+    const actor = makeActor(clock, spies, session);
 
-    await actor.handleFrame({
-      type: 'setup',
+    session.emitSetup({
       sessionId: 'sess_1',
-      callSid: 'CA_1',
       connectionType: 'initial',
     });
 
-    await actor.handleFrame({
-      type: 'prompt',
-      voicePrompt: 'Your call is important to us. Please continue to hold.',
-    });
+    await session.emitUtterance('Your call is important to us. Please continue to hold.');
 
     expect(actor.isOnRemoteHold()).toBe(true);
     expect(spies.entered).toHaveLength(1);
     expect(actor.getHoldUtterances()).toHaveLength(1);
-    const holdFrame = frames.map((frame) => JSON.parse(frame) as Record<string, unknown>)
-      .find((frame) => frame['type'] === 'config');
+    const holdFrame = session.frames
+      .find((frame) => frame.type === 'config');
     expect(holdFrame).toEqual({
       type: 'config',
       session: { speechTimeout: '5000', turnMinSilence: '1500' },
     });
     expect(
-      frames.map((frame) => JSON.parse(frame) as Record<string, unknown>)
-        .some((frame) => frame['type'] === 'text' && frame['token'] === 'unexpected model reply'),
+      session.frames
+        .some((frame) => frame.type === 'text' && frame.token === 'unexpected model reply'),
     ).toBe(false);
 
-    await actor.handleFrame({
-      type: 'prompt',
-      voicePrompt: 'Hi, thanks for waiting. How can I help you today?',
-    });
+    await session.emitUtterance('Hi, thanks for waiting. How can I help you today?');
 
     expect(actor.isOnRemoteHold()).toBe(false);
     expect(spies.resumed).toBe(1);
-    const restored = frames.map((frame) => JSON.parse(frame) as Record<string, unknown>)
-      .filter((frame) => frame['type'] === 'config');
+    const restored = session.frames
+      .filter((frame) => frame.type === 'config');
     expect(restored[restored.length - 1]).toEqual({
       type: 'config',
       session: { speechTimeout: '2000', turnMinSilence: '300' },
     });
     expect(
-      frames.map((frame) => JSON.parse(frame) as Record<string, unknown>)
-        .some((frame) => frame['type'] === 'text'
-          && String(frame['token']).includes('Thanks for holding')),
+      session.frames
+        .some((frame) => frame.type === 'text'
+          && frame.token.includes('Thanks for holding')),
     ).toBe(true);
     actor.close();
   });

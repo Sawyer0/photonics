@@ -35,6 +35,8 @@ import { TimerScheduler } from '../modules/channel-router/timer-scheduler.js';
 import { WebhookIngestor } from '../modules/channel-router/webhook-ingestor.js';
 import { ShipperNotifier } from '../modules/channel-router/shipper-notifier.js';
 import { CallActor } from '../modules/call-actor/call-actor.js';
+import { ConversationRelayTransport } from '../modules/call-actor/relay-transport.js';
+import { bindRelayVoiceActor } from '../modules/call-actor/relay-voice-actor.js';
 import { EventBus } from '../modules/coordinator/event-bus.js';
 import { OutboxDispatcher } from '../modules/coordinator/outbox-dispatcher.js';
 import { InboundTriageService } from '../modules/inbound-triage/inbound-triage.service.js';
@@ -521,8 +523,16 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         publicBaseUrl: config.PUBLIC_BASE_URL,
         defaultPluginId: 'quote-swarm',
       }),
-    createCounterpartyActor: (binding, sendFrame) =>
-      new CallActor({
+    createCounterpartyActor: (binding, sendFrame) => {
+      const transport = new ConversationRelayTransport({
+        sendFrame,
+        logger,
+        correlation: () => ({
+          campaign_id: binding.checkpoint.campaign_id,
+          target_call_id: binding.checkpoint.target_call_id,
+        }),
+      });
+      const actor = new CallActor({
         campaignId: binding.checkpoint.campaign_id,
         targetCallId: binding.checkpoint.target_call_id,
         targetName: binding.checkpoint.target_name,
@@ -536,11 +546,13 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         llm,
         logger,
         coordinator: coordinatorPort,
-        sendFrame,
+        session: transport,
         eventBus,
         enableFreightExceptionGate: binding.pluginId === 'freight-swarm',
         ...(binding.milestone !== undefined ? { milestone: binding.milestone } : {}),
-      }),
+      });
+      return bindRelayVoiceActor(transport, actor);
+    },
   });
 
   app.addHook('onClose', async () => {

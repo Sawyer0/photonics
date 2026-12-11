@@ -3,12 +3,9 @@ import type { SharedBlackboard } from "@swarm-voice/contracts";
 import { FakeClock } from "../../src/infra/clock.js";
 import { createLogger } from "../../src/infra/logger.js";
 import { CallActor } from "../../src/modules/call-actor/call-actor.js";
-import {
-  RelayOutgoingFrameSchema,
-  type RelayOutgoingFrame,
-} from "../../src/modules/call-actor/relay-protocol.js";
 import type { CoordinatorPort } from "../../src/modules/call-actor/tool-executor.js";
 import { MockLlmGateway } from "../harness/mock-llm-gateway.js";
+import { ScriptedVoiceSession } from "../harness/scripted-voice-session.js";
 
 describe("Invariant 03: Interrupt Truncation", () => {
   it("aborts in-flight LLM stream, stops text frames, and truncates local assistant turn to utteranceUntilInterrupt", async () => {
@@ -41,7 +38,7 @@ describe("Invariant 03: Interrupt Truncation", () => {
       resumeRemoteHold: async () => ({ blackboard: initialBlackboard }),
     };
 
-    const outboundFrames: RelayOutgoingFrame[] = [];
+    const session = new ScriptedVoiceSession();
     const actor = new CallActor({
       campaignId: "camp-inv-03",
       targetCallId: "call-inv-03",
@@ -55,37 +52,27 @@ describe("Invariant 03: Interrupt Truncation", () => {
       logger: createLogger("silent"),
       coordinator,
       initialBlackboard,
-      sendFrame: (payload) => {
-        outboundFrames.push(RelayOutgoingFrameSchema.parse(JSON.parse(payload)));
-      },
+      session,
     });
 
-    await actor.handleFrame({
-      type: "setup",
+    session.emitSetup({
       sessionId: "VX_INV_03",
-      callSid: "CA_INV_03",
-      from: "+15550001111",
-      to: "+15550002222",
     });
 
     actor.onAmdHumanDetected();
 
     // Clear initial hints & disclosure frames
-    outboundFrames.length = 0;
+    session.frames.length = 0;
 
     // Trigger streaming LLM turn
-    const promptPromise = actor.handleFrame({
-      type: "prompt",
-      voicePrompt: "What times do you have available?",
-      last: true,
-    });
+    const promptPromise = session.emitUtterance("What times do you have available?");
 
     // Yield microtasks so the first chunk is emitted while the stream is still in-flight
     await Promise.resolve();
     await Promise.resolve();
 
-    const textFramesBeforeInterrupt = outboundFrames.filter(
-      (f): f is Extract<RelayOutgoingFrame, { type: "text" }> => f.type === "text",
+    const textFramesBeforeInterrupt = session.frames.filter(
+      (f) => f.type === "text",
     );
     expect(textFramesBeforeInterrupt.length).toBeGreaterThanOrEqual(1);
     for (const frame of textFramesBeforeInterrupt) {
@@ -95,10 +82,7 @@ describe("Invariant 03: Interrupt Truncation", () => {
 
     // Send interrupt mid-stream
     const utteranceUntilInterrupt = "We have an";
-    await actor.handleFrame({
-      type: "interrupt",
-      utteranceUntilInterrupt,
-    });
+    session.emitInterrupt(utteranceUntilInterrupt);
 
     await promptPromise;
 
@@ -106,8 +90,8 @@ describe("Invariant 03: Interrupt Truncation", () => {
     expect(llm.lastStreamSignal?.aborted).toBe(true);
 
     // 2. No further text frames emitted after interrupt
-    const textFramesAfterInterrupt = outboundFrames.filter(
-      (f): f is Extract<RelayOutgoingFrame, { type: "text" }> => f.type === "text",
+    const textFramesAfterInterrupt = session.frames.filter(
+      (f) => f.type === "text",
     );
     expect(textFramesAfterInterrupt.length).toBeLessThan(4);
 
