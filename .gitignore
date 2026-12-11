@@ -1,6 +1,7 @@
 # Documentation, agent instruction files, and OpenSpec artifacts
 docs/
 AGENTS.md
+openwiki/
 **/AGENTS.md
 agent.md
 **/agent.md
