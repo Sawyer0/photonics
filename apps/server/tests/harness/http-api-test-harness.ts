@@ -25,6 +25,7 @@ export interface HttpApiTestServer {
 
 export async function setupServer(options: {
   readonly voiceLaunchService?: VoiceLaunchService;
+  readonly env?: Readonly<Record<string, string>>;
 } = {}): Promise<HttpApiTestServer> {
   const harness = await createTestHarness();
   const config = loadConfig({
@@ -37,6 +38,7 @@ export async function setupServer(options: {
     TWILIO_AUTH_TOKEN: 'test-twilio-auth-token',
     TWILIO_FROM_NUMBER: '+15550000001',
     LLM_PROVIDER: 'mock',
+    ...(options.env ?? {}),
   });
 
   const pluginRegistry = new PluginRegistry();
