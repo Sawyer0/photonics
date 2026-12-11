@@ -169,6 +169,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     twilioGateway,
     publicBaseUrl: config.PUBLIC_BASE_URL,
     twilioFromNumber: twilioConfig.fromNumber,
+    twilioNumberPool: config.twilioNumberPoolList,
     policyGate,
     pluginRegistry,
   });
@@ -354,6 +355,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         businessCallSid: row?.twilio_call_sid ?? '',
         userPhone,
         allowHoldAndCallUser: userPhone !== null,
+        smsFallback: spec.hitl_policy.sms_fallback,
         warmTransfer: spec.plugin_id === 'freight-swarm',
         driverName: row?.target_name ?? 'the driver',
         ...(typeof loadId === 'string' ? { loadId } : {}),

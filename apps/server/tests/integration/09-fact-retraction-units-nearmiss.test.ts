@@ -30,9 +30,7 @@ function makeSpec(params: {
     ranking_rules: [...(params.rankings ?? [])],
     extract_fields: [...(params.extractFields ?? [])],
     hitl_policy: {
-      ring_timeout_ms: 14_000,
-      coalesce_window_ms: 2_000,
-      sms_fallback: false,
+      ring_timeout_ms: 14_000,sms_fallback: false,
       user_phone: '+15559990000',
     },
     targets: [...(params.targets ?? [

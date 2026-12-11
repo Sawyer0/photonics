@@ -10,6 +10,7 @@ import { toUtcIso } from "../../infra/clock.js";
 import { PolicyViolationError } from "../../infra/errors.js";
 import type { RouteKind } from "../../infra/db/repositories/routing.repo.js";
 import { buildSharedBlackboard } from "./blackboard-builder.js";
+import { selectStickyCallerId } from "./caller-id-selection.js";
 import { CampaignEventStore } from "./campaign-event-store.js";
 import type { DialTargetsParams } from "./target-dialer.js";
 import type { SwarmCoordinatorDeps } from "./coordinator-types.js";
@@ -30,6 +31,7 @@ type CampaignCreationDeps = Pick<
   | "twilioGateway"
   | "publicBaseUrl"
   | "twilioFromNumber"
+  | "twilioNumberPool"
   | "policyGate"
   | "pluginRegistry"
 > & {
@@ -51,7 +53,21 @@ export class CampaignCreation {
     idempotencyInput?: unknown,
     pinHash?: string,
   ): Promise<SharedBlackboard> {
-    const validatedSpec = CampaignSpecSchema.parse(spec);
+    const parsedSpec = CampaignSpecSchema.parse(spec);
+    const stickyCallerId =
+      parsedSpec.twilio_from_number === undefined
+        ? selectStickyCallerId(
+            this.deps.twilioNumberPool ?? [],
+            parsedSpec.campaign_id,
+          )
+        : undefined;
+    const validatedSpec: CampaignSpec =
+      stickyCallerId === undefined
+        ? parsedSpec
+        : CampaignSpecSchema.parse({
+            ...parsedSpec,
+            twilio_from_number: stickyCallerId,
+          });
     return this.deps.commandProcessor.execute(
       {
         campaignId: validatedSpec.campaign_id,

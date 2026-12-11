@@ -64,6 +64,7 @@ export function createInMemoryHitlDialRepo(): InMemoryHitlDialState {
         load_id: params.loadId ?? null,
         reason: params.reason,
         user_call_sid: existing?.user_call_sid ?? null,
+        sms_fallback: params.smsFallback ? 1 : 0,
         created_at: existing?.created_at ?? params.nowIso,
         updated_at: params.nowIso,
       });

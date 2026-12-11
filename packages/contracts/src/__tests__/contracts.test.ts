@@ -24,7 +24,7 @@ describe('CampaignSpecSchema', () => {
       stt_hints: ['towing', 'flatbed', 'quote'],
       hard_constraints: [{ field: 'price_cents', operator: 'lte', value: 15000, unit: 'cents' }],
       ranking_rules: [{ field: 'price_cents', direction: 'asc', weight: 1 }],
-      hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },
+      hitl_policy: { ring_timeout_ms: 14000, sms_fallback: true },
       targets: [{ id: 't1', name: 'Acme Tow', phone: '+15551234567' }],
     });
 

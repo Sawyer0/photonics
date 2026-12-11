@@ -37,7 +37,7 @@ describe("Invariant 05: Webhook and timer idempotency", () => {
         commit_authority: "AUTO_COMMIT",
         hard_constraints: [],
         ranking_rules: [],
-        hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },
+        hitl_policy: { ring_timeout_ms: 14000, sms_fallback: true },
         targets: [
           { id: "t1", name: "Garage", phone: "+15550002221" },
           { id: "t2", name: "Tire Shop", phone: "+15550002222" },

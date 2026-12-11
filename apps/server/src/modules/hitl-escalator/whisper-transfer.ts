@@ -17,6 +17,8 @@ export interface WhisperPayload {
   readonly driverName: string;
   readonly loadId?: string;
   readonly reason: string;
+  /** Mirrors hitl_policy.sms_fallback; false suppresses every HITL text. */
+  readonly smsFallback: boolean;
 }
 
 export interface WhisperTransferDeps {
@@ -81,6 +83,7 @@ export class WhisperTransfer {
         driverName: payload.driverName,
         ...(payload.loadId !== undefined ? { loadId: payload.loadId } : {}),
         reason: payload.reason,
+        smsFallback: payload.smsFallback,
         nowIso,
       }),
     );
@@ -121,6 +124,7 @@ export class WhisperTransfer {
       userPhone: row.user_phone,
       driverName: row.driver_name,
       reason: row.reason,
+      smsFallback: !(row.sms_fallback === false || row.sms_fallback === 0),
       ...(row.load_id !== null ? { loadId: row.load_id } : {}),
     };
     this.payloads.set(escalationId, payload);
@@ -182,16 +186,18 @@ export class WhisperTransfer {
       if (userCallSid !== undefined) {
         await this.deps.twilio.cancelCall(userCallSid).catch(() => undefined);
       }
-      await this.deps.twilio
-        .sendSms({
-          to: payload.userPhone,
-          from: this.deps.fromNumber,
-          body:
-            `Freight RED alert on Load ${payload.loadId ?? 'unknown'}: ` +
-            `${payload.reason}. You declined the call; the driver was told you ` +
-            'will call back.',
-        })
-        .catch(() => undefined);
+      if (payload.smsFallback) {
+        await this.deps.twilio
+          .sendSms({
+            to: payload.userPhone,
+            from: this.deps.fromNumber,
+            body:
+              `Freight RED alert on Load ${payload.loadId ?? 'unknown'}: ` +
+              `${payload.reason}. You declined the call; the driver was told you ` +
+              'will call back.',
+          })
+          .catch(() => undefined);
+      }
       await this.deps.twilio
         .setParticipantHold({
           conferenceSid: payload.conferenceSid,
@@ -225,6 +231,7 @@ export class WhisperTransfer {
     readonly userPhone?: string;
     readonly waitingLegs: readonly WaitingLeg[];
     readonly loadId?: string;
+    readonly smsFallback?: boolean;
   }): Promise<void> {
     await this.deps.db.transaction((tx) =>
       this.deps.hitlDialRepo.releaseUserPhoneLeaseByCampaign(
@@ -233,7 +240,7 @@ export class WhisperTransfer {
       ),
     );
     const userPhone = params.userPhone;
-    if (userPhone !== undefined) {
+    if (userPhone !== undefined && params.smsFallback !== false) {
       await this.deps.twilio
         .sendSms({
           to: userPhone,

@@ -10,7 +10,7 @@ const SPEC: CampaignSpec = {
   commit_authority: "AUTO_COMMIT",
   hard_constraints: [{ field: "price", operator: "lte", value: 200 }],
   ranking_rules: [{ field: "price", direction: "asc", weight: 1 }],
-  hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },
+  hitl_policy: { ring_timeout_ms: 14000, sms_fallback: true },
   targets: [
     { id: "t1", name: "Clinic A", phone: "+14155550101" },
     { id: "t2", name: "Clinic B", phone: "+14155550102" },

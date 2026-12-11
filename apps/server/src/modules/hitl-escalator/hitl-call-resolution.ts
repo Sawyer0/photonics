@@ -178,6 +178,7 @@ export class HitlCallResolution {
       await this.whisper.handleRingTimeout({
         campaignId,
         waitingLegs: state.waitingLegs,
+        smsFallback: parsedSpec.data.hitl_policy.sms_fallback,
         ...(userPhone !== undefined ? { userPhone } : {}),
         ...(typeof loadId === 'string' ? { loadId } : {}),
       });

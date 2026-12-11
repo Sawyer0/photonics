@@ -52,6 +52,20 @@ describe('HitlEscalatorService', () => {
       { campaignId: 'camp_1', facts: { deposit_approved: true } },
     ]);
     expect(twilio.calls.cancelCall).toEqual(['CA_USER_1']);
+
+    // The active dial ended, so coalescing ends too: a new escalation dials.
+    const third = await service.escalate({
+      campaignId: 'camp_1',
+      targetCallId: 'call_3',
+      conferenceSid: 'CF_3',
+      businessCallSid: 'CA_3',
+      missingFactKeys: ['deposit_approved'],
+      questionForUser: 'Approve $500 deposit?',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+    });
+    expect(third.status).toBe('DIALING_USER');
+    expect(twilio.calls.dialUserHitl).toBe(2);
   });
 
   it('skips voice dial and SMS when user_phone is null', async () => {    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
@@ -131,10 +145,12 @@ describe('HitlEscalatorService', () => {
       allowHoldAndCallUser: true,
       warmTransfer: true,
       loadId: '2048',
+      smsFallback: false,
     });
 
     const after = createHitlService(clock, dependencies, twilio, coordinator);
     expect((await after.getWhisperPayload(result.escalationId))?.loadId).toBe('2048');
+    expect((await after.getWhisperPayload(result.escalationId))?.smsFallback).toBe(false);
     expect(await after.acceptWhisper(result.escalationId)).toBe('CF_RESTART');
   });
 
@@ -216,5 +232,75 @@ describe('HitlEscalatorService', () => {
     expect(twilio.calls.sendSms).toHaveLength(1);
     expect(twilio.calls.sendSms[0]?.to).toBe('+15559990000');
     expect(twilio.calls.sendSms[0]?.body).toContain('Load 1042');
+  });
+
+  it('suppresses the busy-mutex SMS when smsFallback is false', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const twilio = createMockTwilio();
+    const dependencies = createInMemoryHitlDeps();
+    const coordinator = createMockCoordinator();
+    const service = createHitlService(clock, dependencies, twilio, coordinator);
+
+    await service.escalate({
+      campaignId: 'camp_busy_a',
+      targetCallId: 'call_a',
+      conferenceSid: 'CF_A',
+      businessCallSid: 'CA_A',
+      missingFactKeys: ['breakdown'],
+      questionForUser: 'Driver A breakdown',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+    });
+    const second = await service.escalate({
+      campaignId: 'camp_busy_b',
+      targetCallId: 'call_b',
+      conferenceSid: 'CF_B',
+      businessCallSid: 'CA_B',
+      missingFactKeys: ['detention'],
+      questionForUser: 'Driver B detention',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+      smsFallback: false,
+    });
+
+    expect(second.status).toBe('BUSY_SMS_FALLBACK');
+    expect(twilio.calls.sendSms).toHaveLength(0);
+  });
+
+  it('suppresses the timeout SMS when the campaign disables sms_fallback', async () => {
+    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+    const twilio = createMockTwilio();
+    const dependencies = createInMemoryHitlDeps({
+      specJson: JSON.stringify({
+        campaign_id: 'camp_no_sms',
+        plugin_id: 'freight-swarm',
+        goal: 'Check in',
+        hard_constraints: [],
+        ranking_rules: [],
+        hitl_policy: { user_phone: '+15559990000', sms_fallback: false },
+        targets: [
+          { id: 'driver_1', name: 'Driver Mike', phone: '+15551234567' },
+        ],
+      }),
+    });
+    const coordinator = createMockCoordinator();
+    const service = createHitlService(clock, dependencies, twilio, coordinator);
+
+    await service.escalate({
+      campaignId: 'camp_no_sms',
+      targetCallId: 'call_no_sms',
+      conferenceSid: 'CF_NO_SMS',
+      businessCallSid: 'CA_NO_SMS',
+      missingFactKeys: ['breakdown'],
+      questionForUser: 'Driver reported breakdown',
+      userPhone: '+15559990000',
+      allowHoldAndCallUser: true,
+      warmTransfer: true,
+    });
+
+    clock.advanceByMs(14_000);
+    await service.checkRingTimeout('camp_no_sms');
+
+    expect(twilio.calls.sendSms).toHaveLength(0);
   });
 });

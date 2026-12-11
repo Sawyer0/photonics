@@ -32,7 +32,7 @@ describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
         commit_authority: "AUTO_COMMIT",
         hard_constraints: [],
         ranking_rules: [],
-        hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },
+        hitl_policy: { ring_timeout_ms: 14000, sms_fallback: true },
         targets: [
           { id: "t1", name: "Shop A", phone: "+15550002221" },
           { id: "t2", name: "Shop B", phone: "+15550002222" },

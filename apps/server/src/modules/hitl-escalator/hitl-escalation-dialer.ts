@@ -142,6 +142,7 @@ export class HitlEscalationDialer {
       userPhone,
       driverName: request.driverName ?? 'the driver',
       reason: request.questionForUser,
+      smsFallback: request.smsFallback !== false,
       ...(request.loadId !== undefined ? { loadId: request.loadId } : {}),
     };
     if (!await this.whisper.reserveUserPhone(whisperPayload)) {
@@ -153,13 +154,15 @@ export class HitlEscalationDialer {
         });
         await this.hitlRepo.markSmsSent(tx, escalation.escalation_id, nowIso);
       });
-      await this.twilio.sendSms({
-        to: userPhone,
-        from: this.fromNumber,
-        body:
-          'Freight RED alert: another broker call is active. We could not ' +
-          'reach you by phone. Please check the dispatch board.',
-      });
+      if (request.smsFallback !== false) {
+        await this.twilio.sendSms({
+          to: userPhone,
+          from: this.fromNumber,
+          body:
+            'Freight RED alert: another broker call is active. We could not ' +
+            'reach you by phone. Please check the dispatch board.',
+        });
+      }
       await this.coordinator.emitEvent(buildHitlEscalatedEvent({
         campaignId: request.campaignId,
         targetCallId: request.targetCallId,

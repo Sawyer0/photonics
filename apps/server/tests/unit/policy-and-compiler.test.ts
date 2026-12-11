@@ -28,9 +28,7 @@ function makeValidSpec(overrides: Partial<CampaignSpec> = {}): CampaignSpec {
     hard_constraints: [{ field: 'price_cents', operator: 'lte', value: 40_000 }],
     ranking_rules: [{ field: 'price_cents', direction: 'asc', weight: 1 }],
     hitl_policy: {
-      ring_timeout_ms: 14_000,
-      coalesce_window_ms: 2_000,
-      sms_fallback: true,
+      ring_timeout_ms: 14_000,sms_fallback: true,
     },
     targets: [
       {

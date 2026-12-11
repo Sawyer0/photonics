@@ -26,6 +26,8 @@ export interface HitlEscalationRequest {
   readonly questionForUser: string;
   readonly userPhone: string | null;
   readonly allowHoldAndCallUser: boolean;
+  /** When false, no HITL SMS is sent (busy, decline, or timeout). */
+  readonly smsFallback?: boolean;
   /** Dials the broker whisper `<Gather>` flow instead of `/twiml/hitl`. */
   readonly warmTransfer?: boolean;
   readonly driverName?: string;

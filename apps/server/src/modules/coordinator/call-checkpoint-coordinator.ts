@@ -66,6 +66,7 @@ export class CallCheckpointCoordinator {
       ) {
         return;
       }
+      const fallbackFromNumber = this.deps.twilioFromNumber;
       const campaign = await this.deps.db.transaction(async (tx) => {
         const row = await this.deps.campaignStateStore.requireCampaignRow(
           tx,
@@ -113,6 +114,7 @@ export class CallCheckpointCoordinator {
               this.deps.campaignExpireSec * 1000,
           ),
           pluginId: spec.plugin_id,
+          fromNumber: spec.twilio_from_number ?? fallbackFromNumber,
         };
       });
       if (campaign === undefined) {
@@ -123,7 +125,7 @@ export class CallCheckpointCoordinator {
         targets: campaign.targets,
         twilioGateway: this.deps.twilioGateway,
         publicBaseUrl: this.deps.publicBaseUrl,
-        fromNumber: this.deps.twilioFromNumber,
+        fromNumber: campaign.fromNumber,
         expiresAtIso: campaign.expiresAtIso,
         pluginId: campaign.pluginId,
       });

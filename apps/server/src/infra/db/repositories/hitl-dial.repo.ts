@@ -20,6 +20,7 @@ export interface WhisperContextRow extends Record<string, unknown> {
   readonly load_id: string | null;
   readonly reason: string;
   readonly user_call_sid: string | null;
+  readonly sms_fallback: boolean | number;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -42,6 +43,7 @@ export interface SaveWhisperContextParams {
   readonly driverName: string;
   readonly loadId?: string;
   readonly reason: string;
+  readonly smsFallback: boolean;
   readonly nowIso: string;
 }
 
@@ -105,8 +107,8 @@ export class HitlDialRepo {
       `INSERT INTO hitl_whisper_context (
         escalation_id, campaign_id, target_call_id, conference_sid,
         business_call_sid, user_phone, driver_name, load_id, reason,
-        user_call_sid, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $10)
+        user_call_sid, sms_fallback, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, $11)
       ON CONFLICT (escalation_id) DO UPDATE SET
         campaign_id = excluded.campaign_id,
         target_call_id = excluded.target_call_id,
@@ -116,6 +118,7 @@ export class HitlDialRepo {
         driver_name = excluded.driver_name,
         load_id = excluded.load_id,
         reason = excluded.reason,
+        sms_fallback = excluded.sms_fallback,
         updated_at = excluded.updated_at`,
       [
         params.escalationId,
@@ -127,6 +130,7 @@ export class HitlDialRepo {
         params.driverName,
         params.loadId ?? null,
         params.reason,
+        params.smsFallback,
         params.nowIso,
       ],
     );

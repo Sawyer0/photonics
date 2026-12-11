@@ -18,9 +18,7 @@ function makeSpec(userPhone?: string): CampaignSpec {
     hard_constraints: [],
     ranking_rules: [],
     hitl_policy: {
-      ring_timeout_ms: 14_000,
-      coalesce_window_ms: 2_000,
-      sms_fallback: false,
+      ring_timeout_ms: 14_000,sms_fallback: false,
       ...(userPhone !== undefined ? { user_phone: userPhone } : {}),
     },
     targets: [{ id: 't1', name: 'Alpha', phone: '+14155550101' }],

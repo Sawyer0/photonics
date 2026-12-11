@@ -24,7 +24,7 @@ describe('StateReplayer hardening events', () => {
       goal: 'Book haircut',
       hard_constraints: [],
       ranking_rules: [],
-      hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: true },
+      hitl_policy: { ring_timeout_ms: 14000, sms_fallback: true },
       targets: [{ id: 't1', name: 'Salon A', phone: '+15550001111' }],
       max_concurrency: 5,
       fan_in_mode: 'FIRST_MATCH',

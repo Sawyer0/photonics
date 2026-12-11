@@ -23,9 +23,7 @@ describe('server bootstrap composition', () => {
         hard_constraints: [],
         ranking_rules: [],
         hitl_policy: {
-          ring_timeout_ms: 14000,
-          coalesce_window_ms: 2000,
-          sms_fallback: true,
+          ring_timeout_ms: 14000,sms_fallback: true,
         },
         targets: [{ id: 'target_1', name: 'Shop', phone: '+15550001111' }],
         max_concurrency: 1,
@@ -56,6 +54,12 @@ describe('server bootstrap composition', () => {
     expect(() =>
       loadConfig({ SWARM_API_KEY: 'test-key', OPENAI_BASE_URL: 'not-a-url' }),
     ).toThrow(/OPENAI_BASE_URL/u);
+  });
+
+  it('rejects a non-E.164 number in the caller-ID pool', () => {
+    expect(() =>
+      loadConfig({ SWARM_API_KEY: 'test-key', TWILIO_NUMBER_POOL: '555-1234' }),
+    ).toThrow(/TWILIO_NUMBER_POOL/u);
   });
 
   it('rejects startup when required Twilio credentials are missing', async () => {

@@ -16,9 +16,7 @@ function makeCampaignSpec(): CampaignSpec {
     hard_constraints: [{ field: "price_per_person", operator: "lte", value: 40 }],
     ranking_rules: [{ field: "price_per_person", direction: "asc", weight: 1 }],
     hitl_policy: {
-      ring_timeout_ms: 14_000,
-      coalesce_window_ms: 300,
-      sms_fallback: true,
+      ring_timeout_ms: 14_000,sms_fallback: true,
       user_phone: "+15550009999",
     },
     targets: [

@@ -41,6 +41,7 @@ export interface SwarmCoordinatorDeps {
   readonly twilioGateway?: TwilioGateway;
   readonly publicBaseUrl?: string;
   readonly twilioFromNumber?: string;
+  readonly twilioNumberPool?: readonly string[];
   readonly policyGate?: PolicyGateService;
   readonly pluginRegistry?: PluginRegistry;
   readonly rankCandidates?: (candidates: readonly BestCandidate[]) => readonly BestCandidate[];

@@ -23,9 +23,7 @@ describe("durable coordination end-to-end", () => {
       hard_constraints: [],
       ranking_rules: [],
       hitl_policy: {
-        ring_timeout_ms: 14000,
-        coalesce_window_ms: 2000,
-        sms_fallback: true,
+        ring_timeout_ms: 14000,sms_fallback: true,
         user_phone: "+15559990000",
       },
       fan_in_mode: "FIRST_MATCH" as const,

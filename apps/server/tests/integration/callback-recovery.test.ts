@@ -18,9 +18,7 @@ function makeSpec(campaignId: string, goal: string): CampaignSpec {
     hard_constraints: [],
     ranking_rules: [],
     hitl_policy: {
-      ring_timeout_ms: 14_000,
-      coalesce_window_ms: 2_000,
-      sms_fallback: false,
+      ring_timeout_ms: 14_000,sms_fallback: false,
     },
     targets: [{ id: 't1', name: 'Bay Auto', phone: '+14155550101' }],
     max_concurrency: 1,

@@ -80,7 +80,6 @@ describe('applyCoordinatorEvent', () => {
           ranking_rules: [],
           hitl_policy: {
             ring_timeout_ms: 14_000,
-            coalesce_window_ms: 5_000,
             sms_fallback: true,
           },
           max_concurrency: 3,

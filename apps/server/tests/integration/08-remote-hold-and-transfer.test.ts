@@ -25,7 +25,7 @@ function makeSpec(): Parameters<TestHarness['coordinator']['createCampaign']>[0]
     commit_authority: 'AUTO_COMMIT',
     hard_constraints: [],
     ranking_rules: [],
-    hitl_policy: { ring_timeout_ms: 14_000, coalesce_window_ms: 2_000, sms_fallback: false },
+    hitl_policy: { ring_timeout_ms: 14_000, sms_fallback: false },
     targets: [{ id: 't1', name: 'Bay Auto', phone: '+14155550101' }],
     max_concurrency: 1,
   };

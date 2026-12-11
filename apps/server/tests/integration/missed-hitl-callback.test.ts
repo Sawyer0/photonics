@@ -35,7 +35,7 @@ describe("Integration: Missed HITL callback flow", () => {
         commit_authority: "AUTO_COMMIT",
         hard_constraints: [],
         ranking_rules: [],
-        hitl_policy: { ring_timeout_ms: 14000, coalesce_window_ms: 2000, sms_fallback: false },
+        hitl_policy: { ring_timeout_ms: 14000, sms_fallback: false },
         targets: [{ id: "t1", name: "AutoZone", phone: "+15550002221" }],
         max_concurrency: 1,
       });

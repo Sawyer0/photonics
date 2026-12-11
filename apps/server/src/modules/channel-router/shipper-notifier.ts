@@ -90,7 +90,7 @@ export class ShipperNotifier {
       return;
     }
     const shipperPhone = resolveShipperPhone(spec);
-    const from = this.deps.fromNumber ?? spec.twilio_from_number;
+    const from = spec.twilio_from_number ?? this.deps.fromNumber;
     if (shipperPhone === undefined || from === undefined) {
       this.deps.logger.warn(
         {

@@ -101,7 +101,6 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
         ? {
             hitl_policy: {
               ring_timeout_ms: 14_000,
-              coalesce_window_ms: 5_000,
               sms_fallback: true,
               user_phone: trimmedUserPhone,
             },
