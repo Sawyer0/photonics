@@ -6,16 +6,23 @@ export interface VoiceTransportSelectionInput {
   readonly mediaStreamsEnabled: boolean;
   readonly spec: CampaignSpec | undefined;
   readonly targetCallId: string | undefined;
+  readonly actorMode?: 'COUNTERPARTY' | 'USER_HITL' | 'INBOUND_TRIAGE';
 }
 
 /**
  * ConversationRelay stays the default. Media Streams is used only when the
- * feature flag is on and the target explicitly opts in via metadata.
+ * feature flag is on, the call is not inbound triage, and the target
+ * explicitly opts in via metadata.
  */
 export function selectVoiceTransport(
   input: VoiceTransportSelectionInput,
 ): VoiceTransportKind {
-  if (!input.mediaStreamsEnabled || input.spec === undefined || input.targetCallId === undefined) {
+  if (
+    !input.mediaStreamsEnabled ||
+    input.actorMode === 'INBOUND_TRIAGE' ||
+    input.spec === undefined ||
+    input.targetCallId === undefined
+  ) {
     return 'conversation_relay';
   }
   const target = input.spec.targets.find((entry) => entry.id === input.targetCallId);

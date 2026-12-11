@@ -75,4 +75,13 @@ describe('selectVoiceTransport', () => {
       targetCallId: 'camp-1:missing',
     })).toBe('conversation_relay');
   });
+
+  it('keeps inbound triage on ConversationRelay even when the flag is on', () => {
+    expect(selectVoiceTransport({
+      mediaStreamsEnabled: true,
+      spec: specWithTransport('media_streams'),
+      targetCallId: 'camp-1:t1',
+      actorMode: 'INBOUND_TRIAGE',
+    })).toBe('conversation_relay');
+  });
 });

@@ -175,6 +175,7 @@ export class InboundRouter {
       mediaStreamsEnabled: this.mediaStreamsEnabled,
       spec,
       targetCallId: counterparty.target_call_id,
+      actorMode: 'COUNTERPARTY',
     });
     const twiml = transport === 'media_streams'
       ? buildMediaStreamsTwiml({
