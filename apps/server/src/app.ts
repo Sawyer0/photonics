@@ -29,6 +29,7 @@ import { registerSwarmsRoutes } from './api/http/swarms.routes.js';
 import { UserEndpointRepo } from './infra/db/repositories/user-endpoint.repo.js';
 import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.js';
 import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
+import { registerUserEndpointRoutes } from './api/http/user-endpoint.routes.js';
 import { registerSimDriverRoutes } from './api/sim-driver.routes.js';
 import {
   attachConversationRelayWs,
@@ -133,6 +134,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const wsTicketStore = new WsTicketStore({ clock: options.clock });
 
   registerHealthRoutes(app, { db: options.db });
+  registerUserEndpointRoutes(app, {
+    swarmApiKey: options.config.SWARM_API_KEY,
+    db: options.db,
+    clock: options.clock,
+    userEndpointRepo: new UserEndpointRepo(),
+  });
   registerSwarmsRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,
     db: options.db,

@@ -122,4 +122,16 @@ export class UserEndpointRepo {
       [userKey],
     );
   }
+
+  /** The explicitly preferred endpoint id, or null when none is recorded. */
+  public async findPrimaryEndpointId(
+    tx: DbTransaction,
+    userKey: string,
+  ): Promise<string | null> {
+    const rows = await tx.query<{ primary_endpoint_id: string }>(
+      `SELECT primary_endpoint_id FROM user_endpoint_preferences WHERE user_key = $1`,
+      [userKey],
+    );
+    return rows[0]?.primary_endpoint_id ?? null;
+  }
 }
