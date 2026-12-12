@@ -1,15 +1,19 @@
 import type { CoordinatorEvent, SharedBlackboard } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
-import type { IdempotencyRepo } from '../../infra/db/repositories/idempotency.repo.js';
+import {
+  DispatcherHandoffRepo,
+  UNRESOLVED_HANDOFF_STATUSES,
+} from '../../infra/db/repositories/dispatcher-handoff.repo.js';
 import type { Logger } from '../../infra/logger.js';
-import type { CallSnapshot, TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import {
   buildHandoffAttemptedEvent,
   buildHandoffResolvedEvent,
   type DispatcherOutcome,
 } from './handoff-events.js';
-import { buildHandoffPayload, type HandoffMode } from './handoff-payload.js';
+import { buildHandoffPayload, type HandoffMode, type HandoffPayload } from './handoff-payload.js';
+import { reconcileRedirect } from './handoff-reconciliation.js';
 import { buildStudioHandoffRedirect } from './studio-handoff-twiml.js';
 
 export interface HandoffCoordinatorPort {
@@ -25,7 +29,7 @@ export interface HandoffCoordinatorPort {
 export interface DispatcherHandoffDeps {
   readonly clock: Clock;
   readonly db: DbClient;
-  readonly idempotencyRepo: IdempotencyRepo;
+  readonly handoffRepo: DispatcherHandoffRepo;
   readonly twilio: TwilioGateway;
   readonly coordinator: HandoffCoordinatorPort;
   readonly logger: Logger;
@@ -55,7 +59,8 @@ export type HandoffAttemptResult =
         | 'NOT_CONFIGURED'
         | 'NO_LIVE_CALL'
         | 'ALREADY_ATTEMPTED'
-        | 'REDIRECT_FAILED';
+        | 'REDIRECT_FAILED'
+        | 'REDIRECT_UNCERTAIN';
       readonly handoffId?: string;
     };
 
@@ -66,18 +71,10 @@ export interface HandoffOutcomeRequest {
   readonly dispatcherOutcome: DispatcherOutcome;
 }
 
-/** A call in one of these states cannot have accepted a new redirect. */
-const TERMINAL_CALL_STATUSES: ReadonlySet<string> = new Set([
-  'completed',
-  'canceled',
-  'failed',
-  'busy',
-  'no-answer',
-]);
-
 /**
- * Owns the dispatcher handoff attempt: one idempotent redirect of the live
- * business call into the Studio Flow, followed by an outcome callback.
+ * Owns the dispatcher handoff attempt: one redirect of the live business call
+ * into the Studio Flow, durably recorded so a retry can never ring twice. An
+ * ambiguous redirect stays UNCERTAIN until the dispatcher callback resolves it.
  */
 export class DispatcherHandoff {
   private readonly deps: DispatcherHandoffDeps;
@@ -94,7 +91,6 @@ export class DispatcherHandoff {
     if (request.businessCallSid.length === 0) {
       return { attempted: false, reason: 'NO_LIVE_CALL' };
     }
-
     const payload = buildHandoffPayload({
       campaignId: request.campaignId,
       targetCallId: request.targetCallId,
@@ -106,14 +102,17 @@ export class DispatcherHandoff {
       ...(request.summary !== undefined ? { summary: request.summary } : {}),
     });
     const nowIso = this.deps.clock.now().toISOString();
-    const claimKey = `dispatcher_handoff:${payload.handoffId}`;
     const claimed = await this.deps.db.transaction((tx) =>
-      this.deps.idempotencyRepo.tryClaim(
-        tx,
-        claimKey,
-        'dispatcher_handoff',
+      this.deps.handoffRepo.claimOrRetry(tx, {
+        handoffId: payload.handoffId,
+        campaignId: request.campaignId,
+        targetCallId: request.targetCallId,
+        businessCallSid: request.businessCallSid,
+        escalationReason: request.escalationReason,
+        mode: this.deps.mode,
+        payloadJson: JSON.stringify(request),
         nowIso,
-      ),
+      }),
     );
     if (!claimed) {
       this.deps.logger.info(
@@ -145,32 +144,16 @@ export class DispatcherHandoff {
         twiml,
       });
     } catch (error: unknown) {
-      // Only free the claim when the provider proves the redirect did not
-      // land; otherwise a retry could ring the dispatcher twice.
-      const released = await this.reconcileAndRelease(
-        claimKey,
-        request.businessCallSid,
+      return this.handleRedirectFailure({
+        request,
+        payload,
         attemptStartedMs,
-      );
-      await this.emitSafely(buildHandoffAttemptedEvent(payload, 'FAILED', nowIso));
-      this.deps.logger.warn(
-        {
-          event: 'dispatcher_handoff_redirect_failed',
-          campaign_id: request.campaignId,
-          target_call_id: request.targetCallId,
-          handoff_id: payload.handoffId,
-          claim_released: released,
-          err: error,
-        },
-        'Failed to redirect the call into the dispatcher flow',
-      );
-      return {
-        attempted: false,
-        reason: 'REDIRECT_FAILED',
-        handoffId: payload.handoffId,
-      };
+        nowIso,
+        error,
+      });
     }
 
+    await this.markStatus(payload.handoffId, 'REDIRECTED', nowIso);
     await this.emitSafely(buildHandoffAttemptedEvent(payload, 'REDIRECTED', nowIso));
     this.deps.logger.info(
       {
@@ -190,15 +173,15 @@ export class DispatcherHandoff {
    */
   public async recordOutcome(request: HandoffOutcomeRequest): Promise<boolean> {
     const nowIso = this.deps.clock.now().toISOString();
-    const claimed = await this.deps.db.transaction((tx) =>
-      this.deps.idempotencyRepo.tryClaim(
-        tx,
-        `dispatcher_handoff_outcome:${request.handoffId}:${request.dispatcherOutcome}`,
-        'dispatcher_handoff_outcome',
+    const resolved = await this.deps.db.transaction((tx) =>
+      this.deps.handoffRepo.markStatus(tx, {
+        handoffId: request.handoffId,
+        from: UNRESOLVED_HANDOFF_STATUSES,
+        to: request.dispatcherOutcome,
         nowIso,
-      ),
+      }),
     );
-    if (!claimed) {
+    if (!resolved) {
       return false;
     }
 
@@ -236,52 +219,60 @@ export class DispatcherHandoff {
     return true;
   }
 
-  /**
-   * Reconciles an ambiguous redirect failure against the provider. The claim
-   * is released only when the call is terminal or provably untouched since the
-   * attempt began; anything else stays claimed (fail closed).
-   */
-  private async reconcileAndRelease(
-    claimKey: string,
-    callSid: string,
-    attemptStartedMs: number,
-  ): Promise<boolean> {
-    const fetchCall = this.deps.twilio.fetchCall;
-    if (fetchCall === undefined) {
-      this.deps.logger.warn(
-        { event: 'handoff_reconcile_unavailable', call_sid: callSid },
-        'Twilio gateway cannot reconcile the call; keeping the handoff claim',
-      );
-      return false;
-    }
-    let snapshot: CallSnapshot;
-    try {
-      snapshot = await fetchCall.call(this.deps.twilio, callSid);
-    } catch (error: unknown) {
-      this.deps.logger.warn(
-        { event: 'handoff_reconcile_failed', call_sid: callSid, err: error },
-        'Could not read the call; keeping the handoff claim',
-      );
-      return false;
-    }
-    const terminal = TERMINAL_CALL_STATUSES.has(snapshot.status);
-    const untouched =
-      snapshot.updatedAtMs !== undefined && snapshot.updatedAtMs <= attemptStartedMs;
-    if (!terminal && !untouched) {
-      this.deps.logger.warn(
-        {
-          event: 'handoff_reconcile_uncertain',
-          call_sid: callSid,
-          call_status: snapshot.status,
-        },
-        'Redirect may have landed; keeping the handoff claim',
-      );
-      return false;
-    }
-    await this.deps.db.transaction((tx) =>
-      this.deps.idempotencyRepo.release(tx, claimKey),
+  private async handleRedirectFailure(params: {
+    readonly request: HandoffRequest;
+    readonly payload: HandoffPayload;
+    readonly attemptStartedMs: number;
+    readonly nowIso: string;
+    readonly error: unknown;
+  }): Promise<HandoffAttemptResult> {
+    const { request, payload, attemptStartedMs, nowIso, error } = params;
+    const reconciliation = await reconcileRedirect({
+      twilio: this.deps.twilio,
+      logger: this.deps.logger,
+      callSid: request.businessCallSid,
+      attemptStartedMs,
+    });
+    const proven = reconciliation === 'PROVEN_NOT_REDIRECTED';
+    await this.markStatus(payload.handoffId, proven ? 'FAILED' : 'UNCERTAIN', nowIso);
+    await this.emitSafely(
+      buildHandoffAttemptedEvent(
+        payload,
+        proven ? 'FAILED' : 'UNCERTAIN',
+        nowIso,
+      ),
     );
-    return true;
+    this.deps.logger.warn(
+      {
+        event: 'dispatcher_handoff_redirect_failed',
+        campaign_id: request.campaignId,
+        target_call_id: request.targetCallId,
+        handoff_id: payload.handoffId,
+        reconciled: reconciliation,
+        err: error,
+      },
+      'Failed to redirect the call into the dispatcher flow',
+    );
+    return {
+      attempted: false,
+      reason: proven ? 'REDIRECT_FAILED' : 'REDIRECT_UNCERTAIN',
+      handoffId: payload.handoffId,
+    };
+  }
+
+  private async markStatus(
+    handoffId: string,
+    to: 'REDIRECTED' | 'FAILED' | 'UNCERTAIN',
+    nowIso: string,
+  ): Promise<void> {
+    await this.deps.db.transaction((tx) =>
+      this.deps.handoffRepo.markStatus(tx, {
+        handoffId,
+        from: ['PENDING'],
+        to,
+        nowIso,
+      }),
+    );
   }
 
   private async emitSafely(event: CoordinatorEvent): Promise<void> {

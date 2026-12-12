@@ -1,7 +1,7 @@
 import type { CoordinatorEvent } from '@swarm-voice/contracts';
 import type { HandoffPayload } from './handoff-payload.js';
 
-export type HandoffAttemptOutcome = 'REDIRECTED' | 'FAILED' | 'COALESCED';
+export type HandoffAttemptOutcome = 'REDIRECTED' | 'FAILED' | 'COALESCED' | 'UNCERTAIN';
 export type DispatcherOutcome = 'ANSWERED' | 'TIMED_OUT' | 'FAILED' | 'CANCELLED';
 
 export function buildHandoffAttemptedEvent(

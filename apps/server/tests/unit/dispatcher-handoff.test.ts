@@ -3,7 +3,7 @@ import type {
   CallSnapshot,
   RedirectCallOptions,
 } from '../../src/infra/twilio/twilio-gateway.js';
-import { IdempotencyRepo } from '../../src/infra/db/repositories/idempotency.repo.js';
+import { DispatcherHandoffRepo } from '../../src/infra/db/repositories/dispatcher-handoff.repo.js';
 import { EventLogRepo } from '../../src/infra/db/repositories/event-log.repo.js';
 import {
   DispatcherHandoff,
@@ -54,7 +54,7 @@ async function createFixture(twilio: MockTwilioGateway): Promise<HandoffFixture>
   const handoff = new DispatcherHandoff({
     clock: harness.clock,
     db: harness.db,
-    idempotencyRepo: new IdempotencyRepo(),
+    handoffRepo: new DispatcherHandoffRepo(),
     twilio,
     coordinator: harness.coordinator,
     logger: harness.logger,
@@ -72,23 +72,23 @@ async function createFixture(twilio: MockTwilioGateway): Promise<HandoffFixture>
   return { harness, handoff, request, close: () => harness.close() };
 }
 
-async function claimRows(
+async function handoffStatus(
   fixture: HandoffFixture,
   handoffId: string,
-): Promise<number> {
-  const rows = await fixture.harness.db.query<{ idempotency_key: string }>(
-    'SELECT idempotency_key FROM webhook_idempotency WHERE idempotency_key = $1',
-    [`dispatcher_handoff:${handoffId}`],
+): Promise<string | null> {
+  const rows = await fixture.harness.db.query<{ status: string }>(
+    'SELECT status FROM dispatcher_handoffs WHERE handoff_id = $1',
+    [handoffId],
   );
-  return rows.length;
+  return rows[0]?.status ?? null;
 }
 
 describe('DispatcherHandoff redirect failure', () => {
-  it('releases the claim so a retry can reach the dispatcher', async () => {
+  it('marks a proven failure and allows one retry', async () => {
     const twilio = new FlakyTwilioGateway();
     const fixture = await createFixture(twilio);
     try {
-      // The provider shows no update since the attempt began: safe to release.
+      // The provider shows no update since the attempt began: safe to retry.
       twilio.callUpdatedAtMs = fixture.harness.clock.nowMs() - 1;
 
       const failed = await fixture.handoff.attempt(fixture.request);
@@ -99,12 +99,12 @@ describe('DispatcherHandoff redirect failure', () => {
       expect(failed.reason).toBe('REDIRECT_FAILED');
       expect(twilio.redirectedCalls).toHaveLength(0);
       const handoffId = failed.handoffId ?? '';
-      expect(await claimRows(fixture, handoffId)).toBe(0);
+      expect(await handoffStatus(fixture, handoffId)).toBe('FAILED');
 
       const retried = await fixture.handoff.attempt(fixture.request);
       expect(retried).toEqual({ attempted: true, handoffId });
       expect(twilio.redirectedCalls).toHaveLength(1);
-      expect(await claimRows(fixture, handoffId)).toBe(1);
+      expect(await handoffStatus(fixture, handoffId)).toBe('REDIRECTED');
 
       const events = await new EventLogRepo().listByCampaign(
         fixture.harness.db,
@@ -120,12 +120,12 @@ describe('DispatcherHandoff redirect failure', () => {
     }
   });
 
-  it('keeps the claim when the redirect may have landed', async () => {
+  it('keeps an uncertain attempt until the dispatcher callback resolves it', async () => {
     const twilio = new FlakyTwilioGateway();
     const fixture = await createFixture(twilio);
     try {
       // The call was updated after the attempt began: the redirect may have
-      // landed, so a retry must not ring the dispatcher again.
+      // landed, so only the Studio callback may resolve it.
       twilio.callUpdatedAtMs = fixture.harness.clock.nowMs() + 1_000;
 
       const failed = await fixture.handoff.attempt(fixture.request);
@@ -133,8 +133,9 @@ describe('DispatcherHandoff redirect failure', () => {
       if (failed.attempted) {
         throw new Error('expected the redirect to fail');
       }
+      expect(failed.reason).toBe('REDIRECT_UNCERTAIN');
       const handoffId = failed.handoffId ?? '';
-      expect(await claimRows(fixture, handoffId)).toBe(1);
+      expect(await handoffStatus(fixture, handoffId)).toBe('UNCERTAIN');
 
       const retried = await fixture.handoff.attempt(fixture.request);
       expect(retried).toMatchObject({
@@ -142,12 +143,34 @@ describe('DispatcherHandoff redirect failure', () => {
         reason: 'ALREADY_ATTEMPTED',
       });
       expect(twilio.redirectedCalls).toHaveLength(0);
+
+      expect(
+        await fixture.handoff.recordOutcome({
+          handoffId,
+          campaignId: fixture.request.campaignId,
+          targetCallId: fixture.request.targetCallId,
+          dispatcherOutcome: 'ANSWERED',
+        }),
+      ).toBe(true);
+      expect(await handoffStatus(fixture, handoffId)).toBe('ANSWERED');
+      expect(
+        await fixture.handoff.recordOutcome({
+          handoffId,
+          campaignId: fixture.request.campaignId,
+          targetCallId: fixture.request.targetCallId,
+          dispatcherOutcome: 'ANSWERED',
+        }),
+      ).toBe(false);
+      expect(
+        await fixture.handoff.attempt(fixture.request),
+      ).toMatchObject({ attempted: false, reason: 'ALREADY_ATTEMPTED' });
+      expect(twilio.redirectedCalls).toHaveLength(0);
     } finally {
       await fixture.close();
     }
   });
 
-  it('keeps the claim when the provider cannot be read', async () => {
+  it('keeps an uncertain attempt when the provider cannot be read', async () => {
     const twilio = new UnreadableTwilioGateway();
     const fixture = await createFixture(twilio);
     try {
@@ -156,14 +179,13 @@ describe('DispatcherHandoff redirect failure', () => {
       if (failed.attempted) {
         throw new Error('expected the redirect to fail');
       }
+      expect(failed.reason).toBe('REDIRECT_UNCERTAIN');
       const handoffId = failed.handoffId ?? '';
-      expect(await claimRows(fixture, handoffId)).toBe(1);
+      expect(await handoffStatus(fixture, handoffId)).toBe('UNCERTAIN');
 
-      const retried = await fixture.handoff.attempt(fixture.request);
-      expect(retried).toMatchObject({
-        attempted: false,
-        reason: 'ALREADY_ATTEMPTED',
-      });
+      expect(
+        await fixture.handoff.attempt(fixture.request),
+      ).toMatchObject({ attempted: false, reason: 'ALREADY_ATTEMPTED' });
       expect(twilio.redirectedCalls).toHaveLength(0);
     } finally {
       await fixture.close();

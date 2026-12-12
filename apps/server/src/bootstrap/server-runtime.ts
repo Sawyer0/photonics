@@ -13,6 +13,7 @@ import { CampaignRepo } from '../infra/db/repositories/campaign.repo.js';
 import { CommandInboxRepo } from '../infra/db/repositories/command-inbox.repo.js';
 import { CheckpointRepo } from '../infra/db/repositories/checkpoint.repo.js';
 import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
+import { DispatcherHandoffRepo } from '../infra/db/repositories/dispatcher-handoff.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
 import { OWNER_USER_KEY, UserEndpointRepo } from '../infra/db/repositories/user-endpoint.repo.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
@@ -308,7 +309,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
   const dispatcherHandoff = new DispatcherHandoff({
     clock,
     db,
-    idempotencyRepo: new IdempotencyRepo(),
+    handoffRepo: new DispatcherHandoffRepo(),
     twilio: twilioGateway,
     coordinator,
     logger,

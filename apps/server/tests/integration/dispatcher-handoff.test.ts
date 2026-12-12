@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EventLogRepo } from '../../src/infra/db/repositories/event-log.repo.js';
-import { IdempotencyRepo } from '../../src/infra/db/repositories/idempotency.repo.js';
+import { DispatcherHandoffRepo } from '../../src/infra/db/repositories/dispatcher-handoff.repo.js';
 import { DispatcherHandoff } from '../../src/modules/hitl-escalator/dispatcher-handoff.js';
 import { createTestHarness } from '../harness/test-harness.js';
 
@@ -30,7 +30,7 @@ describe('dispatcher handoff integration', () => {
       const handoff = new DispatcherHandoff({
         clock: harness.clock,
         db: harness.db,
-        idempotencyRepo: new IdempotencyRepo(),
+        handoffRepo: new DispatcherHandoffRepo(),
         twilio: harness.twilio,
         coordinator: harness.coordinator,
         logger: harness.logger,

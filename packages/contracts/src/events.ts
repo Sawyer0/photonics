@@ -91,7 +91,7 @@ export const HandoffAttemptedEventSchema = z.object({
   target_call_id: z.string().min(1),
   handoff_id: z.string().min(1),
   mode: z.enum(['studio', 'tac']),
-  outcome: z.enum(['REDIRECTED', 'FAILED', 'COALESCED']),
+  outcome: z.enum(['REDIRECTED', 'FAILED', 'COALESCED', 'UNCERTAIN']),
   load_id: z.string().min(1).nullable().optional(),
   load_status: z.string().min(1),
   milestone: z.string().min(1),

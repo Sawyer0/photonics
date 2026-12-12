@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EventLogRepo } from '../../src/infra/db/repositories/event-log.repo.js';
-import { IdempotencyRepo } from '../../src/infra/db/repositories/idempotency.repo.js';
+import { DispatcherHandoffRepo } from '../../src/infra/db/repositories/dispatcher-handoff.repo.js';
 import { DispatcherHandoff } from '../../src/modules/hitl-escalator/dispatcher-handoff.js';
 import { createTestHarness } from '../harness/test-harness.js';
 
@@ -25,7 +25,7 @@ describe('Invariant 08: dispatcher handoff rings once and keeps its record', () 
       const handoff = new DispatcherHandoff({
         clock: harness.clock,
         db: harness.db,
-        idempotencyRepo: new IdempotencyRepo(),
+        handoffRepo: new DispatcherHandoffRepo(),
         twilio: harness.twilio,
         coordinator: harness.coordinator,
         logger: harness.logger,
@@ -52,9 +52,9 @@ describe('Invariant 08: dispatcher handoff rings once and keeps its record', () 
 
       expect(harness.twilio.redirectedCalls).toHaveLength(1);
       const handoffId = first.attempted ? first.handoffId : '';
-      const keys = await harness.db.query<{ idempotency_key: string }>(
-        'SELECT idempotency_key FROM webhook_idempotency WHERE idempotency_key = $1',
-        [`dispatcher_handoff:${handoffId}`],
+      const keys = await harness.db.query<{ status: string }>(
+        'SELECT status FROM dispatcher_handoffs WHERE handoff_id = $1',
+        [handoffId],
       );
       expect(keys).toHaveLength(1);
 
@@ -78,11 +78,12 @@ describe('Invariant 08: dispatcher handoff rings once and keeps its record', () 
       const third = await handoff.attempt(request);
       expect(third.attempted).toBe(false);
       expect(harness.twilio.redirectedCalls).toHaveLength(1);
-      const keysAfterTimeout = await harness.db.query<{ idempotency_key: string }>(
-        'SELECT idempotency_key FROM webhook_idempotency WHERE idempotency_key = $1',
-        [`dispatcher_handoff:${handoffId}`],
+      const keysAfterTimeout = await harness.db.query<{ status: string }>(
+        'SELECT status FROM dispatcher_handoffs WHERE handoff_id = $1',
+        [handoffId],
       );
       expect(keysAfterTimeout).toHaveLength(1);
+      expect(keysAfterTimeout[0]?.status).toBe('TIMED_OUT');
 
       const events = await new EventLogRepo().listByCampaign(harness.db, campaignId);
       expect(events.filter((event) => event.event_type === 'HANDOFF_ATTEMPTED')).toHaveLength(1);
