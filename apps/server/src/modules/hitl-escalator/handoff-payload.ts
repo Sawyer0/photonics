@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { SharedBlackboard } from '@swarm-voice/contracts';
+import type { EndpointKind, SharedBlackboard } from '@swarm-voice/contracts';
 
 export type HandoffMode = 'studio' | 'tac';
+export type DispatcherEndpointKind = EndpointKind | 'unknown';
 
 /**
  * Attributes handed to the receiving Studio Flow. The names are the contract
@@ -18,6 +19,8 @@ export interface HandoffPayload {
   readonly escalationReason: string;
   readonly summary: string;
   readonly mode: HandoffMode;
+  readonly dispatcherEndpointKind: DispatcherEndpointKind;
+  readonly dispatcherSipDomain: string | null;
 }
 
 export interface HandoffSnapshot {
@@ -29,6 +32,8 @@ export interface HandoffSnapshot {
   readonly loadId?: string;
   readonly milestone?: string;
   readonly summary?: string;
+  readonly dispatcherEndpointKind?: EndpointKind;
+  readonly dispatcherSipDomain?: string;
 }
 
 const MAX_SUMMARY_LENGTH = 200;
@@ -78,6 +83,10 @@ export function buildHandoffPayload(snapshot: HandoffSnapshot): HandoffPayload {
     snapshot.summary
       ?? `Load ${loadId ?? 'unknown'} is ${loadStatus}: ${escalationReason}`,
   );
+  const dispatcherEndpointKind = snapshot.dispatcherEndpointKind ?? 'unknown';
+  const dispatcherSipDomain = dispatcherEndpointKind === 'sip'
+    ? snapshot.dispatcherSipDomain ?? null
+    : null;
 
   return {
     handoffId: handoffIdFor(snapshot.campaignId, snapshot.targetCallId, escalationReason),
@@ -89,5 +98,7 @@ export function buildHandoffPayload(snapshot: HandoffSnapshot): HandoffPayload {
     escalationReason,
     summary,
     mode: snapshot.mode,
+    dispatcherEndpointKind,
+    dispatcherSipDomain,
   };
 }

@@ -51,7 +51,39 @@ describe('buildHandoffPayload', () => {
       escalationReason: 'Driver reported breakdown',
       summary: 'Load 1042 is RED: Driver reported breakdown',
       mode: 'studio',
+      dispatcherEndpointKind: 'unknown',
+      dispatcherSipDomain: null,
     });
+  });
+
+  it('carries the dispatcher endpoint kind and the configured SIP domain', () => {
+    const payload = buildHandoffPayload({
+      campaignId: 'camp_sip',
+      targetCallId: 'call_sip',
+      escalationReason: 'Driver reported breakdown',
+      blackboard: blackboard({ campaign_id: 'camp_sip' }),
+      mode: 'studio',
+      dispatcherEndpointKind: 'sip',
+      dispatcherSipDomain: 'sip:pbx.example.com',
+    });
+
+    expect(payload.dispatcherEndpointKind).toBe('sip');
+    expect(payload.dispatcherSipDomain).toBe('sip:pbx.example.com');
+  });
+
+  it('drops the SIP domain when the dispatcher endpoint is a phone', () => {
+    const payload = buildHandoffPayload({
+      campaignId: 'camp_phone',
+      targetCallId: 'call_phone',
+      escalationReason: 'Dispatcher requested',
+      blackboard: blackboard({ campaign_id: 'camp_phone' }),
+      mode: 'studio',
+      dispatcherEndpointKind: 'phone',
+      dispatcherSipDomain: 'sip:pbx.example.com',
+    });
+
+    expect(payload.dispatcherEndpointKind).toBe('phone');
+    expect(payload.dispatcherSipDomain).toBeNull();
   });
 
   it('falls back to UNKNOWN when the blackboard has no status facts', () => {

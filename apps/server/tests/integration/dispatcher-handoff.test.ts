@@ -48,6 +48,7 @@ describe('dispatcher handoff integration', () => {
         escalationReason: 'Driver reported breakdown',
         loadId: '1042',
         dispatcherEndpoint: '+15550009999',
+        dispatcherEndpointKind: 'phone',
       });
       expect(result.attempted).toBe(true);
       expect(harness.twilio.redirectedCalls).toHaveLength(1);
@@ -59,6 +60,7 @@ describe('dispatcher handoff integration', () => {
       expect(redirect?.twiml).toContain('load_id=1042');
       expect(redirect?.twiml).toContain('escalation_reason=Driver+reported+breakdown');
       expect(redirect?.twiml).toContain('dispatcher_endpoint=%2B15550009999');
+      expect(redirect?.twiml).toContain('dispatcher_endpoint_kind=phone');
 
       const events = await new EventLogRepo().listByCampaign(
         harness.db,

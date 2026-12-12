@@ -1,4 +1,4 @@
-import type { SharedBlackboard } from '@swarm-voice/contracts';
+import type { EndpointKind, SharedBlackboard } from '@swarm-voice/contracts';
 
 export interface HandoffRequest {
   readonly campaignId: string;
@@ -10,6 +10,7 @@ export interface HandoffRequest {
   readonly milestone?: string;
   readonly summary?: string;
   readonly dispatcherEndpoint?: string;
+  readonly dispatcherEndpointKind?: EndpointKind;
 }
 
 export type HandoffAttemptResult =

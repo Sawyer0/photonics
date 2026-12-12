@@ -315,6 +315,9 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     logger,
     mode: config.HANDOFF_MODE,
     staleAfterSec: config.HANDOFF_STALE_AFTER_SEC,
+    ...(config.TWILIO_SIP_ORIGINATION_URI !== undefined
+      ? { sipOriginationUri: config.TWILIO_SIP_ORIGINATION_URI }
+      : {}),
     ...(config.TWILIO_ACCOUNT_SID !== undefined
       ? { accountSid: config.TWILIO_ACCOUNT_SID }
       : {}),
@@ -418,6 +421,9 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
           escalationReason: input.reason,
           ...(typeof loadId === 'string' ? { loadId } : {}),
           ...(userEndpoint !== null ? { dispatcherEndpoint: userEndpoint } : {}),
+          ...(ownerEndpoint !== null
+            ? { dispatcherEndpointKind: ownerEndpoint.kind }
+            : {}),
         });
         if (handoff.attempted) {
           return 'DIALING';

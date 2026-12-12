@@ -41,6 +41,7 @@ export interface DispatcherHandoffDeps {
   readonly logger: Logger;
   readonly mode: HandoffMode;
   readonly staleAfterSec: number;
+  readonly sipOriginationUri?: string;
   readonly accountSid?: string;
   readonly studioFlowSid?: string;
   readonly tacVoiceDomain?: string;
@@ -83,6 +84,12 @@ export class DispatcherHandoff {
       ...(request.loadId !== undefined ? { loadId: request.loadId } : {}),
       ...(request.milestone !== undefined ? { milestone: request.milestone } : {}),
       ...(request.summary !== undefined ? { summary: request.summary } : {}),
+      ...(request.dispatcherEndpointKind !== undefined
+        ? { dispatcherEndpointKind: request.dispatcherEndpointKind }
+        : {}),
+      ...(this.deps.sipOriginationUri !== undefined
+        ? { dispatcherSipDomain: this.deps.sipOriginationUri }
+        : {}),
     });
     const nowIso = this.deps.clock.now().toISOString();
     const claimed = await this.deps.db.transaction((tx) =>

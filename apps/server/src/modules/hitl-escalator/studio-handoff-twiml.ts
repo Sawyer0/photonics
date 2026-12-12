@@ -26,9 +26,13 @@ export function buildStudioHandoffRedirect(
     escalation_reason: options.payload.escalationReason,
     summary: options.payload.summary,
     mode: options.payload.mode,
+    dispatcher_endpoint_kind: options.payload.dispatcherEndpointKind,
   });
   if (options.payload.loadId !== null) {
     params.set('load_id', options.payload.loadId);
+  }
+  if (options.payload.dispatcherSipDomain !== null) {
+    params.set('dispatcher_sip_domain', options.payload.dispatcherSipDomain);
   }
   if (options.dispatcherEndpoint !== undefined) {
     params.set('dispatcher_endpoint', options.dispatcherEndpoint);
