@@ -30,6 +30,7 @@ describe('Invariant 08: dispatcher handoff rings once and keeps its record', () 
         coordinator: harness.coordinator,
         logger: harness.logger,
         mode: 'studio',
+        staleAfterSec: 600,
         accountSid: 'AC_test',
         studioFlowSid: 'FW_test',
       });

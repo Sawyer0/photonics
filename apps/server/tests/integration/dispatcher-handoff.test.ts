@@ -35,6 +35,7 @@ describe('dispatcher handoff integration', () => {
         coordinator: harness.coordinator,
         logger: harness.logger,
         mode: 'studio',
+        staleAfterSec: 600,
         accountSid: 'AC_test',
         studioFlowSid: 'FW_test',
       });

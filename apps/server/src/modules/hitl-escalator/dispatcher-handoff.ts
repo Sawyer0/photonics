@@ -1,30 +1,36 @@
-import type { CoordinatorEvent, SharedBlackboard } from '@swarm-voice/contracts';
+import type { CoordinatorEvent } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
+import { toUtcIso } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
-import {
-  DispatcherHandoffRepo,
-  UNRESOLVED_HANDOFF_STATUSES,
-} from '../../infra/db/repositories/dispatcher-handoff.repo.js';
+import { DispatcherHandoffRepo } from '../../infra/db/repositories/dispatcher-handoff.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import { buildHandoffAttemptedEvent } from './handoff-events.js';
+import type {
+  HandoffAttemptResult,
+  HandoffRequest,
+} from './handoff-attempt-contracts.js';
 import {
-  buildHandoffAttemptedEvent,
-  buildHandoffResolvedEvent,
-  type DispatcherOutcome,
-} from './handoff-events.js';
-import { buildHandoffPayload, type HandoffMode, type HandoffPayload } from './handoff-payload.js';
+  HandoffOutcomeRecorder,
+  type HandoffCoordinatorPort,
+  type HandoffOutcomeRequest,
+} from './handoff-outcome-recorder.js';
+import {
+  buildHandoffPayload,
+  type HandoffMode,
+  type HandoffPayload,
+} from './handoff-payload.js';
 import { reconcileRedirect } from './handoff-reconciliation.js';
 import { buildStudioHandoffRedirect } from './studio-handoff-twiml.js';
 
-export interface HandoffCoordinatorPort {
-  emitEvent(event: CoordinatorEvent): Promise<void>;
-  endCall?(input: {
-    readonly campaignId: string;
-    readonly targetCallId: string;
-    readonly outcome: 'UNREACHABLE';
-    readonly summary: string;
-  }): Promise<void>;
-}
+export type {
+  HandoffCoordinatorPort,
+  HandoffOutcomeRequest,
+} from './handoff-outcome-recorder.js';
+export type {
+  HandoffAttemptResult,
+  HandoffRequest,
+} from './handoff-attempt-contracts.js';
 
 export interface DispatcherHandoffDeps {
   readonly clock: Clock;
@@ -34,41 +40,10 @@ export interface DispatcherHandoffDeps {
   readonly coordinator: HandoffCoordinatorPort;
   readonly logger: Logger;
   readonly mode: HandoffMode;
+  readonly staleAfterSec: number;
   readonly accountSid?: string;
   readonly studioFlowSid?: string;
   readonly tacVoiceDomain?: string;
-}
-
-export interface HandoffRequest {
-  readonly campaignId: string;
-  readonly targetCallId: string;
-  readonly businessCallSid: string;
-  readonly blackboard: SharedBlackboard;
-  readonly escalationReason: string;
-  readonly loadId?: string;
-  readonly milestone?: string;
-  readonly summary?: string;
-  readonly dispatcherEndpoint?: string;
-}
-
-export type HandoffAttemptResult =
-  | { readonly attempted: true; readonly handoffId: string }
-  | {
-      readonly attempted: false;
-      readonly reason:
-        | 'NOT_CONFIGURED'
-        | 'NO_LIVE_CALL'
-        | 'ALREADY_ATTEMPTED'
-        | 'REDIRECT_FAILED'
-        | 'REDIRECT_UNCERTAIN';
-      readonly handoffId?: string;
-    };
-
-export interface HandoffOutcomeRequest {
-  readonly handoffId: string;
-  readonly campaignId: string;
-  readonly targetCallId: string;
-  readonly dispatcherOutcome: DispatcherOutcome;
 }
 
 /**
@@ -78,9 +53,17 @@ export interface HandoffOutcomeRequest {
  */
 export class DispatcherHandoff {
   private readonly deps: DispatcherHandoffDeps;
+  private readonly outcomeRecorder: HandoffOutcomeRecorder;
 
   public constructor(deps: DispatcherHandoffDeps) {
     this.deps = deps;
+    this.outcomeRecorder = new HandoffOutcomeRecorder({
+      clock: deps.clock,
+      db: deps.db,
+      handoffRepo: deps.handoffRepo,
+      coordinator: deps.coordinator,
+      logger: deps.logger,
+    });
   }
 
   public async attempt(request: HandoffRequest): Promise<HandoffAttemptResult> {
@@ -167,56 +150,24 @@ export class DispatcherHandoff {
     return { attempted: true, handoffId: payload.handoffId };
   }
 
-  /**
-   * Records the dispatcher leg outcome once. A timeout ends the call with a
-   * terminal checkpoint instead of ringing the dispatcher a second time.
-   */
-  public async recordOutcome(request: HandoffOutcomeRequest): Promise<boolean> {
-    const nowIso = this.deps.clock.now().toISOString();
-    const resolved = await this.deps.db.transaction((tx) =>
-      this.deps.handoffRepo.markStatus(tx, {
-        handoffId: request.handoffId,
-        from: UNRESOLVED_HANDOFF_STATUSES,
-        to: request.dispatcherOutcome,
-        nowIso,
-      }),
-    );
-    if (!resolved) {
-      return false;
-    }
+  /** Records the dispatcher leg outcome exactly once. */
+  public recordOutcome(request: HandoffOutcomeRequest): Promise<boolean> {
+    return this.outcomeRecorder.recordOutcome(request);
+  }
 
-    await this.emitSafely(
-      buildHandoffResolvedEvent({
-        campaignId: request.campaignId,
-        targetCallId: request.targetCallId,
-        handoffId: request.handoffId,
-        dispatcherOutcome: request.dispatcherOutcome,
-        occurredAt: nowIso,
-      }),
+  /**
+   * Moves attempts that stopped moving to STALE so a later retry or callback
+   * can resolve them. Without this a failed redirect with no callback would
+   * strand the driver forever.
+   */
+  public async reapStaleAttempts(): Promise<number> {
+    const nowIso = this.deps.clock.now().toISOString();
+    const staleBeforeIso = toUtcIso(
+      this.deps.clock.nowMs() - this.deps.staleAfterSec * 1000,
     );
-    if (request.dispatcherOutcome === 'TIMED_OUT') {
-      try {
-        await this.deps.coordinator.endCall?.({
-          campaignId: request.campaignId,
-          targetCallId: request.targetCallId,
-          outcome: 'UNREACHABLE',
-          summary: 'Dispatcher did not answer the handoff call',
-        });
-      } catch (error: unknown) {
-        // The dispatcher leg already ended; a stale checkpoint must not make
-        // Twilio retry the callback and emit a second outcome event.
-        this.deps.logger.warn(
-          {
-            event: 'handoff_terminal_checkpoint_failed',
-            campaign_id: request.campaignId,
-            target_call_id: request.targetCallId,
-            err: error,
-          },
-          'Failed to write the terminal checkpoint after a dispatcher timeout',
-        );
-      }
-    }
-    return true;
+    return this.deps.db.transaction((tx) =>
+      this.deps.handoffRepo.markStale(tx, { nowIso, staleBeforeIso }),
+    );
   }
 
   private async handleRedirectFailure(params: {
@@ -265,7 +216,7 @@ export class DispatcherHandoff {
     to: 'REDIRECTED' | 'FAILED' | 'UNCERTAIN',
     nowIso: string,
   ): Promise<void> {
-    await this.deps.db.transaction((tx) =>
+    const updated = await this.deps.db.transaction((tx) =>
       this.deps.handoffRepo.markStatus(tx, {
         handoffId,
         from: ['PENDING'],
@@ -273,6 +224,12 @@ export class DispatcherHandoff {
         nowIso,
       }),
     );
+    if (!updated) {
+      this.deps.logger.warn(
+        { event: 'handoff_status_transition_dropped', handoff_id: handoffId, to },
+        'Handoff row changed before the transition; keeping the newer status',
+      );
+    }
   }
 
   private async emitSafely(event: CoordinatorEvent): Promise<void> {

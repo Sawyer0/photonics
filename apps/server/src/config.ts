@@ -21,6 +21,7 @@ const EnvSchema = z.object({
   TWILIO_STUDIO_HANDOFF_FLOW_SID: z.string().optional(),
   TWILIO_VOICE_PUBLIC_DOMAIN: z.string().optional(),
   HANDOFF_MODE: z.enum(["studio", "tac"]).default("studio"),
+  HANDOFF_STALE_AFTER_SEC: z.coerce.number().int().positive().default(600),
   TWILIO_SIP_TRUNK_SID: z.string().optional(),
   TWILIO_SIP_ORIGINATION_URI: z.string().optional(),
   LLM_PROVIDER: z.enum(["gemini", "openai", "mock"]).default("mock"),

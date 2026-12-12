@@ -59,6 +59,7 @@ async function createFixture(twilio: MockTwilioGateway): Promise<HandoffFixture>
     coordinator: harness.coordinator,
     logger: harness.logger,
     mode: 'studio',
+    staleAfterSec: 600,
     accountSid: 'AC_test',
     studioFlowSid: 'FW_test',
   });
@@ -187,6 +188,61 @@ describe('DispatcherHandoff redirect failure', () => {
         await fixture.handoff.attempt(fixture.request),
       ).toMatchObject({ attempted: false, reason: 'ALREADY_ATTEMPTED' });
       expect(twilio.redirectedCalls).toHaveLength(0);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('reaps a stuck uncertain attempt so it can be retried', async () => {
+    const twilio = new FlakyTwilioGateway();
+    const fixture = await createFixture(twilio);
+    try {
+      twilio.callUpdatedAtMs = fixture.harness.clock.nowMs() + 1_000;
+      const failed = await fixture.handoff.attempt(fixture.request);
+      if (failed.attempted) {
+        throw new Error('expected the redirect to fail');
+      }
+      const handoffId = failed.handoffId ?? '';
+      expect(await handoffStatus(fixture, handoffId)).toBe('UNCERTAIN');
+
+      fixture.harness.clock.advanceByMs(600_000);
+      expect(await fixture.handoff.reapStaleAttempts()).toBe(1);
+      expect(await handoffStatus(fixture, handoffId)).toBe('STALE');
+
+      const retried = await fixture.handoff.attempt(fixture.request);
+      expect(retried).toEqual({ attempted: true, handoffId });
+      expect(twilio.redirectedCalls).toHaveLength(1);
+      expect(await handoffStatus(fixture, handoffId)).toBe('REDIRECTED');
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('lets a late callback resolve a reaped attempt', async () => {
+    const twilio = new FlakyTwilioGateway();
+    const fixture = await createFixture(twilio);
+    try {
+      twilio.callUpdatedAtMs = fixture.harness.clock.nowMs() + 1_000;
+      const failed = await fixture.handoff.attempt(fixture.request);
+      if (failed.attempted) {
+        throw new Error('expected the redirect to fail');
+      }
+      const handoffId = failed.handoffId ?? '';
+      fixture.harness.clock.advanceByMs(600_000);
+      expect(await fixture.handoff.reapStaleAttempts()).toBe(1);
+
+      expect(
+        await fixture.handoff.recordOutcome({
+          handoffId,
+          campaignId: fixture.request.campaignId,
+          targetCallId: fixture.request.targetCallId,
+          dispatcherOutcome: 'ANSWERED',
+        }),
+      ).toBe(true);
+      expect(await handoffStatus(fixture, handoffId)).toBe('ANSWERED');
+      expect(
+        await fixture.handoff.attempt(fixture.request),
+      ).toMatchObject({ attempted: false, reason: 'ALREADY_ATTEMPTED' });
     } finally {
       await fixture.close();
     }

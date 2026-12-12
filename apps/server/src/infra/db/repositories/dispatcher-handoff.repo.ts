@@ -4,6 +4,7 @@ export type DispatcherHandoffStatus =
   | 'PENDING'
   | 'REDIRECTED'
   | 'UNCERTAIN'
+  | 'STALE'
   | 'FAILED'
   | 'ANSWERED'
   | 'TIMED_OUT'
@@ -39,6 +40,7 @@ export const UNRESOLVED_HANDOFF_STATUSES: readonly DispatcherHandoffStatus[] = [
   'PENDING',
   'REDIRECTED',
   'UNCERTAIN',
+  'STALE',
 ];
 
 export class DispatcherHandoffRepo {
@@ -75,7 +77,7 @@ export class DispatcherHandoffRepo {
     const result = await tx.execute(
       `UPDATE dispatcher_handoffs
        SET status = 'PENDING', attempt_count = attempt_count + 1, updated_at = $1
-       WHERE handoff_id = $2 AND status = 'FAILED'`,
+       WHERE handoff_id = $2 AND status IN ('FAILED', 'STALE')`,
       [params.nowIso, params.handoffId],
     );
     return result.rowCount === 1;
@@ -111,13 +113,30 @@ export class DispatcherHandoffRepo {
     if (existing === null) {
       return this.claim(tx, params);
     }
-    if (existing.status === 'FAILED') {
+    if (existing.status === 'FAILED' || existing.status === 'STALE') {
       return this.retryFailed(tx, {
         handoffId: params.handoffId,
         nowIso: params.nowIso,
       });
     }
     return false;
+  }
+
+  /**
+   * Marks attempts that stopped moving as STALE so they can be retried or
+   * resolved by a late callback. A stale row is never deleted.
+   */
+  public async markStale(
+    tx: DbTransaction,
+    params: { readonly nowIso: string; readonly staleBeforeIso: string },
+  ): Promise<number> {
+    const result = await tx.execute(
+      `UPDATE dispatcher_handoffs
+       SET status = 'STALE', updated_at = $1
+       WHERE status IN ('PENDING', 'UNCERTAIN') AND updated_at <= $2`,
+      [params.nowIso, params.staleBeforeIso],
+    );
+    return result.rowCount;
   }
 
   public async findById(

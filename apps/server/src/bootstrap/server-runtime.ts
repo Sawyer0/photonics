@@ -314,6 +314,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     coordinator,
     logger,
     mode: config.HANDOFF_MODE,
+    staleAfterSec: config.HANDOFF_STALE_AFTER_SEC,
     ...(config.TWILIO_ACCOUNT_SID !== undefined
       ? { accountSid: config.TWILIO_ACCOUNT_SID }
       : {}),
@@ -554,6 +555,12 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     }
   }, 1000);
   actorTickInterval.unref();
+  const handoffReaperInterval = setInterval(() => {
+    void dispatcherHandoff.reapStaleAttempts().catch((error: unknown) => {
+      logger.error({ err: error }, 'handoff_reaper_failed');
+    });
+  }, 60_000);
+  handoffReaperInterval.unref();
 
   const app = await buildApp({
     config,
