@@ -60,7 +60,6 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
   const [commitAuthority, setCommitAuthority] =
     useState<CommitAuthority>('AUTO_COMMIT');
   const [goal, setGoal] = useState('');
-  const [userPhone, setUserPhone] = useState('');
   const [targetsText, setTargetsText] = useState(
     'Line 1, client:browser-line-1\nLine 2, client:browser-line-2',
   );
@@ -90,22 +89,12 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
 
     setValidationError(null);
     setSubmitting(true);
-    const trimmedUserPhone = userPhone.trim();
     void onLaunch({
       plugin_id: pluginId.trim() || 'quote-swarm',
       goal: trimmedGoal,
       targets: parsed.targets,
       fan_in_mode: fanInMode,
       commit_authority: commitAuthority,
-      ...(trimmedUserPhone.length > 0
-        ? {
-            hitl_policy: {
-              ring_timeout_ms: 14_000,
-              sms_fallback: true,
-              user_phone: trimmedUserPhone,
-            },
-          }
-        : {}),
     })
       .catch((err: unknown) => {
         setValidationError(
@@ -237,23 +226,6 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
             </option>
             <option value="READ_ONLY">{UI_STRINGS.authorityReadOnly}</option>
           </select>
-        </div>
-
-        <div className="sm:col-span-4">
-          <label
-            htmlFor="launch-user-phone"
-            className="mb-1 block text-xs font-medium text-ink-secondary"
-          >
-            {UI_STRINGS.userPhoneLabel}
-          </label>
-          <input
-            id="launch-user-phone"
-            type="tel"
-            value={userPhone}
-            onChange={(e) => setUserPhone(e.target.value)}
-            placeholder={UI_STRINGS.userPhonePlaceholder}
-            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-primary"
-          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">

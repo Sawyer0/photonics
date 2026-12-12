@@ -31,7 +31,6 @@ function makeSpec(params: {
     extract_fields: [...(params.extractFields ?? [])],
     hitl_policy: {
       ring_timeout_ms: 14_000,sms_fallback: false,
-      user_phone: '+15559990000',
     },
     targets: [...(params.targets ?? [
       { id: 't1', name: 'Alpha', phone: '+14155550101' },

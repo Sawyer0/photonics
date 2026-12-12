@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { TEST_API_KEY, setupServer } from '../harness/http-api-test-harness.js';
+import {
+  TEST_API_KEY,
+  seedOwnerEndpoint,
+  setupServer,
+} from '../harness/http-api-test-harness.js';
 
 describe('HTTP swarm mutation idempotency', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -17,6 +21,7 @@ describe('HTTP swarm mutation idempotency', () => {
     const server = await setupServer();
     cleanups.push(server.close);
     const { app, harness } = server;
+    await seedOwnerEndpoint(harness.db, '+15559998888');
     const compiledSpec = {
       hard_constraints: [],
       soft_preferences: [],
@@ -32,7 +37,6 @@ describe('HTTP swarm mutation idempotency', () => {
       targets: [{ id: 'call_1', name: 'Salon A', phone: '+15551112222' }],
       hitl_policy: {
         mode: 'CALL_OR_SMS',
-        user_phone: '+15559998888',
         ring_timeout_sec: 14,
         allow_proactive_sms: true,
       },

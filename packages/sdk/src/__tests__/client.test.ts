@@ -289,7 +289,6 @@ describe('SwarmClient & SwarmHandle', () => {
             targets: [{ id: 't1', name: 'Salon', phone: '+15551112222' }],
             hitl_policy: {
               mode: 'CALL_OR_SMS',
-              user_phone: '+15559998888',
               ring_timeout_sec: 14,
               allow_proactive_sms: true,
             },

@@ -6,6 +6,7 @@ import { CampaignRepo } from '../../src/infra/db/repositories/campaign.repo.js';
 import { HitlRepo } from '../../src/infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../../src/infra/db/repositories/hitl-dial.repo.js';
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
+import { UserEndpointRepo } from '../../src/infra/db/repositories/user-endpoint.repo.js';
 import { TimerRepo } from '../../src/infra/db/repositories/timer.repo.js';
 import { campaignPinDigest } from '../../src/infra/security/campaign-pin.js';
 import { CallbackRecovery } from '../../src/modules/channel-router/callback-recovery.js';
@@ -26,7 +27,6 @@ function makeSpec(campaignId: string): CampaignSpec {
     ranking_rules: [],
     hitl_policy: {
       ring_timeout_ms: 14_000,sms_fallback: false,
-      user_phone: OWNER_NUMBER,
     },
     targets: [{ id: 't1', name: 'Bay Auto', phone: '+14155550101' }],
     max_concurrency: 1,
@@ -84,6 +84,7 @@ function makeService(
     callerNumber,
     twilioNumber: TWILIO_NUMBER,
     routingRepo: new RoutingRepo(),
+    userEndpointRepo: new UserEndpointRepo(),
     campaignRepo: new CampaignRepo(),
     hitlRepo: new HitlRepo(),
     callbackRecovery: new CallbackRecovery({

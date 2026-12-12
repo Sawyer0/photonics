@@ -66,7 +66,7 @@ function buildSpec(load: LoadFixture): CampaignSpec {
     goal: `Check in on Load ${load.loadId}`,
     hard_constraints: [],
     ranking_rules: [],
-    hitl_policy: { user_phone: '+15559990000' },
+    hitl_policy: {},
     targets: [
       {
         id: `driver_${load.loadId}`,

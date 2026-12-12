@@ -23,7 +23,6 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       campaign_id: 'cmp_clock_boundary',
       plugin_id: 'appointment_booking',
       user_id: 'user-1',
-      user_phone: '+15559990000',
       user_pin_hash: 'hash-not-plaintext',
       goal: 'Book dental cleaning',
       caller_name: 'Alex',
@@ -32,7 +31,6 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       ranking_rules: [],
       hitl_policy: {
         ring_timeout_ms: 14000,sms_fallback: true,
-        user_phone: '+15559990000',
       },
       fan_in_mode: 'FIRST_MATCH' as const,
       commit_authority: 'AUTO_COMMIT' as const,
@@ -85,7 +83,6 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       campaign_id: 'cmp_clock_boundary_expired',
       plugin_id: 'appointment_booking',
       user_id: 'user-1',
-      user_phone: '+15559990000',
       user_pin_hash: 'hash-not-plaintext',
       goal: 'Book dental cleaning',
       caller_name: 'Alex',
@@ -94,7 +91,6 @@ describe('confirmCommit lease boundary with injected Clock', () => {
       ranking_rules: [],
       hitl_policy: {
         ring_timeout_ms: 14000,sms_fallback: true,
-        user_phone: '+15559990000',
       },
       fan_in_mode: 'FIRST_MATCH' as const,
       commit_authority: 'AUTO_COMMIT' as const,

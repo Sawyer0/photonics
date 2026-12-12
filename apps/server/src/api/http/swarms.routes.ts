@@ -11,6 +11,10 @@ import { z } from 'zod';
 import type { DbClient } from '../../infra/db/client.js';
 import { CheckpointRepo } from '../../infra/db/repositories/checkpoint.repo.js';
 import { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
+import {
+  OWNER_USER_KEY,
+  type UserEndpointRepo,
+} from '../../infra/db/repositories/user-endpoint.repo.js';
 import type { HitlEscalatorService } from '../../modules/hitl-escalator/hitl-escalator.service.js';
 import {
   CampaignNotFoundError,
@@ -70,6 +74,7 @@ export interface SwarmsRoutesOptions {
   readonly twilioGateway: TwilioGateway;
   readonly twilioFromNumber: string | undefined;
   readonly publicBaseUrl: string;
+  readonly userEndpointRepo: UserEndpointRepo;
   readonly hitlEscalator?: HitlEscalatorService;
 }
 
@@ -87,9 +92,11 @@ export function registerSwarmsRoutes(
       });
     }
     const campaignId = `cmp_${randomUUID()}`;
-    const ownerPhone = parsed.data.hitl_policy?.user_phone;
+    const ownerEndpoint = await options.db.transaction((tx) =>
+      options.userEndpointRepo.findPrimaryByUserKey(tx, OWNER_USER_KEY),
+    );
     const pin =
-      ownerPhone !== undefined ? generateCampaignPin() : undefined;
+      ownerEndpoint !== null ? generateCampaignPin() : undefined;
     const pinHash =
       pin !== undefined ? campaignPinDigest(campaignId, pin) : undefined;
     const spec = await options.goalCompiler.compile({
@@ -245,10 +252,13 @@ export function registerSwarmsRoutes(
         if (!call) {
           throw new CampaignNotFoundError(id);
         }
-        const userPhone = body?.user_endpoint ?? replayed.spec.hitl_policy.user_phone;
+        const registeredEndpoint = await options.db.transaction((tx) =>
+          options.userEndpointRepo.findPrimaryByUserKey(tx, OWNER_USER_KEY),
+        );
+        const userPhone = body?.user_endpoint ?? registeredEndpoint?.address;
         if (!userPhone) {
           throw new PolicyViolationError(
-            'No user_endpoint or hitl_policy.user_phone available',
+            'No user_endpoint or registered owner endpoint available',
           );
         }
         const checkpoint = await new CheckpointRepo().findById(options.db, callId);

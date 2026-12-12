@@ -2,6 +2,10 @@ import { CampaignSpecSchema } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { DbClient, DbTransaction } from '../../infra/db/client.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
+import {
+  OWNER_USER_KEY,
+  type UserEndpointRepo,
+} from '../../infra/db/repositories/user-endpoint.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import type { WaitingBusinessLeg } from './active-hitl-dials.js';
@@ -25,6 +29,7 @@ export interface HitlCallResolutionDeps {
   readonly clock: Clock;
   readonly db: DbClient;
   readonly hitlRepo: HitlRepo;
+  readonly userEndpointRepo: UserEndpointRepo;
   readonly twilio: TwilioGateway;
   readonly coordinator: HitlCoordinatorPort;
   readonly whisper: WhisperTransfer;
@@ -37,6 +42,7 @@ export class HitlCallResolution {
   private readonly clock: Clock;
   private readonly db: DbClient;
   private readonly hitlRepo: HitlRepo;
+  private readonly userEndpointRepo: UserEndpointRepo;
   private readonly twilio: TwilioGateway;
   private readonly coordinator: HitlCoordinatorPort;
   private readonly whisper: WhisperTransfer;
@@ -47,6 +53,7 @@ export class HitlCallResolution {
     this.clock = deps.clock;
     this.db = deps.db;
     this.hitlRepo = deps.hitlRepo;
+    this.userEndpointRepo = deps.userEndpointRepo;
     this.twilio = deps.twilio;
     this.coordinator = deps.coordinator;
     this.whisper = deps.whisper;
@@ -165,12 +172,13 @@ export class HitlCallResolution {
       specJson === null || specJson === undefined
         ? undefined
         : CampaignSpecSchema.safeParse(JSON.parse(specJson));
-    const hasOwnerPhone =
-      parsedSpec?.success === true &&
-      parsedSpec.data.hitl_policy.user_phone !== undefined;
-    const userPhone = parsedSpec?.success === true
-      ? parsedSpec.data.hitl_policy.user_phone
-      : undefined;
+    const ownerEndpoint = await this.db.transaction((tx) =>
+      this.userEndpointRepo.findPrimaryByUserKey(tx, OWNER_USER_KEY),
+    );
+    // SMS can only reach a phone endpoint; a SIP-only dispatcher stays in the
+    // Control Room instead of silently texting a SIP URI.
+    const userPhone =
+      ownerEndpoint?.kind === 'phone' ? ownerEndpoint.address : undefined;
     const loadId = parsedSpec?.success === true
       ? parsedSpec.data.targets[0]?.metadata?.['load_id']
       : undefined;
@@ -183,10 +191,15 @@ export class HitlCallResolution {
         ...(typeof loadId === 'string' ? { loadId } : {}),
       });
     }
-    if (hasOwnerPhone) {
+    if (ownerEndpoint !== null) {
       this.logger.info(
-        { campaign_id: campaignId, has_owner_phone: true },
+        { campaign_id: campaignId, has_owner_endpoint: true },
         'hitl_timeout_control_room_only',
+      );
+    } else {
+      this.logger.warn(
+        { campaign_id: campaignId },
+        'hitl_timeout_no_owner_endpoint',
       );
     }
 

@@ -1,4 +1,5 @@
 import type { DbClient } from '../../infra/db/client.js';
+import { UserEndpointRepo } from '../../infra/db/repositories/user-endpoint.repo.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import { HitlCallResolution } from './hitl-call-resolution.js';
 import { HitlEscalationDialer } from './hitl-escalation-dialer.js';
@@ -52,6 +53,7 @@ export class HitlEscalatorService {
       clock: options.clock,
       db: options.db,
       hitlRepo: options.hitlRepo,
+      userEndpointRepo: options.userEndpointRepo ?? new UserEndpointRepo(),
       twilio: options.twilio,
       coordinator: options.coordinator,
       whisper: this.whisper,

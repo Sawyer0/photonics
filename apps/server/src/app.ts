@@ -25,6 +25,7 @@ import { WsTicketStore } from './api/auth.js';
 import { registerBrowserTokenRoutes } from './api/http/browser-token.routes.js';
 import { registerHealthRoutes } from './api/http/health.routes.js';
 import { registerSwarmsRoutes } from './api/http/swarms.routes.js';
+import { UserEndpointRepo } from './infra/db/repositories/user-endpoint.repo.js';
 import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.js';
 import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
 import { registerSimDriverRoutes } from './api/sim-driver.routes.js';
@@ -140,6 +141,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     twilioGateway: options.twilioGateway,
     twilioFromNumber: options.config.TWILIO_FROM_NUMBER,
     publicBaseUrl: options.config.PUBLIC_BASE_URL,
+    userEndpointRepo: new UserEndpointRepo(),
     ...(options.hitlEscalator !== undefined
       ? { hitlEscalator: options.hitlEscalator }
       : {}),

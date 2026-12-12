@@ -1,7 +1,11 @@
-import { CampaignSpecSchema, type CampaignStatus } from "@swarm-voice/contracts";
+import type { CampaignStatus } from "@swarm-voice/contracts";
 import { toUtcIso, type Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
 import type { OutboxRepo } from "../../infra/db/repositories/outbox.repo.js";
+import {
+  OWNER_USER_KEY,
+  type UserEndpointRepo,
+} from "../../infra/db/repositories/user-endpoint.repo.js";
 
 export interface TerminalOwnerCallRequest {
   readonly campaignId: string;
@@ -23,6 +27,7 @@ export interface OwnerVoiceNotifierDeps {
   readonly db: DbClient;
   readonly clock: Clock;
   readonly outboxRepo: OutboxRepo;
+  readonly userEndpointRepo: UserEndpointRepo;
   readonly publicBaseUrl: string;
   readonly twilioFromNumber: string | undefined;
 }
@@ -50,19 +55,22 @@ export class OwnerVoiceNotifier {
       return { enqueued: false, reason: "NO_FROM_NUMBER" };
     }
     return this.deps.db.transaction(async (tx) => {
-      const rows = await tx.query<{ spec_json: string }>(
-        "SELECT spec_json FROM campaigns WHERE campaign_id = $1",
+      const rows = await tx.query<{ campaign_id: string }>(
+        "SELECT campaign_id FROM campaigns WHERE campaign_id = $1",
         [request.campaignId],
       );
       const row = rows[0];
       if (row === undefined) {
         return { enqueued: false, reason: "UNKNOWN_CAMPAIGN" };
       }
-      const spec = CampaignSpecSchema.parse(JSON.parse(row.spec_json));
-      const ownerPhone = spec.hitl_policy.user_phone;
-      if (ownerPhone === undefined) {
+      const ownerEndpoint = await this.deps.userEndpointRepo.findPrimaryByUserKey(
+        tx,
+        OWNER_USER_KEY,
+      );
+      if (ownerEndpoint === null) {
         return { enqueued: false, reason: "NO_OWNER_PHONE" };
       }
+      const ownerPhone = ownerEndpoint.address;
       const effectId = `terminal_owner_${request.campaignId}`;
       const enqueued = await this.deps.outboxRepo.enqueue(tx, {
         effectId,

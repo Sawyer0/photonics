@@ -41,7 +41,6 @@ export type RankingRule = z.infer<typeof RankingRuleSchema>;
 export const HitlPolicySchema = z.object({
   ring_timeout_ms: z.number().int().positive().default(14000),
   sms_fallback: z.boolean().default(true),
-  user_phone: z.string().min(1).optional(),
 });
 export type HitlPolicy = z.infer<typeof HitlPolicySchema>;
 

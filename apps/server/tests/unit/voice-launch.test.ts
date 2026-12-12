@@ -16,7 +16,6 @@ function makeSpec(campaignId: string): CampaignSpec {
     ranking_rules: [],
     hitl_policy: {
       ring_timeout_ms: 14000,sms_fallback: true,
-      user_phone: '+15559990000',
     },
     targets: [
       {

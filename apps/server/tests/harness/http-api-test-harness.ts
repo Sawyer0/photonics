@@ -4,7 +4,11 @@ import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { IdempotencyRepo } from '../../src/infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
-import { UserEndpointRepo } from '../../src/infra/db/repositories/user-endpoint.repo.js';
+import {
+  OWNER_USER_KEY,
+  UserEndpointRepo,
+} from '../../src/infra/db/repositories/user-endpoint.repo.js';
+import type { DbClient } from '../../src/infra/db/client.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
 import { createTwilioSignatureVerifier } from '../../src/infra/twilio/signature.js';
 import { InboundRouter } from '../../src/modules/channel-router/inbound-router.js';
@@ -132,6 +136,18 @@ export async function setupServer(options: {
       await harness.db.close();
     },
   };
+}
+
+export async function seedOwnerEndpoint(db: DbClient, address: string): Promise<void> {
+  await db.transaction((tx) =>
+    new UserEndpointRepo().upsert(tx, {
+      id: `ue_owner_${address}`,
+      userKey: OWNER_USER_KEY,
+      kind: address.startsWith('sip:') ? 'sip' : 'phone',
+      address,
+      createdAt: '2026-12-02T12:00:00.000Z',
+    }),
+  );
 }
 
 export function signTwilioParams(

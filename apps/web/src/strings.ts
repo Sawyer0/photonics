@@ -22,8 +22,6 @@ export const UI_STRINGS = {
   authorityReadOnly: 'Read Only',
   targetsLabel: 'Targets (Name, Phone per line)',
   targetsPlaceholder: 'Line 1, client:browser-line-1\nLine 2, client:browser-line-2',
-  userPhoneLabel: 'User Phone (Optional)',
-  userPhonePlaceholder: '+15551234567',
   launchButton: 'Launch Swarm',
   launchingButton: 'Launching...',
   launchFailedError: 'Failed to launch swarm',

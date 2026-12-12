@@ -193,13 +193,14 @@ describe('HitlEscalatorService', () => {
     const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const twilio = createMockTwilio();
     const dependencies = createInMemoryHitlDeps({
+      userEndpoints: [{ kind: 'phone', address: '+15559990000' }],
       specJson: JSON.stringify({
         campaign_id: 'camp_timeout',
         plugin_id: 'freight-swarm',
         goal: 'Check in',
         hard_constraints: [],
         ranking_rules: [],
-        hitl_policy: { user_phone: '+15559990000' },
+        hitl_policy: {},
         targets: [
           {
             id: 'driver_1',
@@ -271,13 +272,14 @@ describe('HitlEscalatorService', () => {
     const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const twilio = createMockTwilio();
     const dependencies = createInMemoryHitlDeps({
+      userEndpoints: [{ kind: 'phone', address: '+15559990000' }],
       specJson: JSON.stringify({
         campaign_id: 'camp_no_sms',
         plugin_id: 'freight-swarm',
         goal: 'Check in',
         hard_constraints: [],
         ranking_rules: [],
-        hitl_policy: { user_phone: '+15559990000', sms_fallback: false },
+        hitl_policy: { sms_fallback: false },
         targets: [
           { id: 'driver_1', name: 'Driver Mike', phone: '+15551234567' },
         ],

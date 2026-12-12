@@ -3,6 +3,10 @@ import type { CampaignSpec } from '@swarm-voice/contracts';
 import { FakeClock, toUtcIso } from '../../src/infra/clock.js';
 import { runMigrations } from '../../src/infra/db/migrator.js';
 import { OutboxRepo } from '../../src/infra/db/repositories/outbox.repo.js';
+import {
+  OWNER_USER_KEY,
+  UserEndpointRepo,
+} from '../../src/infra/db/repositories/user-endpoint.repo.js';
 import { SqliteClient } from '../../src/infra/db/sqlite-client.js';
 import type { DbClient } from '../../src/infra/db/client.js';
 import { buildTerminalCallSummary } from '../../src/modules/channel-router/terminal-call-summary.js';
@@ -10,7 +14,7 @@ import { OutboxDispatcher } from '../../src/modules/coordinator/outbox-dispatche
 import { OwnerVoiceNotifier } from '../../src/modules/coordinator/owner-voice-notifier.js';
 import type { TwilioGateway } from '../../src/infra/twilio/twilio-gateway.js';
 
-function makeSpec(userPhone?: string): CampaignSpec {
+function makeSpec(): CampaignSpec {
   return {
     campaign_id: 'cmp_owner',
     plugin_id: 'quote-swarm',
@@ -19,7 +23,6 @@ function makeSpec(userPhone?: string): CampaignSpec {
     ranking_rules: [],
     hitl_policy: {
       ring_timeout_ms: 14_000,sms_fallback: false,
-      ...(userPhone !== undefined ? { user_phone: userPhone } : {}),
     },
     targets: [{ id: 't1', name: 'Alpha', phone: '+14155550101' }],
     max_concurrency: 1,
@@ -33,7 +36,18 @@ async function seedCampaign(
   coordinator: { createCampaign: (spec: CampaignSpec) => Promise<unknown> },
   userPhone?: string,
 ): Promise<void> {
-  await coordinator.createCampaign(makeSpec(userPhone));
+  await coordinator.createCampaign(makeSpec());
+  if (userPhone !== undefined) {
+    await db.transaction((tx) =>
+      new UserEndpointRepo().upsert(tx, {
+        id: `ue_${userPhone}`,
+        userKey: OWNER_USER_KEY,
+        kind: 'phone',
+        address: userPhone,
+        createdAt: '2026-12-02T12:00:00.000Z',
+      }),
+    );
+  }
 }
 
 function makeTwilio(): TwilioGateway {
@@ -63,6 +77,7 @@ describe('OwnerVoiceNotifier', () => {
         db: harness.db,
         clock: harness.clock,
         outboxRepo: new OutboxRepo(),
+        userEndpointRepo: new UserEndpointRepo(),
         publicBaseUrl: 'https://example.test',
         twilioFromNumber: '+15550001111',
       });
@@ -111,6 +126,7 @@ describe('OwnerVoiceNotifier', () => {
         db: harness.db,
         clock: harness.clock,
         outboxRepo: new OutboxRepo(),
+        userEndpointRepo: new UserEndpointRepo(),
         publicBaseUrl: 'https://example.test',
         twilioFromNumber: '+15550001111',
       });

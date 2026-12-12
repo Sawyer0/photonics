@@ -76,6 +76,11 @@ export function createMockTwilio(): TwilioGateway & {
 
 export function createInMemoryHitlDeps(seed?: {
   readonly specJson?: string;
+  readonly userEndpoints?: readonly {
+    readonly kind: 'phone' | 'sip';
+    readonly address: string;
+    readonly userKey?: string;
+  }[];
 }): {
   readonly db: DbClient;
   readonly hitlRepo: HitlRepo;
@@ -106,6 +111,21 @@ export function createInMemoryHitlDeps(seed?: {
         return Array.from(rows.values()).filter(
           (row) => row.campaign_id === campaignId,
         ) as unknown as TRow[];
+      }
+      if (sql.includes('FROM user_endpoints') && typeof campaignId === 'string') {
+        const endpoints = (seed?.userEndpoints ?? [])
+          .filter((endpoint) => (endpoint.userKey ?? 'owner') === campaignId)
+          .sort((left, right) =>
+            left.kind === right.kind ? 0 : left.kind === 'phone' ? -1 : 1,
+          )
+          .map((endpoint, index) => ({
+            id: `ue_${String(index)}`,
+            user_key: endpoint.userKey ?? 'owner',
+            kind: endpoint.kind,
+            address: endpoint.address,
+            created_at: '2026-12-02T12:00:00.000Z',
+          }));
+        return endpoints as unknown as TRow[];
       }
       return [];
     },

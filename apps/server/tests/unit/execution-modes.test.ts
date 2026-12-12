@@ -22,7 +22,6 @@ function makeSpec(
       { id: "t2", name: "Shop B", phone: "+14155550102" },
     ],
     hitl_policy: {
-      user_phone: "+14155550199",
       ring_timeout_sec: 14,
       escalation_triggers: ["USER_APPROVAL_REQUIRED"],
       max_escalations_per_campaign: 3,

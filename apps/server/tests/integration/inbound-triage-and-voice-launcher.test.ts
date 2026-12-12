@@ -12,6 +12,7 @@ import { HitlRepo } from '../../src/infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../../src/infra/db/repositories/hitl-dial.repo.js';
 import { OutboxRepo } from '../../src/infra/db/repositories/outbox.repo.js';
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
+import { UserEndpointRepo } from '../../src/infra/db/repositories/user-endpoint.repo.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
 import { TimerRepo } from '../../src/infra/db/repositories/timer.repo.js';
 import type {
@@ -35,7 +36,6 @@ import { createTestHarness, type TestHarness } from '../harness/test-harness.js'
 import { ScriptedVoiceSession } from '../harness/scripted-voice-session.js';
 
 const TWILIO_NUMBER = '+15550001111';
-const OWNER_NUMBER = '+15559990000';
 
 function makeSpec(campaignId: string): CampaignSpec {
   return {
@@ -46,7 +46,6 @@ function makeSpec(campaignId: string): CampaignSpec {
     ranking_rules: [],
     hitl_policy: {
       ring_timeout_ms: 14_000,sms_fallback: false,
-      user_phone: OWNER_NUMBER,
     },
     targets: [{ id: 't1', name: 'Bay Auto', phone: '+14155550101' }],
     max_concurrency: 1,
@@ -136,6 +135,7 @@ function makeService(
     callerNumber: '+15552223333',
     twilioNumber: TWILIO_NUMBER,
     routingRepo: new RoutingRepo(),
+    userEndpointRepo: new UserEndpointRepo(),
     campaignRepo: new CampaignRepo(),
     hitlRepo: new HitlRepo(),
     callbackRecovery: new CallbackRecovery({

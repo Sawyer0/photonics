@@ -38,7 +38,7 @@ describe('Control Room HITL fact injection', () => {
         plugin_id: 'appointment_booking',
         goal: 'Book a haircut',
         targets: [{ id: 'call_1', name: 'Salon A', phone: '+15551112222' }],
-        hitl_policy: { user_phone: '+15559998888' },
+        hitl_policy: {},
       },
     });
     expect(createRes.statusCode, createRes.body).toBe(201);

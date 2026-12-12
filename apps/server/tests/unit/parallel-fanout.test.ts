@@ -18,7 +18,6 @@ function makeBaseSpec(overrides: Partial<CampaignSpec> = {}): CampaignSpec {
     ranking_rules: [{ field: "price_per_person", direction: "asc", weight: 1 }],
     hitl_policy: {
       ring_timeout_ms: 14_000,sms_fallback: true,
-      user_phone: "+15550009999",
     },
     targets: [
       { id: "t1", name: "Bistro One", phone: "+15551110001" },

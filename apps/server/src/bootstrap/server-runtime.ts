@@ -14,7 +14,7 @@ import { CommandInboxRepo } from '../infra/db/repositories/command-inbox.repo.js
 import { CheckpointRepo } from '../infra/db/repositories/checkpoint.repo.js';
 import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
-import { UserEndpointRepo } from '../infra/db/repositories/user-endpoint.repo.js';
+import { OWNER_USER_KEY, UserEndpointRepo } from '../infra/db/repositories/user-endpoint.repo.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../infra/db/repositories/hitl-dial.repo.js';
@@ -209,6 +209,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     db,
     clock,
     outboxRepo: new OutboxRepo(),
+    userEndpointRepo: new UserEndpointRepo(),
     publicBaseUrl: config.PUBLIC_BASE_URL,
     twilioFromNumber: twilioConfig.fromNumber,
   });
@@ -293,6 +294,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     db,
     hitlRepo: new HitlRepo(),
     hitlDialRepo: new HitlDialRepo(),
+    userEndpointRepo: new UserEndpointRepo(),
     timerRepo,
     twilio: twilioGateway,
     coordinator,
@@ -382,7 +384,10 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       const target = spec.targets.find((item) => item.id === checkpoint?.target_id)
         ?? spec.targets[0];
       const loadId = target?.metadata?.['load_id'];
-      const userPhone = spec.hitl_policy.user_phone ?? null;
+      const ownerEndpoint = await db.transaction((tx) =>
+        new UserEndpointRepo().findPrimaryByUserKey(tx, OWNER_USER_KEY),
+      );
+      const userPhone = ownerEndpoint?.address ?? null;
       const result = await hitlEscalator.escalate({
         campaignId: input.campaignId,
         targetCallId: input.targetCallId,
@@ -429,10 +434,11 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     outboxRepo: new OutboxRepo(),
     clock,
     onLaunchConfirmed: async (spec) => {
+      const ownerEndpoint = await db.transaction((tx) =>
+        new UserEndpointRepo().findPrimaryByUserKey(tx, OWNER_USER_KEY),
+      );
       const pin =
-        spec.hitl_policy.user_phone !== undefined
-          ? generateCampaignPin()
-          : undefined;
+        ownerEndpoint !== null ? generateCampaignPin() : undefined;
       const pinHash =
         pin !== undefined
           ? campaignPinDigest(spec.campaign_id, pin)
@@ -549,6 +555,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         callerNumber: params.callerNumber,
         twilioNumber: params.twilioNumber,
         routingRepo: new RoutingRepo(),
+        userEndpointRepo: new UserEndpointRepo(),
         campaignRepo: new CampaignRepo(),
         hitlRepo: new HitlRepo(),
         callbackRecovery: new CallbackRecovery({

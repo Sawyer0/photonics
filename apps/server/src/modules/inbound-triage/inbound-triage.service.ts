@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { FreightMilestoneSchema } from "@swarm-voice/contracts";
+import { FreightMilestoneSchema, normalizeEndpointAddress } from "@swarm-voice/contracts";
 import type { CampaignSpec, TargetSpec } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
 import type { CampaignRepo } from "../../infra/db/repositories/campaign.repo.js";
 import type { HitlRepo } from "../../infra/db/repositories/hitl.repo.js";
 import type { RoutingRepo } from "../../infra/db/repositories/routing.repo.js";
+import {
+  OWNER_USER_KEY,
+  type UserEndpointRepo,
+} from "../../infra/db/repositories/user-endpoint.repo.js";
 import { campaignPinDigest } from "../../infra/security/campaign-pin.js";
 import type { HitlEscalatorService } from "../hitl-escalator/hitl-escalator.service.js";
 import type { SwarmCoordinator } from "../coordinator/swarm-coordinator.js";
@@ -33,6 +37,7 @@ export interface InboundTriageServiceDeps {
   readonly callerNumber: string;
   readonly twilioNumber: string;
   readonly routingRepo: RoutingRepo;
+  readonly userEndpointRepo: UserEndpointRepo;
   readonly campaignRepo: CampaignRepo;
   readonly hitlRepo: HitlRepo;
   readonly callbackRecovery: CallbackRecovery;
@@ -227,6 +232,18 @@ export class InboundTriageService implements InboundTriagePort {
       return { accepted: false, reason: "No valid targets were provided" };
     }
     const campaignId = `cmp_${randomUUID()}`;
+    const callerEndpoint = normalizeEndpointAddress(this.deps.callerNumber);
+    if (callerEndpoint !== null) {
+      await this.deps.db.transaction((tx) =>
+        this.deps.userEndpointRepo.upsert(tx, {
+          id: `ue_owner_${callerEndpoint.address}`,
+          userKey: OWNER_USER_KEY,
+          kind: callerEndpoint.kind,
+          address: callerEndpoint.address,
+          createdAt: this.deps.clock.now().toISOString(),
+        }),
+      );
+    }
     let spec: CampaignSpec;
     try {
       spec = await goalCompiler.compile({
@@ -234,7 +251,6 @@ export class InboundTriageService implements InboundTriagePort {
         plugin_id: this.deps.defaultPluginId ?? "quote-swarm",
         raw_goal: request.goal,
         targets,
-        hitl_policy: { user_phone: this.deps.callerNumber },
       });
       await this.deps.db.transaction(async (tx) => {
         await policyGate.validateCampaign(tx, spec);

@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { TEST_API_KEY, setupServer } from '../harness/http-api-test-harness.js';
+import {
+  TEST_API_KEY,
+  seedOwnerEndpoint,
+  setupServer,
+} from '../harness/http-api-test-harness.js';
 
 describe('HTTP and WebSocket swarm API integration', () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -48,6 +52,7 @@ describe('HTTP and WebSocket swarm API integration', () => {
     cleanups.push(server.close);
     const { app, harness, port } = server;
     const authHeaders = { authorization: `Bearer ${TEST_API_KEY}` };
+    await seedOwnerEndpoint(harness.db, '+15559998888');
 
     harness.llm.enqueueStructuredResponse({
       hard_constraints: [],
@@ -70,7 +75,6 @@ describe('HTTP and WebSocket swarm API integration', () => {
         ],
         hitl_policy: {
           mode: 'CALL_OR_SMS',
-          user_phone: '+15559998888',
           ring_timeout_sec: 14,
           allow_proactive_sms: true,
         },
@@ -108,7 +112,6 @@ describe('HTTP and WebSocket swarm API integration', () => {
         ],
         hitl_policy: {
           mode: 'CALL_OR_SMS',
-          user_phone: '+15559998888',
           ring_timeout_sec: 14,
           allow_proactive_sms: true,
         },

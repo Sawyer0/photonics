@@ -4,6 +4,7 @@ import type { DbClient } from '../../infra/db/client.js';
 import type { HitlRepo } from '../../infra/db/repositories/hitl.repo.js';
 import type { HitlDialRepo } from '../../infra/db/repositories/hitl-dial.repo.js';
 import type { TimerRepo } from '../../infra/db/repositories/timer.repo.js';
+import type { UserEndpointRepo } from '../../infra/db/repositories/user-endpoint.repo.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 
@@ -51,6 +52,7 @@ export interface HitlEscalatorOptions {
   readonly db: DbClient;
   readonly hitlRepo: HitlRepo;
   readonly hitlDialRepo: HitlDialRepo;
+  readonly userEndpointRepo?: UserEndpointRepo;
   readonly timerRepo: TimerRepo;
   readonly twilio: TwilioGateway;
   readonly coordinator: HitlCoordinatorPort;

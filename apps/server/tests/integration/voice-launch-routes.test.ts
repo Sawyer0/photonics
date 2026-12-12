@@ -15,7 +15,6 @@ function makeSpec(): CampaignSpec {
     ranking_rules: [],
     hitl_policy: {
       ring_timeout_ms: 14_000,sms_fallback: false,
-      user_phone: '+15559990000',
     },
     targets: [{ id: 't1', name: 'Bay Auto', phone: '+14155550101' }],
     max_concurrency: 1,

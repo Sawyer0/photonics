@@ -17,6 +17,9 @@ export interface UpsertUserEndpointParams {
   readonly createdAt: string;
 }
 
+/** Single-dispatcher deployments register every endpoint under this key. */
+export const OWNER_USER_KEY = "owner";
+
 /** Reads and writes the dispatcher endpoints behind a caller identity. */
 export class UserEndpointRepo {
   public async upsert(
@@ -57,5 +60,24 @@ export class UserEndpointRepo {
        ORDER BY created_at ASC, address ASC`,
       [userKey],
     );
+  }
+
+  /**
+   * The endpoint HITL dials for a user: a phone if one exists (SMS fallback
+   * needs it), otherwise the first SIP endpoint.
+   */
+  public async findPrimaryByUserKey(
+    tx: DbTransaction,
+    userKey: string,
+  ): Promise<UserEndpointRow | null> {
+    const rows = await tx.query<UserEndpointRow>(
+      `SELECT id, user_key, kind, address, created_at
+       FROM user_endpoints
+       WHERE user_key = $1
+       ORDER BY CASE kind WHEN 'phone' THEN 0 ELSE 1 END, created_at ASC
+       LIMIT 1`,
+      [userKey],
+    );
+    return rows[0] ?? null;
   }
 }
