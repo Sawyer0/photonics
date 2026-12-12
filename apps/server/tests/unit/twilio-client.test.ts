@@ -101,7 +101,7 @@ describe('TwilioClient', () => {
 
     await client.bridgeUserTakeover({
       conferenceName: 'conf-1',
-      userPhone: '+15559998888',
+      userEndpoint: '+15559998888',
       from: '+15550001111',
       statusCallbackUrl: 'https://example.com/status',
     });

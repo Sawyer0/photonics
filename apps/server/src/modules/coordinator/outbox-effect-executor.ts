@@ -66,7 +66,7 @@ export class OutboxEffectExecutor {
         const p = BridgeUserTakeoverPayloadSchema.parse(raw);
         const res = await this.deps.twilioGateway.bridgeUserTakeover({
           conferenceName: p.conferenceName,
-          userPhone: p.to,
+          userEndpoint: p.to,
           from: p.from,
           statusCallbackUrl: p.statusCallbackUrl,
         });

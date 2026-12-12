@@ -387,7 +387,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       const ownerEndpoint = await db.transaction((tx) =>
         new UserEndpointRepo().findPrimaryByUserKey(tx, OWNER_USER_KEY),
       );
-      const userPhone = ownerEndpoint?.address ?? null;
+      const userEndpoint = ownerEndpoint?.address ?? null;
       const result = await hitlEscalator.escalate({
         campaignId: input.campaignId,
         targetCallId: input.targetCallId,
@@ -395,8 +395,8 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         questionForUser: input.reason,
         conferenceSid: row?.conference_name ?? '',
         businessCallSid: row?.twilio_call_sid ?? '',
-        userPhone,
-        allowHoldAndCallUser: userPhone !== null,
+        userEndpoint,
+        allowHoldAndCallUser: userEndpoint !== null,
         smsFallback: spec.hitl_policy.sms_fallback,
         warmTransfer: spec.plugin_id === 'freight-swarm',
         driverName: row?.target_name ?? 'the driver',

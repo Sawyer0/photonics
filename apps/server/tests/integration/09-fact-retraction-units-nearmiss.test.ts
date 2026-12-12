@@ -441,7 +441,7 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
     try {
       const campaignId = 'cmp_sms_pin';
       const pin = '1234';
-      const userPhone = '+15559990000';
+      const userEndpoint = '+15559990000';
       const twilioNumber = '+15550001111';
       await harness.coordinator.createCampaign(
         makeSpec({
@@ -460,7 +460,7 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
       await harness.db.transaction(async (tx) => {
         await new RoutingRepo().upsertRoute(tx, {
           twilio_number: twilioNumber,
-          remote_endpoint: userPhone,
+          remote_endpoint: userEndpoint,
           route_kind: 'sms',
           campaign_id: campaignId,
           target_call_id: `${campaignId}:t1`,
@@ -487,7 +487,7 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
         });
       const message = (body: string, sid: string): Record<string, string> => ({
         MessageSid: sid,
-        From: userPhone,
+        From: userEndpoint,
         To: twilioNumber,
         Body: body,
       });
@@ -526,7 +526,7 @@ describe('Integration: fact normalization, retraction, and near misses', () => {
       await harness.db.transaction(async (tx) => {
         await new RoutingRepo().upsertRoute(tx, {
           twilio_number: twilioNumber,
-          remote_endpoint: userPhone,
+          remote_endpoint: userEndpoint,
           route_kind: 'sms',
           campaign_id: secondId,
           target_call_id: `${secondId}:t1`,

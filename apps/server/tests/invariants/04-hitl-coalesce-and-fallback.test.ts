@@ -7,7 +7,7 @@ import { HitlRepo } from "../../src/infra/db/repositories/hitl.repo.js";
 import { HitlDialRepo } from "../../src/infra/db/repositories/hitl-dial.repo.js";
 
 describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
-  it("coalesces identical and differently-keyed simultaneous escalations into one user_phone dial and one SMS on 14s timeout", async () => {
+  it("coalesces identical and differently-keyed simultaneous escalations into one owner endpoint dial and one SMS on 14s timeout", async () => {
     const harness = await createTestHarness("2026-12-02T12:00:00.000Z");
     try {
       const hitl = new HitlEscalatorService({
@@ -41,14 +41,14 @@ describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
       });
       const campaignId = bb.campaign_id;
 
-      // Launch two simultaneous escalations with different keys while user_phone dial is active
+      // Launch two simultaneous escalations with different keys while the owner endpoint dial is active
       const [res1, res2] = await Promise.all([
         hitl.escalate({
           campaignId,
           targetCallId: "cmp_inv_04:t1",
           conferenceSid: "CF_1",
           businessCallSid: "CA_1",
-          userPhone: "+15550009999",
+          userEndpoint: "+15550009999",
           allowHoldAndCallUser: true,
           missingFactKeys: ["vehicle_vin"],
           questionForUser: "What is your vehicle VIN?",
@@ -58,7 +58,7 @@ describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
           targetCallId: "cmp_inv_04:t2",
           conferenceSid: "CF_2",
           businessCallSid: "CA_2",
-          userPhone: "+15550009999",
+          userEndpoint: "+15550009999",
           allowHoldAndCallUser: true,
           missingFactKeys: ["vin_number"],
           questionForUser: "Please confirm your VIN number.",
@@ -74,14 +74,14 @@ describe("Invariant 04: HITL coalescing and 14s SMS fallback", () => {
         targetCallId: "cmp_inv_04:t1",
         conferenceSid: "CF_1",
         businessCallSid: "CA_1",
-        userPhone: "+15550009999",
+        userEndpoint: "+15550009999",
         allowHoldAndCallUser: true,
         missingFactKeys: ["vehicle_vin"],
         questionForUser: "What is your vehicle VIN?",
       });
       expect(res3.coalesced).toBe(true);
 
-      // Exactly ONE outbound user_phone dial
+      // Exactly ONE outbound owner endpoint dial
       const userDials = harness.twilio.outboundCalls.filter(
         (c) => c.to === "+15550009999",
       );

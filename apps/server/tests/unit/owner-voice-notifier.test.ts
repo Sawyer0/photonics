@@ -34,16 +34,16 @@ function makeSpec(): CampaignSpec {
 async function seedCampaign(
   db: DbClient,
   coordinator: { createCampaign: (spec: CampaignSpec) => Promise<unknown> },
-  userPhone?: string,
+  userEndpoint?: string,
 ): Promise<void> {
   await coordinator.createCampaign(makeSpec());
-  if (userPhone !== undefined) {
+  if (userEndpoint !== undefined) {
     await db.transaction((tx) =>
       new UserEndpointRepo().upsert(tx, {
-        id: `ue_${userPhone}`,
+        id: `ue_${userEndpoint}`,
         userKey: OWNER_USER_KEY,
         kind: 'phone',
-        address: userPhone,
+        address: userEndpoint,
         createdAt: '2026-12-02T12:00:00.000Z',
       }),
     );

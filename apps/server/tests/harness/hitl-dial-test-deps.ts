@@ -5,7 +5,7 @@ import type {
 
 export interface InMemoryHitlDialState {
   readonly hitlDialRepo: HitlDialRepo;
-  readonly userPhoneLeases: Map<
+  readonly userEndpointLeases: Map<
     string,
     { escalation_id: string; campaign_id: string; expires_at: string }
   >;
@@ -14,40 +14,40 @@ export interface InMemoryHitlDialState {
 
 /** In-memory stand-in for the durable owner-dial lease and whisper context. */
 export function createInMemoryHitlDialRepo(): InMemoryHitlDialState {
-  const userPhoneLeases = new Map<
+  const userEndpointLeases = new Map<
     string,
     { escalation_id: string; campaign_id: string; expires_at: string }
   >();
   const whisperContexts = new Map<string, WhisperContextRow>();
 
   const hitlDialRepo: HitlDialRepo = {
-    claimUserPhoneLease: async (_tx, params) => {
-      const existing = userPhoneLeases.get(params.userPhone);
+    claimUserEndpointLease: async (_tx, params) => {
+      const existing = userEndpointLeases.get(params.userEndpoint);
       if (
         existing !== undefined
         && Date.parse(existing.expires_at) > Date.parse(params.nowIso)
       ) {
         return false;
       }
-      userPhoneLeases.set(params.userPhone, {
+      userEndpointLeases.set(params.userEndpoint, {
         escalation_id: params.escalationId,
         campaign_id: params.campaignId,
         expires_at: params.expiresAt,
       });
       return true;
     },
-    releaseUserPhoneLease: async (_tx, params) => {
-      const existing = userPhoneLeases.get(params.userPhone);
+    releaseUserEndpointLease: async (_tx, params) => {
+      const existing = userEndpointLeases.get(params.userEndpoint);
       if (existing?.escalation_id === params.escalationId) {
-        userPhoneLeases.delete(params.userPhone);
+        userEndpointLeases.delete(params.userEndpoint);
         return true;
       }
       return false;
     },
-    releaseUserPhoneLeaseByCampaign: async (_tx, campaignId) => {
-      for (const [phone, lease] of userPhoneLeases) {
+    releaseUserEndpointLeaseByCampaign: async (_tx, campaignId) => {
+      for (const [phone, lease] of userEndpointLeases) {
         if (lease.campaign_id === campaignId) {
-          userPhoneLeases.delete(phone);
+          userEndpointLeases.delete(phone);
         }
       }
     },
@@ -59,7 +59,7 @@ export function createInMemoryHitlDialRepo(): InMemoryHitlDialState {
         target_call_id: params.targetCallId,
         conference_sid: params.conferenceSid,
         business_call_sid: params.businessCallSid,
-        user_phone: params.userPhone,
+        user_endpoint: params.userEndpoint,
         driver_name: params.driverName,
         load_id: params.loadId ?? null,
         reason: params.reason,
@@ -86,5 +86,5 @@ export function createInMemoryHitlDialRepo(): InMemoryHitlDialState {
     },
   };
 
-  return { hitlDialRepo, userPhoneLeases, whisperContexts };
+  return { hitlDialRepo, userEndpointLeases, whisperContexts };
 }

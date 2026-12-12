@@ -22,7 +22,7 @@ describe('HitlEscalatorService timeout', () => {
       businessCallSid: 'CA_A',
       missingFactKeys: ['vehicle_vin'],
       questionForUser: 'What is your vehicle VIN?',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
 
@@ -33,7 +33,7 @@ describe('HitlEscalatorService timeout', () => {
       businessCallSid: 'CA_B',
       missingFactKeys: ['vin_number'],
       questionForUser: 'What is your VIN number?',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
 

@@ -25,7 +25,7 @@ export interface HitlEscalationRequest {
   readonly businessCallSid: string;
   readonly missingFactKeys: readonly string[];
   readonly questionForUser: string;
-  readonly userPhone: string | null;
+  readonly userEndpoint: string | null;
   readonly allowHoldAndCallUser: boolean;
   /** When false, no HITL SMS is sent (busy, decline, or timeout). */
   readonly smsFallback?: boolean;

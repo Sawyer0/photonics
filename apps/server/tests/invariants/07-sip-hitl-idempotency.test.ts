@@ -47,7 +47,7 @@ describe("Invariant 07: SIP-originated HITL is idempotent and never double-rings
           targetCallId,
           conferenceSid,
           businessCallSid,
-          userPhone: SIP_DISPATCHER,
+          userEndpoint: SIP_DISPATCHER,
           allowHoldAndCallUser: true,
           missingFactKeys: ["vehicle_vin"],
           questionForUser: "What is your vehicle VIN?",

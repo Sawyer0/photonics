@@ -255,8 +255,8 @@ export function registerSwarmsRoutes(
         const registeredEndpoint = await options.db.transaction((tx) =>
           options.userEndpointRepo.findPrimaryByUserKey(tx, OWNER_USER_KEY),
         );
-        const userPhone = body?.user_endpoint ?? registeredEndpoint?.address;
-        if (!userPhone) {
+        const userEndpoint = body?.user_endpoint ?? registeredEndpoint?.address;
+        if (!userEndpoint) {
           throw new PolicyViolationError(
             'No user_endpoint or registered owner endpoint available',
           );
@@ -265,7 +265,7 @@ export function registerSwarmsRoutes(
         const conferenceName = checkpoint?.conference_name ?? `${id}:${callId}`;
         const bridged = await options.twilioGateway.bridgeUserTakeover({
           conferenceName,
-          userPhone,
+          userEndpoint,
           from: options.twilioFromNumber ?? '',
           statusCallbackUrl: `${options.publicBaseUrl}/v1/webhooks/twilio/status`,
         });

@@ -105,7 +105,7 @@ export class HitlCallResolution {
     }
     await this.unholdWaitingLegs(state.waitingLegs);
     for (const item of state.openEscalations) {
-      await this.whisper.releaseUserPhone(item.escalation_id);
+      await this.whisper.releaseUserEndpoint(item.escalation_id);
     }
   }
 
@@ -177,8 +177,14 @@ export class HitlCallResolution {
     );
     // SMS can only reach a phone endpoint; a SIP-only dispatcher stays in the
     // Control Room instead of silently texting a SIP URI.
-    const userPhone =
+    const userEndpoint =
       ownerEndpoint?.kind === 'phone' ? ownerEndpoint.address : undefined;
+    if (ownerEndpoint?.kind === 'sip') {
+      this.logger.info(
+        { campaign_id: campaignId, endpoint_kind: ownerEndpoint.kind },
+        'hitl_timeout_sms_skipped_sip_endpoint',
+      );
+    }
     const loadId = parsedSpec?.success === true
       ? parsedSpec.data.targets[0]?.metadata?.['load_id']
       : undefined;
@@ -187,7 +193,7 @@ export class HitlCallResolution {
         campaignId,
         waitingLegs: state.waitingLegs,
         smsFallback: parsedSpec.data.hitl_policy.sms_fallback,
-        ...(userPhone !== undefined ? { userPhone } : {}),
+        ...(userEndpoint !== undefined ? { userEndpoint } : {}),
         ...(typeof loadId === 'string' ? { loadId } : {}),
       });
     }

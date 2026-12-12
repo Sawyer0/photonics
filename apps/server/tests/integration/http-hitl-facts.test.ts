@@ -51,7 +51,7 @@ describe('Control Room HITL fact injection', () => {
       businessCallSid: 'CA_TEST',
       missingFactKeys: ['deposit_approved'],
       questionForUser: 'Approve the deposit?',
-      userPhone: null,
+      userEndpoint: null,
       allowHoldAndCallUser: true,
     });
     expect(escalation.status).toBe('AWAITING_USER_INFO');

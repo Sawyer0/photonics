@@ -25,7 +25,7 @@ export interface SetParticipantHoldOptions {
 
 export interface BridgeUserTakeoverOptions {
   readonly conferenceName: string;
-  readonly userPhone: string;
+  readonly userEndpoint: string;
   readonly from: string;
   readonly statusCallbackUrl: string;
 }

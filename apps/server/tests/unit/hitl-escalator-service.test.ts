@@ -22,7 +22,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_1',
       missingFactKeys: ['deposit_approved'],
       questionForUser: 'Approve $500 deposit?',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
 
@@ -33,7 +33,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_2',
       missingFactKeys: ['DEPOSIT_APPROVED'],
       questionForUser: 'Approve $500 deposit?',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
 
@@ -61,14 +61,14 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_3',
       missingFactKeys: ['deposit_approved'],
       questionForUser: 'Approve $500 deposit?',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
     expect(third.status).toBe('DIALING_USER');
     expect(twilio.calls.dialUserHitl).toBe(2);
   });
 
-  it('skips voice dial and SMS when user_phone is null', async () => {    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
+  it('skips voice dial and SMS when the owner endpoint is null', async () => {    const clock = new FakeClock('2026-12-02T12:00:00.000Z');
     const twilio = createMockTwilio();
     const dependencies = createInMemoryHitlDeps();
     const coordinator = createMockCoordinator();
@@ -81,7 +81,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_3',
       missingFactKeys: ['insurance_id'],
       questionForUser: 'What is your insurance ID?',
-      userPhone: null,
+      userEndpoint: null,
       allowHoldAndCallUser: true,
     });
 
@@ -108,7 +108,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_DRIVER',
       missingFactKeys: ['breakdown'],
       questionForUser: 'Driver reported breakdown',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
       warmTransfer: true,
       driverName: 'Driver Mike',
@@ -141,7 +141,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_RESTART',
       missingFactKeys: ['breakdown'],
       questionForUser: 'Driver reported breakdown',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
       warmTransfer: true,
       loadId: '2048',
@@ -168,7 +168,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_A',
       missingFactKeys: ['breakdown'],
       questionForUser: 'Driver A breakdown',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
     const second = await service.escalate({
@@ -178,7 +178,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_B',
       missingFactKeys: ['detention'],
       questionForUser: 'Driver B detention',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
 
@@ -221,7 +221,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_TIMEOUT',
       missingFactKeys: ['breakdown'],
       questionForUser: 'Driver reported breakdown',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
       warmTransfer: true,
     });
@@ -249,7 +249,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_A',
       missingFactKeys: ['breakdown'],
       questionForUser: 'Driver A breakdown',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
     });
     const second = await service.escalate({
@@ -259,7 +259,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_B',
       missingFactKeys: ['detention'],
       questionForUser: 'Driver B detention',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
       smsFallback: false,
     });
@@ -295,7 +295,7 @@ describe('HitlEscalatorService', () => {
       businessCallSid: 'CA_NO_SMS',
       missingFactKeys: ['breakdown'],
       questionForUser: 'Driver reported breakdown',
-      userPhone: '+15559990000',
+      userEndpoint: '+15559990000',
       allowHoldAndCallUser: true,
       warmTransfer: true,
     });

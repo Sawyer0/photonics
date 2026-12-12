@@ -17,14 +17,14 @@ describe('005_durable_hitl_whisper migration', () => {
         'PRAGMA table_info(user_phone_dial_leases)',
       );
       expect(leaseCols.map((row) => row.name)).toEqual([
-        'user_phone',
+        'user_endpoint',
         'escalation_id',
         'campaign_id',
         'expires_at',
         'created_at',
         'updated_at',
       ]);
-      expect(leaseCols.find((row) => row.name === 'user_phone')?.pk).toBe(1);
+      expect(leaseCols.find((row) => row.name === 'user_endpoint')?.pk).toBe(1);
 
       const contextCols = await db.query<{ name: string }>(
         'PRAGMA table_info(hitl_whisper_context)',
@@ -37,14 +37,14 @@ describe('005_durable_hitl_whisper migration', () => {
 
       await db.execute(
         `INSERT INTO user_phone_dial_leases
-          (user_phone, escalation_id, campaign_id, expires_at, created_at, updated_at)
+          (user_endpoint, escalation_id, campaign_id, expires_at, created_at, updated_at)
          VALUES ('+15550001111', 'esc_1', 'cmp_1', '2026-12-10T12:00:20Z',
                  '2026-12-10T12:00:00Z', '2026-12-10T12:00:00Z')`,
       );
       await expect(
         db.execute(
           `INSERT INTO user_phone_dial_leases
-            (user_phone, escalation_id, campaign_id, expires_at, created_at, updated_at)
+            (user_endpoint, escalation_id, campaign_id, expires_at, created_at, updated_at)
            VALUES ('+15550001111', 'esc_2', 'cmp_2', '2026-12-10T12:00:20Z',
                    '2026-12-10T12:00:00Z', '2026-12-10T12:00:00Z')`,
         ),

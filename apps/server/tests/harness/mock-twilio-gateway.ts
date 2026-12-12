@@ -93,7 +93,7 @@ export class MockTwilioGateway implements TwilioGateway {
   ): Promise<ParticipantCallResult> {
     const callSid = this.nextSid("CA");
     this.outboundCalls.push({
-      to: options.userPhone,
+      to: options.userEndpoint,
       from: options.from,
       url: options.statusCallbackUrl,
       callSid,

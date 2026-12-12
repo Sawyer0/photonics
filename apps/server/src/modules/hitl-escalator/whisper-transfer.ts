@@ -13,7 +13,7 @@ export interface WhisperPayload {
   readonly targetCallId: string;
   readonly conferenceSid: string;
   readonly businessCallSid: string;
-  readonly userPhone: string;
+  readonly userEndpoint: string;
   readonly driverName: string;
   readonly loadId?: string;
   readonly reason: string;
@@ -42,7 +42,7 @@ const CLOSURE_TWIML =
   'message and they will call you back shortly. Goodbye.</Say><Hangup/></Response>';
 
 /**
- * Owns broker whisper transfer state. The global user-phone mutex and the
+ * Owns broker whisper transfer state. The global owner-endpoint mutex and the
  * whisper payload are persisted, so a restart during an active ring can still
  * resolve the prompt; the in-memory map is only a write-through cache.
  */
@@ -54,15 +54,15 @@ export class WhisperTransfer {
     this.deps = deps;
   }
 
-  /** Claims the global user-phone mutex; false when another call holds it. */
-  public async reserveUserPhone(payload: WhisperPayload): Promise<boolean> {
+  /** Claims the global owner-endpoint mutex; false when another call holds it. */
+  public async reserveUserEndpoint(payload: WhisperPayload): Promise<boolean> {
     const nowIso = this.deps.clock.now().toISOString();
     const expiresAt = toUtcIso(
       this.deps.clock.nowMs() + this.deps.ringTimeoutSec * 1000 + 5_000,
     );
     const claimed = await this.deps.db.transaction((tx) =>
-      this.deps.hitlDialRepo.claimUserPhoneLease(tx, {
-        userPhone: payload.userPhone,
+      this.deps.hitlDialRepo.claimUserEndpointLease(tx, {
+        userEndpoint: payload.userEndpoint,
         escalationId: payload.escalationId,
         campaignId: payload.campaignId,
         expiresAt,
@@ -79,7 +79,7 @@ export class WhisperTransfer {
         targetCallId: payload.targetCallId,
         conferenceSid: payload.conferenceSid,
         businessCallSid: payload.businessCallSid,
-        userPhone: payload.userPhone,
+        userEndpoint: payload.userEndpoint,
         driverName: payload.driverName,
         ...(payload.loadId !== undefined ? { loadId: payload.loadId } : {}),
         reason: payload.reason,
@@ -121,7 +121,7 @@ export class WhisperTransfer {
       targetCallId: row.target_call_id,
       conferenceSid: row.conference_sid,
       businessCallSid: row.business_call_sid,
-      userPhone: row.user_phone,
+      userEndpoint: row.user_endpoint,
       driverName: row.driver_name,
       reason: row.reason,
       smsFallback: !(row.sms_fallback === false || row.sms_fallback === 0),
@@ -132,7 +132,7 @@ export class WhisperTransfer {
   }
 
   /** Releases the mutex and drops the persisted context for one escalation. */
-  public async releaseUserPhone(escalationId: string): Promise<void> {
+  public async releaseUserEndpoint(escalationId: string): Promise<void> {
     const payload = await this.getPayload(escalationId);
     if (payload !== undefined) {
       await this.cleanup(payload);
@@ -189,7 +189,7 @@ export class WhisperTransfer {
       if (payload.smsFallback) {
         await this.deps.twilio
           .sendSms({
-            to: payload.userPhone,
+            to: payload.userEndpoint,
             from: this.deps.fromNumber,
             body:
               `Freight RED alert on Load ${payload.loadId ?? 'unknown'}: ` +
@@ -228,22 +228,22 @@ export class WhisperTransfer {
   /** Ring timeout: alert the owner by SMS and close the waiting driver legs. */
   public async handleRingTimeout(params: {
     readonly campaignId: string;
-    readonly userPhone?: string;
+    readonly userEndpoint?: string;
     readonly waitingLegs: readonly WaitingLeg[];
     readonly loadId?: string;
     readonly smsFallback?: boolean;
   }): Promise<void> {
     await this.deps.db.transaction((tx) =>
-      this.deps.hitlDialRepo.releaseUserPhoneLeaseByCampaign(
+      this.deps.hitlDialRepo.releaseUserEndpointLeaseByCampaign(
         tx,
         params.campaignId,
       ),
     );
-    const userPhone = params.userPhone;
-    if (userPhone !== undefined && params.smsFallback !== false) {
+    const userEndpoint = params.userEndpoint;
+    if (userEndpoint !== undefined && params.smsFallback !== false) {
       await this.deps.twilio
         .sendSms({
-          to: userPhone,
+          to: userEndpoint,
           from: this.deps.fromNumber,
           body:
             `Freight RED alert on Load ${params.loadId ?? 'unknown'}: ` +
@@ -267,8 +267,8 @@ export class WhisperTransfer {
   private async cleanup(payload: WhisperPayload): Promise<void> {
     try {
       await this.deps.db.transaction(async (tx) => {
-        await this.deps.hitlDialRepo.releaseUserPhoneLease(tx, {
-          userPhone: payload.userPhone,
+        await this.deps.hitlDialRepo.releaseUserEndpointLease(tx, {
+          userEndpoint: payload.userEndpoint,
           escalationId: payload.escalationId,
         });
         await this.deps.hitlDialRepo.deleteWhisperContext(

@@ -1,7 +1,7 @@
 import type { DbTransaction } from '../client.js';
 
-export interface UserPhoneLeaseRow extends Record<string, unknown> {
-  readonly user_phone: string;
+export interface UserEndpointLeaseRow extends Record<string, unknown> {
+  readonly user_endpoint: string;
   readonly escalation_id: string;
   readonly campaign_id: string;
   readonly expires_at: string;
@@ -15,7 +15,7 @@ export interface WhisperContextRow extends Record<string, unknown> {
   readonly target_call_id: string;
   readonly conference_sid: string;
   readonly business_call_sid: string;
-  readonly user_phone: string;
+  readonly user_endpoint: string;
   readonly driver_name: string;
   readonly load_id: string | null;
   readonly reason: string;
@@ -25,8 +25,8 @@ export interface WhisperContextRow extends Record<string, unknown> {
   readonly updated_at: string;
 }
 
-export interface ClaimUserPhoneLeaseParams {
-  readonly userPhone: string;
+export interface ClaimUserEndpointLeaseParams {
+  readonly userEndpoint: string;
   readonly escalationId: string;
   readonly campaignId: string;
   readonly expiresAt: string;
@@ -39,7 +39,7 @@ export interface SaveWhisperContextParams {
   readonly targetCallId: string;
   readonly conferenceSid: string;
   readonly businessCallSid: string;
-  readonly userPhone: string;
+  readonly userEndpoint: string;
   readonly driverName: string;
   readonly loadId?: string;
   readonly reason: string;
@@ -49,22 +49,22 @@ export interface SaveWhisperContextParams {
 
 /** Durable state for the global owner-dial mutex and broker whisper context. */
 export class HitlDialRepo {
-  public async claimUserPhoneLease(
+  public async claimUserEndpointLease(
     tx: DbTransaction,
-    params: ClaimUserPhoneLeaseParams,
+    params: ClaimUserEndpointLeaseParams,
   ): Promise<boolean> {
     const res = await tx.execute(
       `INSERT INTO user_phone_dial_leases (
-        user_phone, escalation_id, campaign_id, expires_at, created_at, updated_at
+        user_endpoint, escalation_id, campaign_id, expires_at, created_at, updated_at
       ) VALUES ($1, $2, $3, $4, $5, $5)
-      ON CONFLICT (user_phone) DO UPDATE SET
+      ON CONFLICT (user_endpoint) DO UPDATE SET
         escalation_id = excluded.escalation_id,
         campaign_id = excluded.campaign_id,
         expires_at = excluded.expires_at,
         updated_at = excluded.updated_at
       WHERE user_phone_dial_leases.expires_at <= $5`,
       [
-        params.userPhone,
+        params.userEndpoint,
         params.escalationId,
         params.campaignId,
         params.expiresAt,
@@ -74,22 +74,22 @@ export class HitlDialRepo {
     return res.rowCount > 0;
   }
 
-  public async releaseUserPhoneLease(
+  public async releaseUserEndpointLease(
     tx: DbTransaction,
     params: {
-      readonly userPhone: string;
+      readonly userEndpoint: string;
       readonly escalationId: string;
     },
   ): Promise<boolean> {
     const res = await tx.execute(
       `DELETE FROM user_phone_dial_leases
-       WHERE user_phone = $1 AND escalation_id = $2`,
-      [params.userPhone, params.escalationId],
+       WHERE user_endpoint = $1 AND escalation_id = $2`,
+      [params.userEndpoint, params.escalationId],
     );
     return res.rowCount > 0;
   }
 
-  public async releaseUserPhoneLeaseByCampaign(
+  public async releaseUserEndpointLeaseByCampaign(
     tx: DbTransaction,
     campaignId: string,
   ): Promise<void> {
@@ -106,7 +106,7 @@ export class HitlDialRepo {
     await tx.execute(
       `INSERT INTO hitl_whisper_context (
         escalation_id, campaign_id, target_call_id, conference_sid,
-        business_call_sid, user_phone, driver_name, load_id, reason,
+        business_call_sid, user_endpoint, driver_name, load_id, reason,
         user_call_sid, sms_fallback, created_at, updated_at
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, $11)
       ON CONFLICT (escalation_id) DO UPDATE SET
@@ -114,7 +114,7 @@ export class HitlDialRepo {
         target_call_id = excluded.target_call_id,
         conference_sid = excluded.conference_sid,
         business_call_sid = excluded.business_call_sid,
-        user_phone = excluded.user_phone,
+        user_endpoint = excluded.user_endpoint,
         driver_name = excluded.driver_name,
         load_id = excluded.load_id,
         reason = excluded.reason,
@@ -126,7 +126,7 @@ export class HitlDialRepo {
         params.targetCallId,
         params.conferenceSid,
         params.businessCallSid,
-        params.userPhone,
+        params.userEndpoint,
         params.driverName,
         params.loadId ?? null,
         params.reason,

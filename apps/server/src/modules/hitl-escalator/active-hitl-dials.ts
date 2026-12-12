@@ -13,7 +13,7 @@ export interface AttachedEscalation {
 
 export interface ActiveCampaignDial {
   readonly campaignId: string;
-  readonly userPhone: string;
+  readonly userEndpoint: string;
   readonly userCallSid: string;
   readonly ringStartedAtMs: number;
   readonly expiresAtMs: number;

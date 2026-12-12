@@ -173,7 +173,7 @@ export class TwilioClient implements TwilioGateway {
     return this.runWithRetry('twilio.bridgeUserTakeover', async () => {
       const participant = await this.sdk.conferences(options.conferenceName).participants.create({
         from: options.from,
-        to: resolveUserDialTarget(options.userPhone),
+        to: resolveUserDialTarget(options.userEndpoint),
         endConferenceOnExit: true,
         statusCallback: options.statusCallbackUrl,
         statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],

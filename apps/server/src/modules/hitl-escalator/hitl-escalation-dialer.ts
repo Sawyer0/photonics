@@ -69,12 +69,12 @@ export class HitlEscalationDialer {
     const nowIso = this.clock.now().toISOString();
     const candidateId = randomUUID();
 
-    if (request.userPhone === null || !request.allowHoldAndCallUser) {
+    if (request.userEndpoint === null || !request.allowHoldAndCallUser) {
       return this.handleOmittedPhoneFallback(
         request, normalizedKeys, factKeyHash, candidateId, nowIso,
       );
     }
-    const userPhone = request.userPhone;
+    const userEndpoint = request.userEndpoint;
 
     const leaseToken = randomUUID();
     const leaseExpiresAtIso = toUtcIso(this.clock.nowMs() + HITL_DIAL_LEASE_MS);
@@ -139,13 +139,13 @@ export class HitlEscalationDialer {
       targetCallId: request.targetCallId,
       conferenceSid: request.conferenceSid,
       businessCallSid: request.businessCallSid,
-      userPhone,
+      userEndpoint,
       driverName: request.driverName ?? 'the driver',
       reason: request.questionForUser,
       smsFallback: request.smsFallback !== false,
       ...(request.loadId !== undefined ? { loadId: request.loadId } : {}),
     };
-    if (!await this.whisper.reserveUserPhone(whisperPayload)) {
+    if (!await this.whisper.reserveUserEndpoint(whisperPayload)) {
       await this.db.transaction(async (tx) => {
         await this.hitlRepo.releaseDialLease(tx, {
           campaignId: request.campaignId,
@@ -156,7 +156,7 @@ export class HitlEscalationDialer {
       });
       if (request.smsFallback !== false) {
         await this.twilio.sendSms({
-          to: userPhone,
+          to: userEndpoint,
           from: this.fromNumber,
           body:
             'Freight RED alert: another broker call is active. We could not ' +
@@ -194,14 +194,14 @@ export class HitlEscalationDialer {
     let dialResult: DialCallResult;
     try {
       dialResult = await this.twilio.dialUserHitl({
-        to: userPhone,
+        to: userEndpoint,
         from: this.fromNumber,
         twimlUrl,
         statusCallbackUrl: this.statusCallbackUrl,
         timeoutSeconds: this.ringTimeoutSec,
       });
     } catch (error: unknown) {
-      await this.whisper.releaseUserPhone(escalation.escalation_id);
+      await this.whisper.releaseUserEndpoint(escalation.escalation_id);
       throw error;
     }
     await this.whisper.registerDialStarted(escalation.escalation_id, dialResult.callSid);

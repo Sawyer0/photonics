@@ -47,7 +47,7 @@ describe("Integration: Missed HITL callback flow", () => {
         targetCallId: "cmp_int_missed_hitl:t1",
         conferenceSid: "CF_INT_1",
         businessCallSid: "CA_INT_1",
-        userPhone: "+15550009999",
+        userEndpoint: "+15550009999",
         allowHoldAndCallUser: true,
         missingFactKeys: ["vehicle_vin"],
         questionForUser: "What is your vehicle VIN?",
