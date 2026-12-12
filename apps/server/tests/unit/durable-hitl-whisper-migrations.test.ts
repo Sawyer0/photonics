@@ -14,7 +14,7 @@ describe('005_durable_hitl_whisper migration', () => {
     await runMigrations(db);
     try {
       const leaseCols = await db.query<{ name: string; pk: number }>(
-        'PRAGMA table_info(user_phone_dial_leases)',
+        'PRAGMA table_info(user_endpoint_dial_leases)',
       );
       expect(leaseCols.map((row) => row.name)).toEqual([
         'user_endpoint',
@@ -36,14 +36,14 @@ describe('005_durable_hitl_whisper migration', () => {
       expect(names).toContain('load_id');
 
       await db.execute(
-        `INSERT INTO user_phone_dial_leases
+        `INSERT INTO user_endpoint_dial_leases
           (user_endpoint, escalation_id, campaign_id, expires_at, created_at, updated_at)
          VALUES ('+15550001111', 'esc_1', 'cmp_1', '2026-12-10T12:00:20Z',
                  '2026-12-10T12:00:00Z', '2026-12-10T12:00:00Z')`,
       );
       await expect(
         db.execute(
-          `INSERT INTO user_phone_dial_leases
+          `INSERT INTO user_endpoint_dial_leases
             (user_endpoint, escalation_id, campaign_id, expires_at, created_at, updated_at)
            VALUES ('+15550001111', 'esc_2', 'cmp_2', '2026-12-10T12:00:20Z',
                    '2026-12-10T12:00:00Z', '2026-12-10T12:00:00Z')`,
@@ -62,5 +62,13 @@ describe('005_durable_hitl_whisper migration', () => {
     expect(pgSql).toContain('user_phone_dial_leases');
     expect(pgSql).toContain('hitl_whisper_context');
     expect(pgSql).toContain('escalation_id');
+
+    const renameSql = readFileSync(
+      join(MIGRATIONS_DIR, 'postgres/009_dial_endpoint_table.sql'),
+      'utf8',
+    );
+    expect(renameSql).toContain(
+      'ALTER TABLE user_phone_dial_leases RENAME TO user_endpoint_dial_leases',
+    );
   });
 });

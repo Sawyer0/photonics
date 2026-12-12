@@ -54,7 +54,7 @@ export class HitlDialRepo {
     params: ClaimUserEndpointLeaseParams,
   ): Promise<boolean> {
     const res = await tx.execute(
-      `INSERT INTO user_phone_dial_leases (
+      `INSERT INTO user_endpoint_dial_leases (
         user_endpoint, escalation_id, campaign_id, expires_at, created_at, updated_at
       ) VALUES ($1, $2, $3, $4, $5, $5)
       ON CONFLICT (user_endpoint) DO UPDATE SET
@@ -62,7 +62,7 @@ export class HitlDialRepo {
         campaign_id = excluded.campaign_id,
         expires_at = excluded.expires_at,
         updated_at = excluded.updated_at
-      WHERE user_phone_dial_leases.expires_at <= $5`,
+      WHERE user_endpoint_dial_leases.expires_at <= $5`,
       [
         params.userEndpoint,
         params.escalationId,
@@ -82,7 +82,7 @@ export class HitlDialRepo {
     },
   ): Promise<boolean> {
     const res = await tx.execute(
-      `DELETE FROM user_phone_dial_leases
+      `DELETE FROM user_endpoint_dial_leases
        WHERE user_endpoint = $1 AND escalation_id = $2`,
       [params.userEndpoint, params.escalationId],
     );
@@ -94,7 +94,7 @@ export class HitlDialRepo {
     campaignId: string,
   ): Promise<void> {
     await tx.execute(
-      'DELETE FROM user_phone_dial_leases WHERE campaign_id = $1',
+      'DELETE FROM user_endpoint_dial_leases WHERE campaign_id = $1',
       [campaignId],
     );
   }
