@@ -1,7 +1,9 @@
 import type { Logger } from '../logger.js';
+import { ConfigError } from '../errors.js';
 import type {
   AttachAiParticipantOptions,
   BridgeUserTakeoverOptions,
+  CallSnapshot,
   ConferenceParticipant,
   DialCallResult,
   DialConferenceTargetOptions,
@@ -84,5 +86,14 @@ export class SmsSuppressedTwilioGateway implements TwilioGateway {
 
   public mintVoiceToken(identity: string): Promise<string> {
     return this.inner.mintVoiceToken(identity);
+  }
+
+  public fetchCall(callSid: string): Promise<CallSnapshot> {
+    if (this.inner.fetchCall === undefined) {
+      throw new ConfigError(
+        'The configured Twilio gateway cannot reconcile calls before releasing a handoff claim',
+      );
+    }
+    return this.inner.fetchCall(callSid);
   }
 }

@@ -3,7 +3,7 @@ import type { Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { IdempotencyRepo } from '../../infra/db/repositories/idempotency.repo.js';
 import type { Logger } from '../../infra/logger.js';
-import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import type { CallSnapshot, TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import {
   buildHandoffAttemptedEvent,
   buildHandoffResolvedEvent,
@@ -65,6 +65,15 @@ export interface HandoffOutcomeRequest {
   readonly targetCallId: string;
   readonly dispatcherOutcome: DispatcherOutcome;
 }
+
+/** A call in one of these states cannot have accepted a new redirect. */
+const TERMINAL_CALL_STATUSES: ReadonlySet<string> = new Set([
+  'completed',
+  'canceled',
+  'failed',
+  'busy',
+  'no-answer',
+]);
 
 /**
  * Owns the dispatcher handoff attempt: one idempotent redirect of the live
@@ -129,16 +138,19 @@ export class DispatcherHandoff {
         ? { tacVoiceDomain: this.deps.tacVoiceDomain }
         : {}),
     });
+    const attemptStartedMs = this.deps.clock.nowMs();
     try {
       await this.deps.twilio.redirectCall({
         callSid: request.businessCallSid,
         twiml,
       });
     } catch (error: unknown) {
-      // The redirect did not happen, so free the claim and let a retry try
-      // again instead of stranding the driver without a dispatcher.
-      await this.deps.db.transaction((tx) =>
-        this.deps.idempotencyRepo.release(tx, claimKey),
+      // Only free the claim when the provider proves the redirect did not
+      // land; otherwise a retry could ring the dispatcher twice.
+      const released = await this.reconcileAndRelease(
+        claimKey,
+        request.businessCallSid,
+        attemptStartedMs,
       );
       await this.emitSafely(buildHandoffAttemptedEvent(payload, 'FAILED', nowIso));
       this.deps.logger.warn(
@@ -147,6 +159,7 @@ export class DispatcherHandoff {
           campaign_id: request.campaignId,
           target_call_id: request.targetCallId,
           handoff_id: payload.handoffId,
+          claim_released: released,
           err: error,
         },
         'Failed to redirect the call into the dispatcher flow',
@@ -220,6 +233,54 @@ export class DispatcherHandoff {
         );
       }
     }
+    return true;
+  }
+
+  /**
+   * Reconciles an ambiguous redirect failure against the provider. The claim
+   * is released only when the call is terminal or provably untouched since the
+   * attempt began; anything else stays claimed (fail closed).
+   */
+  private async reconcileAndRelease(
+    claimKey: string,
+    callSid: string,
+    attemptStartedMs: number,
+  ): Promise<boolean> {
+    const fetchCall = this.deps.twilio.fetchCall;
+    if (fetchCall === undefined) {
+      this.deps.logger.warn(
+        { event: 'handoff_reconcile_unavailable', call_sid: callSid },
+        'Twilio gateway cannot reconcile the call; keeping the handoff claim',
+      );
+      return false;
+    }
+    let snapshot: CallSnapshot;
+    try {
+      snapshot = await fetchCall.call(this.deps.twilio, callSid);
+    } catch (error: unknown) {
+      this.deps.logger.warn(
+        { event: 'handoff_reconcile_failed', call_sid: callSid, err: error },
+        'Could not read the call; keeping the handoff claim',
+      );
+      return false;
+    }
+    const terminal = TERMINAL_CALL_STATUSES.has(snapshot.status);
+    const untouched =
+      snapshot.updatedAtMs !== undefined && snapshot.updatedAtMs <= attemptStartedMs;
+    if (!terminal && !untouched) {
+      this.deps.logger.warn(
+        {
+          event: 'handoff_reconcile_uncertain',
+          call_sid: callSid,
+          call_status: snapshot.status,
+        },
+        'Redirect may have landed; keeping the handoff claim',
+      );
+      return false;
+    }
+    await this.deps.db.transaction((tx) =>
+      this.deps.idempotencyRepo.release(tx, claimKey),
+    );
     return true;
   }
 

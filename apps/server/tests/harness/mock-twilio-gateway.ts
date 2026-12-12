@@ -1,6 +1,7 @@
 import type {
   AttachAiParticipantOptions,
   BridgeUserTakeoverOptions,
+  CallSnapshot,
   ConferenceParticipant,
   DialCallResult,
   DialConferenceTargetOptions,
@@ -47,6 +48,8 @@ export class MockTwilioGateway implements TwilioGateway {
   public readonly cancelledCalls: string[] = [];
   public readonly redirectedCalls: RecordedRedirect[] = [];
   public readonly conferenceParticipants: ConferenceParticipant[] = [];
+  public callStatus = 'in-progress';
+  public callUpdatedAtMs: number | undefined;
   private seq = 0;
 
   private nextSid(prefix: string): string {
@@ -141,5 +144,15 @@ export class MockTwilioGateway implements TwilioGateway {
 
   public async mintVoiceToken(identity: string): Promise<string> {
     return `mock-voice-token:${identity}`;
+  }
+
+  public async fetchCall(callSid: string): Promise<CallSnapshot> {
+    return {
+      callSid,
+      status: this.callStatus,
+      ...(this.callUpdatedAtMs !== undefined
+        ? { updatedAtMs: this.callUpdatedAtMs }
+        : {}),
+    };
   }
 }

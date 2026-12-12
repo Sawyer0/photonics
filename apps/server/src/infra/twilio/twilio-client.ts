@@ -9,6 +9,7 @@ import {
 import type {
   AttachAiParticipantOptions,
   BridgeUserTakeoverOptions,
+  CallSnapshot,
   ConferenceParticipant,
   DialCallResult,
   DialConferenceTargetOptions,
@@ -55,6 +56,10 @@ export interface TwilioSdkClient {
       readonly status?: 'canceled' | 'completed';
       readonly twiml?: string;
     }): Promise<unknown>;
+    fetch?(): Promise<{
+      readonly status: string;
+      readonly dateUpdated?: Date | string;
+    }>;
   }) & {
     create(params: {
       readonly to: string;
@@ -215,6 +220,30 @@ export class TwilioClient implements TwilioGateway {
   public async redirectCall(options: RedirectCallOptions): Promise<void> {
     await this.runWithRetry('twilio.redirectCall', async () => {
       await this.sdk.calls(options.callSid).update({ twiml: options.twiml });
+    });
+  }
+
+  public async fetchCall(callSid: string): Promise<CallSnapshot> {
+    return this.runWithRetry('twilio.fetchCall', async () => {
+      const callContext = this.sdk.calls(callSid);
+      if (callContext.fetch === undefined) {
+        throw new ConfigError('The Twilio SDK client cannot fetch call state');
+      }
+      const call = await callContext.fetch();
+      const updated = call.dateUpdated;
+      const updatedAtMs =
+        updated instanceof Date
+          ? updated.getTime()
+          : updated !== undefined
+            ? Date.parse(updated)
+            : undefined;
+      return {
+        callSid,
+        status: call.status,
+        ...(updatedAtMs !== undefined && !Number.isNaN(updatedAtMs)
+          ? { updatedAtMs }
+          : {}),
+      };
     });
   }
 

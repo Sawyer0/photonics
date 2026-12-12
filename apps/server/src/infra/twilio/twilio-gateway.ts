@@ -67,6 +67,13 @@ export interface DialCallResult {
   readonly callSid: string;
 }
 
+export interface CallSnapshot {
+  readonly callSid: string;
+  readonly status: string;
+  /** Provider-side last update, used to detect whether a redirect landed. */
+  readonly updatedAtMs?: number;
+}
+
 export interface ParticipantCallResult {
   readonly callSid: string;
 }
@@ -89,4 +96,9 @@ export interface TwilioGateway {
   ): Promise<readonly ConferenceParticipant[]>;
   sendSms(options: SendSmsOptions): Promise<SendSmsResult>;
   mintVoiceToken(identity: string): Promise<string>;
+  /**
+   * Reads the provider's current view of a call so an ambiguous redirect
+   * failure can be reconciled before its idempotency claim is released.
+   */
+  fetchCall?(callSid: string): Promise<CallSnapshot>;
 }
