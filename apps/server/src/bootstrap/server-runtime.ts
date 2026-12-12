@@ -556,9 +556,19 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
   }, 1000);
   actorTickInterval.unref();
   const handoffReaperInterval = setInterval(() => {
-    void dispatcherHandoff.reapStaleAttempts().catch((error: unknown) => {
-      logger.error({ err: error }, 'handoff_reaper_failed');
-    });
+    void dispatcherHandoff
+      .reapStaleAttempts()
+      .then((reaped) => {
+        if (reaped > 0) {
+          logger.warn(
+            { event: 'handoff_attempts_reaped', count: reaped },
+            'Marked stale dispatcher handoffs for recovery',
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        logger.error({ err: error }, 'handoff_reaper_failed');
+      });
   }, 60_000);
   handoffReaperInterval.unref();
 
