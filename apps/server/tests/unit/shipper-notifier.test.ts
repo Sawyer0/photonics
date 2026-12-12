@@ -102,6 +102,9 @@ describe('ShipperNotifier', () => {
         claimed.add(key);
         return true;
       },
+      async release(_tx, key) {
+        return claimed.delete(key);
+      },
     };
     const tx = {
       dialect: 'sqlite' as const,

@@ -15,4 +15,19 @@ export class IdempotencyRepo {
     );
     return result.rowCount > 0;
   }
+
+  /**
+   * Releases a claim whose side effect never happened, so a retry can claim it
+   * again. Never call this after a successful side effect.
+   */
+  public async release(
+    tx: DbTransaction,
+    idempotencyKey: string,
+  ): Promise<boolean> {
+    const result = await tx.execute(
+      `DELETE FROM webhook_idempotency WHERE idempotency_key = $1`,
+      [idempotencyKey],
+    );
+    return result.rowCount > 0;
+  }
 }

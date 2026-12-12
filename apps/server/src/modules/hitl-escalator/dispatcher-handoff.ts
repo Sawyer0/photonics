@@ -97,10 +97,11 @@ export class DispatcherHandoff {
       ...(request.summary !== undefined ? { summary: request.summary } : {}),
     });
     const nowIso = this.deps.clock.now().toISOString();
+    const claimKey = `dispatcher_handoff:${payload.handoffId}`;
     const claimed = await this.deps.db.transaction((tx) =>
       this.deps.idempotencyRepo.tryClaim(
         tx,
-        `dispatcher_handoff:${payload.handoffId}`,
+        claimKey,
         'dispatcher_handoff',
         nowIso,
       ),
@@ -134,6 +135,11 @@ export class DispatcherHandoff {
         twiml,
       });
     } catch (error: unknown) {
+      // The redirect did not happen, so free the claim and let a retry try
+      // again instead of stranding the driver without a dispatcher.
+      await this.deps.db.transaction((tx) =>
+        this.deps.idempotencyRepo.release(tx, claimKey),
+      );
       await this.emitSafely(buildHandoffAttemptedEvent(payload, 'FAILED', nowIso));
       this.deps.logger.warn(
         {
