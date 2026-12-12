@@ -12,9 +12,11 @@ import type { InboundRouter } from '../../modules/channel-router/inbound-router.
 import { selectVoiceTransport } from '../../modules/channel-router/voice-transport-selection.js';
 import type { WebhookIngestor } from '../../modules/channel-router/webhook-ingestor.js';
 import type { HitlEscalatorService } from '../../modules/hitl-escalator/hitl-escalator.service.js';
+import type { DispatcherHandoff } from '../../modules/hitl-escalator/dispatcher-handoff.js';
 import type { Logger } from '../../infra/logger.js';
 import type { SwarmCoordinator } from '../../modules/coordinator/swarm-coordinator.js';
 import { buildTerminalCallSummary } from '../../modules/channel-router/terminal-call-summary.js';
+import { registerHandoffRoutes } from './handoff.routes.js';
 import { registerWhisperRoutes } from './whisper.routes.js';
 
 const EmptyTwiml = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
@@ -93,6 +95,7 @@ export interface TwilioWebhookRoutesOptions {
   readonly inboundRouter: InboundRouter;
   readonly actorRegistry?: ActorRegistry;
   readonly hitlEscalator?: HitlEscalatorService;
+  readonly dispatcherHandoff?: DispatcherHandoff;
   readonly coordinator?: SwarmCoordinator;
   readonly logger: Logger;
   readonly conversationRelayWsUrl?: string;
@@ -317,5 +320,12 @@ export function registerTwilioWebhookRoutes(
     publicBaseUrl: options.publicBaseUrl,
     signatureVerifier: options.signatureVerifier,
     ...(options.hitlEscalator !== undefined ? { hitlEscalator: options.hitlEscalator } : {}),
+  });
+  registerHandoffRoutes(app, {
+    publicBaseUrl: options.publicBaseUrl,
+    signatureVerifier: options.signatureVerifier,
+    ...(options.dispatcherHandoff !== undefined
+      ? { dispatcherHandoff: options.dispatcherHandoff }
+      : {}),
   });
 }

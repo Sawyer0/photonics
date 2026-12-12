@@ -224,6 +224,8 @@ export function applyCoordinatorEvent(
       };
     }
     case 'HITL_RING_STARTED':
+    case 'HANDOFF_ATTEMPTED':
+    case 'HANDOFF_RESOLVED':
     case 'CALLBACK_SCHEDULED':
     case 'FAN_IN_BARRIER_SET':
       return previous;

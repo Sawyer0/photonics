@@ -175,7 +175,9 @@ function applyEvent(state: MutableReplayState, event: CoordinatorEvent, seq: num
       return;
     }
     case "TRANSCRIPT_DELTA":
-    case "HITL_ESCALATED": {
+    case "HITL_ESCALATED":
+    case "HANDOFF_ATTEMPTED":
+    case "HANDOFF_RESOLVED": {
       return;
     }
     case "LOCK_RENEWED": {

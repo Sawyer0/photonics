@@ -19,6 +19,7 @@ import type { WebhookIngestor } from './modules/channel-router/webhook-ingestor.
 import type { EventBus } from './modules/coordinator/event-bus.js';
 import type { SwarmCoordinator } from './modules/coordinator/swarm-coordinator.js';
 import type { GoalCompilerService } from './modules/goal-compiler/goal-compiler.service.js';
+import type { DispatcherHandoff } from './modules/hitl-escalator/dispatcher-handoff.js';
 import type { HitlEscalatorService } from './modules/hitl-escalator/hitl-escalator.service.js';
 import type { PolicyGateService } from './modules/policy-gate/policy-gate.service.js';
 import { WsTicketStore } from './api/auth.js';
@@ -60,6 +61,7 @@ export interface BuildAppOptions {
   readonly rehydrationSource?: RelayRehydrationSource;
   readonly llm?: LlmGateway;
   readonly hitlEscalator?: HitlEscalatorService;
+  readonly dispatcherHandoff?: DispatcherHandoff;
   readonly disclosureText?: string;
   readonly createInboundTriagePort?: (params: {
     readonly callerNumber: string;
@@ -156,6 +158,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       `${options.config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/media-streams`,
     ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
     ...(options.hitlEscalator !== undefined ? { hitlEscalator: options.hitlEscalator } : {}),
+    ...(options.dispatcherHandoff !== undefined
+      ? { dispatcherHandoff: options.dispatcherHandoff }
+      : {}),
     coordinator: options.coordinator,
     logger: options.logger,
     ...(options.config.CONFERENCE_HOLD_MUSIC_URL !== undefined

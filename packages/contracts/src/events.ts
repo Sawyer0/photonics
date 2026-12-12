@@ -85,6 +85,29 @@ export const HitlRingStartedEventSchema = z.object({
   occurred_at: UtcTimestamp,
 });
 
+export const HandoffAttemptedEventSchema = z.object({
+  type: z.literal('HANDOFF_ATTEMPTED'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  handoff_id: z.string().min(1),
+  mode: z.enum(['studio', 'tac']),
+  outcome: z.enum(['REDIRECTED', 'FAILED', 'COALESCED']),
+  load_id: z.string().min(1).nullable().optional(),
+  load_status: z.string().min(1),
+  milestone: z.string().min(1),
+  escalation_reason: z.string().min(1),
+  occurred_at: UtcTimestamp,
+});
+
+export const HandoffResolvedEventSchema = z.object({
+  type: z.literal('HANDOFF_RESOLVED'),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1),
+  handoff_id: z.string().min(1),
+  dispatcher_outcome: z.enum(['ANSWERED', 'TIMED_OUT', 'FAILED', 'CANCELLED']),
+  occurred_at: UtcTimestamp,
+});
+
 export const CallbackScheduledEventSchema = z.object({
   type: z.literal('CALLBACK_SCHEDULED'),
   campaign_id: z.string().min(1),
@@ -201,6 +224,8 @@ export const CoordinatorEventSchema = z.discriminatedUnion('type', [
   TargetOptedOutEventSchema,
   HitlEscalatedEventSchema,
   HitlRingStartedEventSchema,
+  HandoffAttemptedEventSchema,
+  HandoffResolvedEventSchema,
   CallbackScheduledEventSchema,
   FanInBarrierSetEventSchema,
   CallCheckpointedEventSchema,

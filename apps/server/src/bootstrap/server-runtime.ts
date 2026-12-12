@@ -52,6 +52,7 @@ import {
 import { OwnerVoiceNotifier } from '../modules/coordinator/owner-voice-notifier.js';
 import { GoalCompilerService } from '../modules/goal-compiler/goal-compiler.service.js';
 import { HitlEscalatorService } from '../modules/hitl-escalator/hitl-escalator.service.js';
+import { DispatcherHandoff } from '../modules/hitl-escalator/dispatcher-handoff.js';
 import { PluginRegistry } from '../modules/plugins/plugin-registry.js';
 import { QuoteSwarmPlugin } from '../modules/plugins/presets/quote-swarm.plugin.js';
 import { SlotHuntPlugin } from '../modules/plugins/presets/slot-hunt.plugin.js';
@@ -304,6 +305,24 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     statusCallbackUrl: `${config.PUBLIC_BASE_URL}/v1/webhooks/twilio/status`,
     ringTimeoutSec: config.HITL_RING_TIMEOUT_SEC,
   });
+  const dispatcherHandoff = new DispatcherHandoff({
+    clock,
+    db,
+    idempotencyRepo: new IdempotencyRepo(),
+    twilio: twilioGateway,
+    coordinator,
+    logger,
+    mode: config.HANDOFF_MODE,
+    ...(config.TWILIO_ACCOUNT_SID !== undefined
+      ? { accountSid: config.TWILIO_ACCOUNT_SID }
+      : {}),
+    ...(config.TWILIO_STUDIO_HANDOFF_FLOW_SID !== undefined
+      ? { studioFlowSid: config.TWILIO_STUDIO_HANDOFF_FLOW_SID }
+      : {}),
+    ...(config.TWILIO_VOICE_PUBLIC_DOMAIN !== undefined
+      ? { tacVoiceDomain: config.TWILIO_VOICE_PUBLIC_DOMAIN }
+      : {}),
+  });
   const checkpointRepo = new CheckpointRepo();
   const rehydrationSource: RelayRehydrationSource = {
     getCheckpoint: async (targetCallId) => {
@@ -388,6 +407,20 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         new UserEndpointRepo().findPrimaryByUserKey(tx, OWNER_USER_KEY),
       );
       const userEndpoint = ownerEndpoint?.address ?? null;
+      if (spec.plugin_id === 'freight-swarm') {
+        const handoff = await dispatcherHandoff.attempt({
+          campaignId: input.campaignId,
+          targetCallId: input.targetCallId,
+          businessCallSid: row?.twilio_call_sid ?? '',
+          blackboard: await coordinator.getBlackboard(input.campaignId),
+          escalationReason: input.reason,
+          ...(typeof loadId === 'string' ? { loadId } : {}),
+          ...(userEndpoint !== null ? { dispatcherEndpoint: userEndpoint } : {}),
+        });
+        if (handoff.attempted) {
+          return 'DIALING';
+        }
+      }
       const result = await hitlEscalator.escalate({
         campaignId: input.campaignId,
         targetCallId: input.targetCallId,
@@ -539,6 +572,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     rehydrationSource,
     llm,
     hitlEscalator,
+    dispatcherHandoff,
     voiceLaunchService,
     ...(mediaStreamsConfigured
       ? {
