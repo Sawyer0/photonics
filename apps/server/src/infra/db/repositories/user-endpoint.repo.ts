@@ -63,21 +63,63 @@ export class UserEndpointRepo {
   }
 
   /**
-   * The endpoint HITL dials for a user: a phone if one exists (SMS fallback
-   * needs it), otherwise the first SIP endpoint.
+   * The endpoint HITL dials for a user. An explicit preference wins; without
+   * one, keep the legacy phone-first order (SMS fallback needs a phone).
    */
   public async findPrimaryByUserKey(
     tx: DbTransaction,
     userKey: string,
   ): Promise<UserEndpointRow | null> {
     const rows = await tx.query<UserEndpointRow>(
-      `SELECT id, user_key, kind, address, created_at
-       FROM user_endpoints
-       WHERE user_key = $1
-       ORDER BY CASE kind WHEN 'phone' THEN 0 ELSE 1 END, created_at ASC
+      `SELECT e.id, e.user_key, e.kind, e.address, e.created_at
+       FROM user_endpoints e
+       LEFT JOIN user_endpoint_preferences p
+         ON p.user_key = e.user_key AND p.primary_endpoint_id = e.id
+       WHERE e.user_key = $1
+       ORDER BY CASE WHEN p.primary_endpoint_id IS NULL THEN 1 ELSE 0 END,
+                CASE e.kind WHEN 'phone' THEN 0 ELSE 1 END,
+                e.created_at ASC
        LIMIT 1`,
       [userKey],
     );
     return rows[0] ?? null;
+  }
+
+  /**
+   * Records which endpoint a dispatcher wants dialed first. Returns false when
+   * the endpoint does not belong to that user, so a typo cannot select another
+   * dispatcher's phone.
+   */
+  public async setPrimaryEndpoint(
+    tx: DbTransaction,
+    params: { readonly userKey: string; readonly endpointId: string; readonly nowIso: string },
+  ): Promise<boolean> {
+    const owned = await tx.query<{ id: string }>(
+      `SELECT id FROM user_endpoints WHERE id = $1 AND user_key = $2`,
+      [params.endpointId, params.userKey],
+    );
+    if (owned.length === 0) {
+      return false;
+    }
+    await tx.execute(
+      `INSERT INTO user_endpoint_preferences (user_key, primary_endpoint_id, updated_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_key) DO UPDATE SET
+         primary_endpoint_id = excluded.primary_endpoint_id,
+         updated_at = excluded.updated_at`,
+      [params.userKey, params.endpointId, params.nowIso],
+    );
+    return true;
+  }
+
+  /** Drops the preference so the legacy phone-first order applies again. */
+  public async clearPrimaryEndpoint(
+    tx: DbTransaction,
+    userKey: string,
+  ): Promise<void> {
+    await tx.execute(
+      `DELETE FROM user_endpoint_preferences WHERE user_key = $1`,
+      [userKey],
+    );
   }
 }
