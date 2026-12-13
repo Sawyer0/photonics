@@ -1,9 +1,12 @@
 import type { EscalationQueueItem } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
-import { InvalidTransitionError } from "../../infra/errors.js";
+import { InvalidTransitionError, LockConflictError } from "../../infra/errors.js";
 import type { DriverRepo } from "../../infra/db/repositories/driver.repo.js";
-import type { DispatcherRepo } from "../../infra/db/repositories/dispatcher.repo.js";
+import type {
+  DispatcherRecord,
+  DispatcherRepo,
+} from "../../infra/db/repositories/dispatcher.repo.js";
 import type {
   EscalationQueueRepo,
   QueueRecord,
@@ -165,6 +168,81 @@ export class DeskQueueService {
     return this.deps.db.transaction((tx) =>
       this.deps.queueRepo.release(tx, { itemId, dispatcherId, nowIso }),
     );
+  }
+
+  /**
+   * Take a queue item for a dispatcher. The active-call slot is a conditional
+   * update, so a second take fails with a typed error instead of stacking.
+   */
+  public async takeItem(
+    itemId: string,
+    dispatcherId: string,
+  ): Promise<{ readonly item: QueueRecord; readonly dispatcher: DispatcherRecord }> {
+    const nowIso = this.deps.clock.now().toISOString();
+    return this.deps.db.transaction(async (tx) => {
+      const item = await this.deps.queueRepo.findById(tx, itemId);
+      if (item === null || item.state !== "QUEUED") {
+        throw new InvalidTransitionError("Queue item is not available to take", {
+          item_id: itemId,
+        });
+      }
+      const dispatcher = await this.deps.dispatcherRepo.findById(tx, dispatcherId);
+      if (dispatcher === null) {
+        throw new InvalidTransitionError("Dispatcher not found", {
+          dispatcher_id: dispatcherId,
+        });
+      }
+      const activeWon = await this.deps.dispatcherRepo.claimActiveCall(tx, {
+        dispatcherId,
+        callId: item.call_id,
+        nowIso,
+      });
+      if (!activeWon) {
+        throw new LockConflictError("Dispatcher already has an active call", {
+          dispatcher_id: dispatcherId,
+          active_call_id: dispatcher.active_call_id,
+        });
+      }
+      const claimed = await this.deps.queueRepo.claim(tx, {
+        itemId,
+        dispatcherId,
+        nowIso,
+      });
+      if (!claimed) {
+        throw new InvalidTransitionError("Queue item was taken by someone else", {
+          item_id: itemId,
+        });
+      }
+      const updated = await this.deps.queueRepo.findById(tx, itemId);
+      if (updated === null) {
+        throw new InvalidTransitionError("Queue item vanished after take", {
+          item_id: itemId,
+        });
+      }
+      return { item: updated, dispatcher };
+    });
+  }
+
+  /** Ends a take: the queue claim goes back and the active-call slot clears. */
+  public async releaseTake(itemId: string): Promise<boolean> {
+    const nowIso = this.deps.clock.now().toISOString();
+    return this.deps.db.transaction(async (tx) => {
+      const item = await this.deps.queueRepo.findById(tx, itemId);
+      if (item === null || item.claimed_by === null) {
+        return false;
+      }
+      await this.deps.queueRepo.release(tx, {
+        itemId,
+        dispatcherId: item.claimed_by,
+        nowIso,
+      });
+      await this.deps.dispatcherRepo.releaseActiveCall(tx, {
+        dispatcherId: item.claimed_by,
+        callId: item.call_id,
+        nowIso,
+      });
+      return true;
+    });
   }
 
   /** An unanswered dial keeps its place and gains a timeout mark. */
