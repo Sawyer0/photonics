@@ -119,6 +119,23 @@ describe("DeskShiftService", () => {
     }
   });
 
+  it("counts only items whose target actually changes", async () => {
+    const { db, shift, queue, queueRepo } = await setup();
+    try {
+      await admitThree(queue);
+      // Pre-aim every item at the next dispatcher: the swap must count zero.
+      await queueRepo.retargetOpenItems(db, {
+        dispatcherId: "dsp_2",
+        nowIso: NOW,
+      });
+      const result = await shift.setShiftState("dsp_1", "OFF_SHIFT");
+      expect(result.nextDispatcherId).toBe("dsp_2");
+      expect(result.retargetedItems).toBe(0);
+    } finally {
+      await db.close();
+    }
+  });
+
   it("releases a claimed item and the active call across the swap", async () => {
     const { db, shift, queue } = await setup();
     try {

@@ -101,10 +101,14 @@ export class DeskShiftService {
       );
       const nextDispatcherId =
         resolution.kind === "DISPATCHER" ? resolution.dispatcher.id : null;
-      // Only open items that actually have a new target are re-targeted.
+      // Only open items that actually have a new target are re-targeted, and
+      // the count comes from the conditional update itself.
       const retargetedItems =
         state !== "ON_SHIFT" && nextDispatcherId !== null
-          ? (await this.deps.queueRepo.listOpenOrdered(tx)).length
+          ? await this.deps.queueRepo.retargetOpenItems(tx, {
+              dispatcherId: nextDispatcherId,
+              nowIso,
+            })
           : 0;
       this.deps.logger.info(
         {
