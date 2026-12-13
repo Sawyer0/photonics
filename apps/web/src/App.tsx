@@ -1,5 +1,5 @@
-import { SwarmControlRoom } from './components/SwarmControlRoom';
+import { ControlRoomShell } from './components/ControlRoomShell';
 
 export function App() {
-  return <SwarmControlRoom />;
+  return <ControlRoomShell />;
 }

@@ -9,6 +9,22 @@ import {
   ListSwarmsResponseSchema,
   SharedBlackboardSchema,
   SwarmStatusResponseSchema,
+  DeskQueueResponseSchema,
+  DeskThreadResponseSchema,
+  DeskMessageSchema,
+  DriverRosterResponseSchema,
+  DriverSchema,
+  DispatcherListResponseSchema,
+  CreateDriverRequestSchema,
+  PostDeskMessageRequestSchema,
+  TakeQueueItemRequestSchema,
+  TakeQueueItemResponseSchema,
+  ReassignQueueItemRequestSchema,
+  ReassignQueueItemResponseSchema,
+  CallbackQueueItemRequestSchema,
+  CallbackQueueItemResponseSchema,
+  ShiftToggleRequestSchema,
+  ShiftToggleResponseSchema,
   type CreateSwarmRequest,
   type CreateSwarmResponse,
   type ApproveCandidateRequest,
@@ -18,6 +34,22 @@ import {
   type InjectFactsResponse,
   type ListSwarmsResponse,
   type SwarmStatusResponse,
+  type DeskQueueResponse,
+  type DeskThreadResponse,
+  type DeskMessage,
+  type DriverRosterResponse,
+  type Driver,
+  type DispatcherListResponse,
+  type CreateDriverRequest,
+  type PostDeskMessageRequest,
+  type TakeQueueItemRequest,
+  type TakeQueueItemResponse,
+  type ReassignQueueItemRequest,
+  type ReassignQueueItemResponse,
+  type CallbackQueueItemRequest,
+  type CallbackQueueItemResponse,
+  type ShiftToggleRequest,
+  type ShiftToggleResponse,
 } from '@swarm-voice/contracts';
 import { z } from 'zod';
 import { LockConflictError, PolicyBlockedError, SwarmApiError } from './errors.js';
@@ -155,6 +187,88 @@ export class SwarmClient {
     await this.requestJson('POST', path, {}, idempotencyKey);
   }
 
+  async getDeskQueue(): Promise<DeskQueueResponse> {
+    const data = await this.requestJson('GET', '/v1/desk/queue');
+    return DeskQueueResponseSchema.parse(data);
+  }
+
+  async takeDeskItem(
+    itemId: string,
+    input: TakeQueueItemRequest,
+  ): Promise<TakeQueueItemResponse> {
+    const validated = TakeQueueItemRequestSchema.parse(input);
+    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/take`;
+    const data = await this.requestJson('POST', path, validated);
+    return TakeQueueItemResponseSchema.parse(data);
+  }
+
+  async reassignDeskItem(
+    itemId: string,
+    input: ReassignQueueItemRequest,
+  ): Promise<ReassignQueueItemResponse> {
+    const validated = ReassignQueueItemRequestSchema.parse(input);
+    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/reassign`;
+    const data = await this.requestJson('POST', path, validated);
+    return ReassignQueueItemResponseSchema.parse(data);
+  }
+
+  async callbackDeskItem(
+    itemId: string,
+    input: CallbackQueueItemRequest,
+  ): Promise<CallbackQueueItemResponse> {
+    const validated = CallbackQueueItemRequestSchema.parse(input);
+    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/callback`;
+    const data = await this.requestJson('POST', path, validated);
+    return CallbackQueueItemResponseSchema.parse(data);
+  }
+
+  async listDeskThread(itemId: string): Promise<DeskThreadResponse> {
+    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/thread`;
+    const data = await this.requestJson('GET', path);
+    return DeskThreadResponseSchema.parse(data);
+  }
+
+  async postDeskMessage(
+    itemId: string,
+    input: PostDeskMessageRequest,
+  ): Promise<DeskMessage> {
+    const validated = PostDeskMessageRequestSchema.parse(input);
+    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/thread`;
+    const data = await this.requestJson('POST', path, validated);
+    return DeskMessageSchema.parse(data);
+  }
+
+  async listDrivers(): Promise<DriverRosterResponse> {
+    const data = await this.requestJson('GET', '/v1/desk/drivers');
+    return DriverRosterResponseSchema.parse(data);
+  }
+
+  async addDriver(input: CreateDriverRequest): Promise<Driver> {
+    const validated = CreateDriverRequestSchema.parse(input);
+    const data = await this.requestJson('POST', '/v1/desk/drivers', validated);
+    return DriverSchema.parse(data);
+  }
+
+  async removeDriver(driverId: string): Promise<void> {
+    const path = `/v1/desk/drivers/${encodeURIComponent(driverId)}`;
+    await this.requestJson('DELETE', path);
+  }
+
+  async listDispatchers(): Promise<DispatcherListResponse> {
+    const data = await this.requestJson('GET', '/v1/desk/dispatchers');
+    return DispatcherListResponseSchema.parse(data);
+  }
+
+  async setDispatcherShift(
+    dispatcherId: string,
+    input: ShiftToggleRequest,
+  ): Promise<ShiftToggleResponse> {
+    const validated = ShiftToggleRequestSchema.parse(input);
+    const path = `/v1/desk/dispatchers/${encodeURIComponent(dispatcherId)}/shift`;
+    const data = await this.requestJson('POST', path, validated);
+    return ShiftToggleResponseSchema.parse(data);
+  }
+
   subscribe(campaignId: string): SwarmHandle {
     return new SwarmHandle({
       campaignId,
@@ -168,7 +282,7 @@ export class SwarmClient {
   }
 
   private async requestJson(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: unknown,
     idempotencyKey?: string,

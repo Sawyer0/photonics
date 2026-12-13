@@ -33,10 +33,11 @@ import { registerUserEndpointRoutes } from './api/http/user-endpoint.routes.js';
 import { registerDeskRoutes } from './api/http/desk.routes.js';
 import { DeskMessageRepo } from './infra/db/repositories/desk-message.repo.js';
 import { EscalationQueueRepo } from './infra/db/repositories/escalation-queue.repo.js';
-import {
-  DeskThreadService,
-  type DeskReplyRelay,
-} from './modules/dispatcher-desk/desk-thread.service.js';
+import { DeskThreadService, type DeskReplyRelay } from './modules/dispatcher-desk/desk-thread.service.js';
+import { DeskQueueService } from './modules/dispatcher-desk/desk-queue.service.js';
+import { DeskShiftService } from './modules/dispatcher-desk/desk-shift.service.js';
+import { DispatcherRepo } from './infra/db/repositories/dispatcher.repo.js';
+import { DriverRepo } from './infra/db/repositories/driver.repo.js';
 import { registerSimDriverRoutes } from './api/sim-driver.routes.js';
 import {
   attachConversationRelayWs,
@@ -150,6 +151,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
   registerDeskRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,
+    db: options.db,
+    clock: options.clock,
     threadService: new DeskThreadService({
       db: options.db,
       clock: options.clock,
@@ -160,6 +163,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         ? { relay: options.deskThreadRelay }
         : {}),
     }),
+    queueService: new DeskQueueService({
+      db: options.db,
+      clock: options.clock,
+      queueRepo: new EscalationQueueRepo(),
+      dispatcherRepo: new DispatcherRepo(),
+      driverRepo: new DriverRepo(),
+      logger: options.logger,
+    }),
+    shiftService: new DeskShiftService({
+      db: options.db,
+      clock: options.clock,
+      dispatcherRepo: new DispatcherRepo(),
+      queueRepo: new EscalationQueueRepo(),
+      userEndpointRepo: new UserEndpointRepo(),
+      logger: options.logger,
+    }),
+    dispatcherRepo: new DispatcherRepo(),
+    driverRepo: new DriverRepo(),
+    queueRepo: new EscalationQueueRepo(),
   });
   registerSwarmsRoutes(app, {    swarmApiKey: options.config.SWARM_API_KEY,
     db: options.db,

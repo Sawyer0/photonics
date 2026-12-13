@@ -35,3 +35,11 @@ export function formatEta(isoTimestamp: unknown): string | null {
   }
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
+
+/** Coarse, honest duration: seconds under a minute, otherwise minutes+seconds. */
+export function formatDurationSeconds(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return minutes === 0 ? `${seconds}s` : `${minutes}m ${seconds}s`;
+}

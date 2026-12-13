@@ -80,6 +80,11 @@ export const DriverRosterResponseSchema = z.object({
 });
 export type DriverRosterResponse = z.infer<typeof DriverRosterResponseSchema>;
 
+export const DispatcherListResponseSchema = z.object({
+  dispatchers: z.array(DispatcherSchema),
+});
+export type DispatcherListResponse = z.infer<typeof DispatcherListResponseSchema>;
+
 export const ShiftToggleRequestSchema = z.object({
   state: DispatcherShiftStateSchema,
 });
