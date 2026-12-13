@@ -36,9 +36,16 @@ function laneMatches(dispatcher: DispatcherRecord, lane: string): boolean {
 export async function resolveOnShiftDispatcher(
   tx: DbTransaction,
   deps: OnShiftResolverDeps,
-  params: { readonly lane?: string; readonly nowIso: string },
+  params: {
+    readonly lane?: string;
+    readonly nowIso: string;
+    readonly excludeDispatcherIds?: readonly string[];
+  },
 ): Promise<OnShiftResolution> {
-  const onShift = await deps.dispatcherRepo.listOnShift(tx, params.nowIso);
+  const excluded = new Set(params.excludeDispatcherIds ?? []);
+  const onShift = (await deps.dispatcherRepo.listOnShift(tx, params.nowIso)).filter(
+    (dispatcher) => !excluded.has(dispatcher.id),
+  );
   const laneMatch =
     params.lane === undefined
       ? undefined
