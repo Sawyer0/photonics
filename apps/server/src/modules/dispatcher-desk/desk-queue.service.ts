@@ -219,7 +219,16 @@ export class DeskQueueService {
           item_id: itemId,
         });
       }
-      return { item: updated, dispatcher };
+      const claimedDispatcher = await this.deps.dispatcherRepo.findById(
+        tx,
+        dispatcherId,
+      );
+      if (claimedDispatcher === null) {
+        throw new InvalidTransitionError("Dispatcher vanished after take", {
+          dispatcher_id: dispatcherId,
+        });
+      }
+      return { item: updated, dispatcher: claimedDispatcher };
     });
   }
 
