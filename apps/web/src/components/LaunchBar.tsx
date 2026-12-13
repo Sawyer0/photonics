@@ -107,19 +107,18 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
   };
 
   return (
-    <section className="rounded-xl border border-surface-muted bg-surface-panel p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-secondary">
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
+        <h2 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
           {UI_STRINGS.launchSectionTitle}
         </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-ink-muted">{UI_STRINGS.presetLabel}:</span>
+        <div className="flex flex-wrap gap-1.5">
           {LAUNCH_PRESETS.map((preset) => (
             <button
               key={preset.id}
               type="button"
               onClick={() => applyPreset(preset)}
-              className="rounded-md border border-surface-muted bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink-primary hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-accent-primary"
+              className="rounded-sm border border-line bg-raised px-2 py-1 text-xs font-medium text-ink outline-none hover:bg-panel focus-visible:ring-2 focus-visible:ring-accent"
             >
               {preset.label}
             </button>
@@ -127,12 +126,9 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-12">
-        <div className="sm:col-span-3">
-          <label
-            htmlFor="launch-plugin-id"
-            className="mb-1 block text-xs font-medium text-ink-secondary"
-          >
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="launch-plugin-id" className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
             {UI_STRINGS.pluginIdLabel}
           </label>
           <input
@@ -140,15 +136,12 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
             type="text"
             value={pluginId}
             onChange={(e) => setPluginId(e.target.value)}
-            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-sm text-ink-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+            className="w-full min-w-0 rounded-sm border border-control bg-canvas px-2.5 py-1.5 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
         </div>
 
-        <div className="sm:col-span-5">
-          <label
-            htmlFor="launch-goal"
-            className="mb-1 block text-xs font-medium text-ink-secondary"
-          >
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="launch-goal" className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
             {UI_STRINGS.goalLabel}
           </label>
           <input
@@ -157,32 +150,26 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
             placeholder={UI_STRINGS.goalPlaceholder}
-            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-primary"
+            className="w-full min-w-0 rounded-sm border border-control bg-canvas px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
         </div>
 
-        <div className="sm:col-span-4">
-          <label
-            htmlFor="launch-targets"
-            className="mb-1 block text-xs font-medium text-ink-secondary"
-          >
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="launch-targets" className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
             {UI_STRINGS.targetsLabel}
           </label>
           <textarea
             id="launch-targets"
-            rows={2}
+            rows={3}
             value={targetsText}
             onChange={(e) => setTargetsText(e.target.value)}
             placeholder={UI_STRINGS.targetsPlaceholder}
-            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-xs text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-primary"
+            className="w-full min-w-0 resize-y rounded-sm border border-control bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
         </div>
 
-        <div className="sm:col-span-4">
-          <label
-            htmlFor="launch-fan-in-mode"
-            className="mb-1 block text-xs font-medium text-ink-secondary"
-          >
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="launch-fan-in-mode" className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
             {UI_STRINGS.fanInModeLabel}
           </label>
           <select
@@ -194,7 +181,7 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
                 setFanInMode(parsed.data);
               }
             }}
-            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-sm text-ink-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+            className="w-full min-w-0 rounded-sm border border-control bg-canvas px-2.5 py-1.5 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <option value="FIRST_MATCH">{UI_STRINGS.fanInFirstMatch}</option>
             <option value="COLLECT_AND_RANK">{UI_STRINGS.fanInCollectAndRank}</option>
@@ -202,11 +189,8 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
           </select>
         </div>
 
-        <div className="sm:col-span-4">
-          <label
-            htmlFor="launch-commit-authority"
-            className="mb-1 block text-xs font-medium text-ink-secondary"
-          >
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="launch-commit-authority" className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
             {UI_STRINGS.commitAuthorityLabel}
           </label>
           <select
@@ -218,7 +202,7 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
                 setCommitAuthority(parsed.data);
               }
             }}
-            className="w-full rounded-lg border border-surface-muted bg-surface-canvas px-3 py-2 text-sm text-ink-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+            className="w-full min-w-0 rounded-sm border border-control bg-canvas px-2.5 py-1.5 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <option value="AUTO_COMMIT">{UI_STRINGS.authorityAutoCommit}</option>
             <option value="REQUIRE_USER_APPROVAL">
@@ -228,26 +212,22 @@ export function LaunchBar({ disabled, onLaunch }: LaunchBarProps) {
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">
-          {validationError !== null ? (
-            <p
-              role="status"
-              aria-live="assertive"
-              className="text-xs font-medium text-status-danger"
-            >
-              {validationError}
-            </p>
-          ) : (
-            <span />
-          )}
-          <button
-            type="submit"
-            disabled={disabled || submitting}
-            className="rounded-lg bg-accent-primary px-4 py-2 text-sm font-semibold text-ink-primary hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-primary"
+        {validationError !== null ? (
+          <p
+            role="status"
+            aria-live="assertive"
+            className="text-xs font-medium text-danger"
           >
-            {submitting ? UI_STRINGS.launchingButton : UI_STRINGS.launchButton}
-          </button>
-        </div>
+            {validationError}
+          </p>
+        ) : null}
+        <button
+          type="submit"
+          disabled={disabled || submitting}
+          className="w-full rounded-sm bg-accent px-3 py-2 text-sm font-semibold text-on-accent outline-none hover:bg-accent-strong focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {submitting ? UI_STRINGS.launchingButton : UI_STRINGS.launchButton}
+        </button>
       </form>
     </section>
   );

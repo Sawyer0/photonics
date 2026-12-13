@@ -80,30 +80,34 @@ export function SwarmControlRoom() {
         </aside>
 
         <main className="flex min-w-0 flex-col lg:overflow-y-auto">
-          <div className="border-b border-line p-3">
-            <BlackboardHeader
-              blackboard={stream.blackboard}
-              commitAuthority={stream.spec?.commit_authority ?? null}
-              streamConnected={stream.connected}
-              cancelling={room.cancelling}
-              approving={room.approvingCandidate}
-              onCancelSwarm={room.handleCancelSwarm}
-              onApproveCandidate={room.handleApproveCandidate}
-            />
-          </div>
-          <div className="border-b border-line p-3">
-            <NearMissCard
-              nearMisses={stream.nearMisses}
-              approvalEnabled={
-                stream.blackboard?.status === 'ACTIVE' &&
-                stream.spec !== null &&
-                stream.spec.fan_in_mode !== 'INFO_ONLY' &&
-                stream.spec.commit_authority !== 'READ_ONLY'
-              }
-              approvingCallId={room.approvingNearMissCallId}
-              onApprove={room.handleApproveNearMiss}
-            />
-          </div>
+          {stream.blackboard !== null ? (
+            <div className="border-b border-line p-3">
+              <BlackboardHeader
+                blackboard={stream.blackboard}
+                commitAuthority={stream.spec?.commit_authority ?? null}
+                streamConnected={stream.connected}
+                cancelling={room.cancelling}
+                approving={room.approvingCandidate}
+                onCancelSwarm={room.handleCancelSwarm}
+                onApproveCandidate={room.handleApproveCandidate}
+              />
+            </div>
+          ) : null}
+          {stream.nearMisses.length > 0 ? (
+            <div className="border-b border-line p-3">
+              <NearMissCard
+                nearMisses={stream.nearMisses}
+                approvalEnabled={
+                  stream.blackboard?.status === 'ACTIVE' &&
+                  stream.spec !== null &&
+                  stream.spec.fan_in_mode !== 'INFO_ONLY' &&
+                  stream.spec.commit_authority !== 'READ_ONLY'
+                }
+                approvingCallId={room.approvingNearMissCallId}
+                onApprove={room.handleApproveNearMiss}
+              />
+            </div>
+          ) : null}
           <section className="flex-1 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
