@@ -8,7 +8,7 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:invariants": "vitest run tests/invariants",
-    "build": "tsc"
+    "build": "tsc && node scripts/copy-migrations.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
