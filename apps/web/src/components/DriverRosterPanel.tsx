@@ -45,11 +45,11 @@ export function DriverRosterPanel({
   };
 
   return (
-    <section className="rounded-md border border-line bg-panel p-4">
+    <section className="flex flex-col gap-2">
       <h3 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
         {UI_STRINGS.deskRosterTitle}
       </h3>
-      <ul className="mt-3 flex flex-col gap-2">
+      <ul className="mt-1 flex flex-col gap-2">
         {drivers.length === 0 ? (
           <li className="text-sm text-ink-muted">
             {UI_STRINGS.deskRosterEmpty}

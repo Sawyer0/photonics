@@ -18,7 +18,7 @@ function itemLabel(item: EscalationQueueItem): string {
 export function DeskQueue({ items, selectedId, onSelect }: DeskQueueProps) {
   if (items.length === 0) {
     return (
-      <p className="rounded-md border border-line bg-panel p-4 text-sm text-ink-muted">
+      <p className="py-2 text-sm text-ink-muted">
         {UI_STRINGS.deskEmptyQueue}
       </p>
     );

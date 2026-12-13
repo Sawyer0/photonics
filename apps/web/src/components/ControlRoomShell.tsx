@@ -15,7 +15,7 @@ export function ControlRoomShell() {
     <Tabs
       selectedKey={tab}
       onSelectionChange={(key) => setTab(key === 'DESK' ? 'DESK' : 'SWARM')}
-      className="min-h-screen bg-canvas text-ink"
+      className="flex min-h-screen flex-col bg-canvas text-ink"
     >
       <TabList
         aria-label={UI_STRINGS.appTitle}
@@ -31,7 +31,7 @@ export function ControlRoomShell() {
       <TabPanel id="SWARM">
         <SwarmControlRoom />
       </TabPanel>
-      <TabPanel id="DESK" className="mx-auto max-w-7xl p-4">
+      <TabPanel id="DESK" className="flex-1">
         <DeskView />
       </TabPanel>
     </Tabs>

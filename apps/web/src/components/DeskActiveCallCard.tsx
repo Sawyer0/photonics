@@ -28,7 +28,7 @@ export function DeskActiveCallCard({
   onCallback,
 }: DeskActiveCallCardProps) {
   return (
-    <section className="rounded-md border border-line bg-panel p-4">
+    <section className="flex flex-col gap-2">
       <h3 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
         {UI_STRINGS.deskActiveCallTitle}
       </h3>
