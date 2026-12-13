@@ -12,10 +12,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@swarm-voice/contracts": "workspace:*",
     "@swarm-voice/sdk": "workspace:*",
     "@twilio/voice-sdk": "^2.12.3",
+    "lucide-react": "^1.91.0",
     "react": "^19.0.0",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.0.0",
     "zod": "^3.24.2"
   },

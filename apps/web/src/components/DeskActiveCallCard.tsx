@@ -1,6 +1,9 @@
 import type { EscalationQueueItem } from '@swarm-voice/contracts';
+import { Button } from 'react-aria-components';
+import { ArrowRightLeft, Clock, PhoneCall } from 'lucide-react';
 import { formatDurationSeconds } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
+import { LoadStatusBadge, loadStatusFromSeverity } from './LoadStatusBadge';
 
 export interface DeskActiveCallCardProps {
   readonly item: EscalationQueueItem | null;
@@ -12,6 +15,9 @@ export interface DeskActiveCallCardProps {
   readonly onCallback: () => void;
 }
 
+const ACTION_CLASS =
+  'inline-flex items-center gap-1.5 rounded-sm border border-line bg-raised px-3 py-1.5 text-xs font-semibold text-ink outline-none transition-colors duration-[120ms] hover:bg-panel focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
+
 export function DeskActiveCallCard({
   item,
   dispatcherName,
@@ -22,59 +28,57 @@ export function DeskActiveCallCard({
   onCallback,
 }: DeskActiveCallCardProps) {
   return (
-    <section className="rounded-xl border border-surface-muted bg-surface-panel p-4">
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-secondary">
+    <section className="rounded-md border border-line bg-panel p-4">
+      <h3 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
         {UI_STRINGS.deskActiveCallTitle}
       </h3>
       {item === null ? (
-        <p className="mt-2 text-sm text-ink-muted">{UI_STRINGS.deskNoActiveCall}</p>
+        <p className="mt-2 text-sm text-ink-muted">
+          {UI_STRINGS.deskNoActiveCall}
+        </p>
       ) : (
         <div className="mt-2 flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-semibold text-ink-primary">
+            <span className="text-base font-semibold text-ink">
               {item.driver_name ?? item.call_id}
             </span>
             {item.load_id !== null ? (
-              <span className="text-xs text-ink-secondary">{item.load_id}</span>
+              <span className="text-xs tabular-nums text-ink-muted">
+                {item.load_id}
+              </span>
             ) : null}
-            <span className="rounded bg-surface-muted px-2 py-0.5 text-xs text-ink-secondary">
-              {item.severity}
-            </span>
+            <LoadStatusBadge status={loadStatusFromSeverity(item.severity)} />
           </div>
-          <p className="text-sm text-ink-secondary">{item.reason}</p>
-          <p className="text-xs text-ink-muted">
+          <p className="text-sm text-ink-muted">{item.reason}</p>
+          <p className="text-xs tabular-nums text-ink-muted">
             {UI_STRINGS.deskWaitLabel}{' '}
             {formatDurationSeconds(item.wait_seconds)}
             {dispatcherName !== null ? ` · ${dispatcherName}` : ''}
           </p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={onTakeOver}
-              disabled={busy}
-              className="rounded-lg bg-accent-primary px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            <Button
+              isDisabled={busy}
+              onPress={onTakeOver}
+              className={`${ACTION_CLASS} border-accent bg-accent-quiet text-accent`}
             >
+              <PhoneCall aria-hidden="true" size={14} strokeWidth={1.5} />
               {busy ? UI_STRINGS.deskTakingOver : UI_STRINGS.deskTakeOver}
-            </button>
-            <button
-              type="button"
-              onClick={onReassign}
-              disabled={busy}
-              className="rounded-lg border border-surface-muted bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
+            </Button>
+            <Button isDisabled={busy} onPress={onReassign} className={ACTION_CLASS}>
+              <ArrowRightLeft aria-hidden="true" size={14} strokeWidth={1.5} />
               {UI_STRINGS.deskReassign}
-            </button>
-            <button
-              type="button"
-              onClick={onCallback}
-              disabled={busy}
-              className="rounded-lg border border-surface-muted bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
+            </Button>
+            <Button isDisabled={busy} onPress={onCallback} className={ACTION_CLASS}>
+              <Clock aria-hidden="true" size={14} strokeWidth={1.5} />
               {UI_STRINGS.deskCallback}
-            </button>
+            </Button>
           </div>
           {error !== null ? (
-            <p role="status" aria-live="assertive" className="text-xs text-status-danger">
+            <p
+              role="status"
+              aria-live="assertive"
+              className="text-xs text-danger"
+            >
               {error}
             </p>
           ) : null}

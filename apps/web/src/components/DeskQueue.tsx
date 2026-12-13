@@ -1,6 +1,8 @@
-import type { EscalationQueueItem, EscalationSeverity } from '@swarm-voice/contracts';
+import type { EscalationQueueItem } from '@swarm-voice/contracts';
+import { ListBox, ListBoxItem } from 'react-aria-components';
 import { formatDurationSeconds } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
+import { LoadStatusBadge, loadStatusFromSeverity } from './LoadStatusBadge';
 
 export interface DeskQueueProps {
   readonly items: readonly EscalationQueueItem[];
@@ -8,72 +10,75 @@ export interface DeskQueueProps {
   readonly onSelect: (itemId: string) => void;
 }
 
-const SEVERITY_CLASSES: Readonly<Record<EscalationSeverity, string>> = {
-  RED: 'bg-status-danger/20 text-status-danger',
-  AMBER: 'bg-status-locked/20 text-status-locked',
-};
-
-function severityLabel(severity: EscalationSeverity): string {
-  return severity === 'RED'
-    ? UI_STRINGS.deskSeverityRed
-    : UI_STRINGS.deskSeverityAmber;
+function itemLabel(item: EscalationQueueItem): string {
+  return `${item.driver_name ?? item.call_id} ${item.severity}`;
 }
 
+/** Ranked queue as a single-select list, so keyboard and screen readers work. */
 export function DeskQueue({ items, selectedId, onSelect }: DeskQueueProps) {
   if (items.length === 0) {
     return (
-      <p className="rounded-xl border border-surface-muted bg-surface-panel p-4 text-sm text-ink-secondary">
+      <p className="rounded-md border border-line bg-panel p-4 text-sm text-ink-muted">
         {UI_STRINGS.deskEmptyQueue}
       </p>
     );
   }
   return (
-    <ul className="flex flex-col gap-2" aria-label={UI_STRINGS.deskSectionTitle}>
+    <ListBox
+      aria-label={UI_STRINGS.deskSectionTitle}
+      selectionMode="single"
+      selectedKeys={selectedId === null ? [] : [selectedId]}
+      onSelectionChange={(keys) => {
+        for (const key of keys) {
+          if (typeof key === 'string') {
+            onSelect(key);
+            break;
+          }
+        }
+      }}
+      className="flex flex-col gap-2 outline-none"
+    >
       {items.map((item) => (
-        <li key={item.id}>
-          <button
-            type="button"
-            onClick={() => onSelect(item.id)}
-            aria-current={selectedId === item.id ? 'true' : undefined}
-            className={`w-full rounded-xl border p-3 text-left transition focus:outline-none focus:ring-2 focus:ring-accent-primary ${
-              selectedId === item.id
-                ? 'border-accent-primary bg-surface-elevated'
-                : 'border-surface-muted bg-surface-panel hover:bg-surface-elevated'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`rounded px-2 py-0.5 text-xs font-semibold ${SEVERITY_CLASSES[item.severity]}`}
-              >
-                {severityLabel(item.severity)}
+        <ListBoxItem
+          key={item.id}
+          id={item.id}
+          textValue={itemLabel(item)}
+          className={({ isSelected, isFocusVisible }) =>
+            `group min-h-[var(--desk-row-min-h)] cursor-pointer rounded-sm border px-[var(--desk-row-px)] py-[var(--desk-row-py)] outline-none transition-colors duration-[120ms] ${
+              isSelected
+                ? 'border-accent bg-raised'
+                : 'border-line bg-panel hover:bg-raised'
+            } ${isFocusVisible ? 'ring-2 ring-accent ring-offset-2 ring-offset-canvas' : ''}`
+          }
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <LoadStatusBadge status={loadStatusFromSeverity(item.severity)} />
+            {item.position !== null ? (
+              <span className="text-2xs tabular-nums text-ink-muted">
+                {UI_STRINGS.deskPositionLabel(item.position)}
               </span>
-              {item.position !== null ? (
-                <span className="text-xs text-ink-muted">
-                  {UI_STRINGS.deskPositionLabel(item.position)}
-                </span>
-              ) : null}
-              <span className="text-sm font-semibold text-ink-primary">
-                {item.driver_name ?? item.call_id}
+            ) : null}
+            <span className="text-sm font-semibold text-ink">
+              {item.driver_name ?? item.call_id}
+            </span>
+            {item.load_id !== null ? (
+              <span className="text-xs text-ink-muted">{item.load_id}</span>
+            ) : null}
+            {item.timeout_count > 0 ? (
+              <span className="rounded-xs border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-[0.05em] text-warning">
+                {UI_STRINGS.deskTimeoutMark(item.timeout_count)}
               </span>
-              {item.load_id !== null ? (
-                <span className="text-xs text-ink-secondary">{item.load_id}</span>
-              ) : null}
-              {item.timeout_count > 0 ? (
-                <span className="rounded bg-status-hold/20 px-2 py-0.5 text-xs font-semibold text-status-hold">
-                  {UI_STRINGS.deskTimeoutMark(item.timeout_count)}
-                </span>
-              ) : null}
-              <span className="ml-auto text-xs text-ink-muted">
-                {UI_STRINGS.deskWaitLabel}{' '}
-                {formatDurationSeconds(item.wait_seconds)}
-              </span>
-            </div>
-            <p className="mt-1 line-clamp-2 text-xs text-ink-secondary">
-              {item.summary ?? item.reason}
-            </p>
-          </button>
-        </li>
+            ) : null}
+            <span className="ml-auto text-xs tabular-nums text-ink-muted">
+              {UI_STRINGS.deskWaitLabel}{' '}
+              {formatDurationSeconds(item.wait_seconds)}
+            </span>
+          </div>
+          <p className="mt-1 line-clamp-2 text-xs text-ink-muted">
+            {item.summary ?? item.reason}
+          </p>
+        </ListBoxItem>
       ))}
-    </ul>
+    </ListBox>
   );
 }
