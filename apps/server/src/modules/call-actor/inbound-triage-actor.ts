@@ -5,6 +5,7 @@ import type { Logger } from "../../infra/logger.js";
 import { buildTriageGreeting } from "./inbound-triage-prompt.js";
 import type {
   CallbackRecoveryView,
+  CallerDriverProfileView,
   CounterpartyActorFactory,
   InboundTriagePort,
   RebindableVoiceActor,
@@ -46,6 +47,7 @@ export class InboundTriageActor {
   private sessionId: string | undefined;
   private delegated: RebindableVoiceActor | undefined;
   private bindingTargetName: string | undefined;
+  private callerProfile: CallerDriverProfileView | undefined;
 
   public constructor(options: InboundTriageActorOptions) {
     this.options = options;
@@ -70,6 +72,7 @@ export class InboundTriageActor {
       isPinVerified: () => this.pinGate.isVerified(),
       verifyPin: (pin) => this.pinGate.verify(pin),
       handleRecoveredCallback: (view) => this.handleRecoveredCallback(view),
+      getDriverProfile: () => this.callerProfile,
       isDelegated: () => this.delegated !== undefined,
       cancelWatchdog: () => { this.watchdog.cancel(); },
       emitText: (token, last) => { this.emitText(token, last); },
@@ -155,6 +158,9 @@ export class InboundTriageActor {
       }
     }
     this.turns.push({ role: "user", content: voicePrompt });
+    if (this.callerProfile === undefined) {
+      this.callerProfile = await this.options.port.resolveCallerProfile();
+    }
     await this.conversation.run();
   }
 

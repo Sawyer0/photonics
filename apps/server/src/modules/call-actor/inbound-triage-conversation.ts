@@ -11,6 +11,7 @@ import {
 } from "./inbound-triage-prompt.js";
 import type {
   CallbackRecoveryView,
+  CallerDriverProfileView,
   InboundTriagePort,
 } from "./inbound-triage-port.js";
 import { executeTriageTool } from "./inbound-triage-tools.js";
@@ -35,6 +36,7 @@ export interface TriageConversationLoopDeps {
   readonly isPinVerified: () => boolean;
   readonly verifyPin: (pin: string) => Promise<void>;
   readonly handleRecoveredCallback: (view: CallbackRecoveryView) => string;
+  readonly getDriverProfile: () => CallerDriverProfileView | undefined;
   readonly isDelegated: () => boolean;
   readonly cancelWatchdog: () => void;
   readonly emitText: (token: string, last: boolean) => void;
@@ -91,6 +93,7 @@ export class TriageConversationLoop {
   }
 
   private streamChat(): AsyncIterable<LlmStreamChunk> {
+    const driverProfile = this.deps.getDriverProfile();
     return this.deps.llm.streamChat({
       messages: [
         {
@@ -100,6 +103,7 @@ export class TriageConversationLoop {
             callerNumber: this.deps.callerNumber,
             twilioNumber: this.deps.twilioNumber,
             pinVerified: this.deps.isPinVerified(),
+            ...(driverProfile !== undefined ? { driverProfile } : {}),
           }),
         },
         ...this.deps.turns.map((turn) => ({ role: turn.role, content: turn.content })),

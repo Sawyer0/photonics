@@ -16,6 +16,7 @@ import { IdempotencyRepo } from '../infra/db/repositories/idempotency.repo.js';
 import { DispatcherHandoffRepo } from '../infra/db/repositories/dispatcher-handoff.repo.js';
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
 import { OWNER_USER_KEY, UserEndpointRepo } from '../infra/db/repositories/user-endpoint.repo.js';
+import { DriverRepo } from '../infra/db/repositories/driver.repo.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../infra/db/repositories/hitl-dial.repo.js';
@@ -280,6 +281,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     clock,
     routingRepo: new RoutingRepo(),
     userEndpointRepo: new UserEndpointRepo(),
+    driverRepo: new DriverRepo(),
     coordinator,
     webhookIngestor,
     conversationRelayWsUrl,
@@ -614,6 +616,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         twilioNumber: params.twilioNumber,
         routingRepo: new RoutingRepo(),
         userEndpointRepo: new UserEndpointRepo(),
+        driverRepo: new DriverRepo(),
         campaignRepo: new CampaignRepo(),
         hitlRepo: new HitlRepo(),
         callbackRecovery: new CallbackRecovery({

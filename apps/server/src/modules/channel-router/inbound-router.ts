@@ -1,6 +1,7 @@
 import { TERMINAL_CAMPAIGN_STATUSES, type SharedBlackboard } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
+import type { DriverRepo } from '../../infra/db/repositories/driver.repo.js';
 import type { RoutingRepo } from '../../infra/db/repositories/routing.repo.js';
 import type { UserEndpointRepo } from '../../infra/db/repositories/user-endpoint.repo.js';
 import type { Logger } from '../../infra/logger.js';
@@ -11,6 +12,11 @@ import {
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
 import { campaignPinDigest } from '../../infra/security/campaign-pin.js';
 import { findCallerVoiceRoutes } from './caller-identity.js';
+import {
+  resolveDriverIdentity,
+  type DriverIdentity,
+  type DriverProfile,
+} from './driver-identity.js';
 import { selectVoiceTransport } from './voice-transport-selection.js';
 import type { WebhookIngestor } from './webhook-ingestor.js';
 
@@ -19,6 +25,7 @@ export interface InboundRouterOptions {
   readonly clock: Clock;
   readonly routingRepo: RoutingRepo;
   readonly userEndpointRepo?: UserEndpointRepo;
+  readonly driverRepo?: DriverRepo;
   readonly coordinator: SwarmCoordinator;
   readonly webhookIngestor: WebhookIngestor;
   readonly conversationRelayWsUrl: string;
@@ -36,6 +43,7 @@ export interface InboundCallRouteResult {
   readonly campaignId?: string;
   readonly targetCallId?: string;
   readonly blackboard?: SharedBlackboard;
+  readonly driver?: DriverProfile;
 }
 
 export interface InboundSmsRouteResult {
@@ -76,6 +84,7 @@ export class InboundRouter {
   private readonly clock: Clock;
   private readonly routingRepo: RoutingRepo;
   private readonly userEndpointRepo: UserEndpointRepo | undefined;
+  private readonly driverRepo: DriverRepo | undefined;
   private readonly coordinator: SwarmCoordinator;
   private readonly webhookIngestor: WebhookIngestor;
   private readonly conversationRelayWsUrl: string;
@@ -90,6 +99,7 @@ export class InboundRouter {
     this.clock = options.clock;
     this.routingRepo = options.routingRepo;
     this.userEndpointRepo = options.userEndpointRepo;
+    this.driverRepo = options.driverRepo;
     this.coordinator = options.coordinator;
     this.webhookIngestor = options.webhookIngestor;
     this.conversationRelayWsUrl = options.conversationRelayWsUrl;
@@ -105,6 +115,7 @@ export class InboundRouter {
     readonly toNumber: string;
   }): Promise<InboundCallRouteResult> {
     const nowIso = this.clock.now().toISOString();
+    const driver = await this.resolveDriverProfile(params.fromNumber);
     const routes = await findCallerVoiceRoutes({
       db: this.db,
       routingRepo: this.routingRepo,
@@ -123,7 +134,7 @@ export class InboundRouter {
       );
       const route = userRoutes[0];
       if (distinctTargets.size > 1 || route === undefined) {
-        return this.buildTriageResult(params);
+        return this.buildTriageResult(params, driver);
       }
       const blackboard = await this.coordinator.getBlackboard(route.campaign_id);
       if (TERMINAL_CAMPAIGN_STATUSES.includes(blackboard.status)) {
@@ -158,7 +169,7 @@ export class InboundRouter {
     );
     const counterparty = counterpartyRoutes[0];
     if (counterparty === undefined || counterpartyTargets.size > 1) {
-      return this.buildTriageResult(params);
+      return this.buildTriageResult(params, driver);
     }
 
     const blackboard = await this.coordinator.getBlackboard(
@@ -212,10 +223,13 @@ export class InboundRouter {
     };
   }
 
-  private buildTriageResult(params: {
-    readonly fromNumber: string;
-    readonly toNumber: string;
-  }): InboundCallRouteResult {
+  private buildTriageResult(
+    params: {
+      readonly fromNumber: string;
+      readonly toNumber: string;
+    },
+    driver?: DriverProfile,
+  ): InboundCallRouteResult {
     const transport = selectVoiceTransport({
       mediaStreamsEnabled: this.mediaStreamsEnabled,
       actorMode: 'INBOUND_TRIAGE',
@@ -239,7 +253,38 @@ export class InboundRouter {
       routed: true,
       actorMode: 'INBOUND_TRIAGE',
       twiml,
+      ...(driver !== undefined ? { driver } : {}),
     };
+  }
+
+  /** Resolves the caller against the driver roster before the agent speaks. */
+  private async resolveDriverProfile(
+    fromNumber: string,
+  ): Promise<DriverProfile | undefined> {
+    const driverRepo = this.driverRepo;
+    if (driverRepo === undefined) {
+      return undefined;
+    }
+    const identity: DriverIdentity = await this.db.transaction((tx) =>
+      resolveDriverIdentity(tx, driverRepo, fromNumber),
+    );
+    if (identity.kind === 'KNOWN') {
+      this.logger.info(
+        { event: 'inbound_driver_resolved', driver_id: identity.profile.id },
+        'Inbound caller matched the driver roster',
+      );
+    } else if (identity.kind === 'AMBIGUOUS') {
+      this.logger.warn(
+        { event: 'inbound_driver_ambiguous' },
+        'Inbound caller matched more than one driver',
+      );
+    } else {
+      this.logger.info(
+        { event: 'inbound_driver_unknown', masked_hint: identity.maskedHint },
+        'Inbound caller is not a rostered driver',
+      );
+    }
+    return identity.profile;
   }
 
   private buildClosureResult(

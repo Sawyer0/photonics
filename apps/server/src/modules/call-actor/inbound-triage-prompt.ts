@@ -1,5 +1,6 @@
 import type { ActorMode } from "@swarm-voice/contracts";
 import type { LlmToolDeclaration } from "../../infra/llm/llm-gateway.js";
+import type { CallerDriverProfileView } from "./inbound-triage-port.js";
 
 const TRIAGE_RULES = [
   "You are Photonics on a live phone call.",
@@ -19,11 +20,34 @@ const MODE_INTRO: Readonly<Record<ActorMode, string>> = {
     "The caller is a business counterparty continuing an existing conversation.",
 };
 
+function describeCaller(profile: CallerDriverProfileView): string {
+  if (profile.kind === "KNOWN") {
+    const details = [
+      profile.carrier !== null ? `carrier ${profile.carrier}` : null,
+      profile.loadId !== null ? `hauling load ${profile.loadId}` : null,
+      profile.lane !== null ? `on the ${profile.lane} lane` : null,
+    ].filter((part): part is string => part !== null);
+    const suffix = details.length > 0 ? `, ${details.join(", ")}` : "";
+    return `The caller is ${profile.displayName}${suffix}.`;
+  }
+  if (profile.kind === "AMBIGUOUS") {
+    return (
+      "The caller number matches more than one driver. Treat them as a new " +
+      "driver and do identity intake."
+    );
+  }
+  return (
+    "The caller is not in the driver roster. Treat them as a new driver " +
+    "and do identity intake."
+  );
+}
+
 export function buildTriageSystemPrompt(params: {
   readonly mode: ActorMode;
   readonly callerNumber: string;
   readonly twilioNumber: string;
   readonly pinVerified: boolean;
+  readonly driverProfile?: CallerDriverProfileView;
 }): string {
   const authorization = params.pinVerified
     ? "The caller has verified the campaign PIN. Authorized tools are available."
@@ -33,6 +57,9 @@ export function buildTriageSystemPrompt(params: {
     ...TRIAGE_RULES,
     MODE_INTRO[params.mode],
     `Caller number: ${params.callerNumber}. Our Twilio number: ${params.twilioNumber}.`,
+    ...(params.driverProfile !== undefined
+      ? [describeCaller(params.driverProfile)]
+      : []),
     authorization,
   ].join("\n");
 }

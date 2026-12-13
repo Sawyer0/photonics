@@ -88,6 +88,13 @@ function makeCheckpoint(): CallCheckpoint {
 
 function makePort(overrides: Partial<InboundTriagePort> = {}): InboundTriagePort {
   return {
+    resolveCallerProfile: vi.fn(async () => ({
+      kind: 'UNKNOWN' as const,
+      displayName: 'New driver',
+      carrier: null,
+      loadId: null,
+      lane: null,
+    })),
     recoverCallback: vi.fn(
       async (): Promise<CallbackRecoveryView> => ({
         kind: 'NONE',

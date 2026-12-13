@@ -8,6 +8,7 @@ import {
   OWNER_USER_KEY,
   UserEndpointRepo,
 } from '../../src/infra/db/repositories/user-endpoint.repo.js';
+import { DriverRepo } from '../../src/infra/db/repositories/driver.repo.js';
 import type { DbClient } from '../../src/infra/db/client.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
 import { createTwilioSignatureVerifier } from '../../src/infra/twilio/signature.js';
@@ -80,6 +81,7 @@ export async function setupServer(options: {
     clock: harness.clock,
     routingRepo: new RoutingRepo(),
     userEndpointRepo: new UserEndpointRepo(),
+    driverRepo: new DriverRepo(),
     coordinator: harness.coordinator,
     webhookIngestor,
     conversationRelayWsUrl: 'wss://example.ngrok.io/v1/twilio/conversation-relay',

@@ -4,6 +4,7 @@ import type { CampaignSpec, TargetSpec } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
 import type { CampaignRepo } from "../../infra/db/repositories/campaign.repo.js";
+import type { DriverRepo } from "../../infra/db/repositories/driver.repo.js";
 import type { HitlRepo } from "../../infra/db/repositories/hitl.repo.js";
 import type { RoutingRepo } from "../../infra/db/repositories/routing.repo.js";
 import {
@@ -16,6 +17,7 @@ import type { SwarmCoordinator } from "../coordinator/swarm-coordinator.js";
 import type {
   AuthorizedSwarmStatusView,
   CallbackRecoveryView,
+  CallerDriverProfileView,
   HitlResolutionView,
   InboundTriagePort,
   PinVerificationView,
@@ -23,6 +25,7 @@ import type {
   VoiceLaunchResultView,
 } from "../call-actor/inbound-triage-port.js";
 import type { CallbackRecovery } from "../channel-router/callback-recovery.js";
+import { resolveDriverIdentity } from "../channel-router/driver-identity.js";
 import {
   mapBrowserLinePhrase,
   normalizeSpokenPhone,
@@ -38,6 +41,7 @@ export interface InboundTriageServiceDeps {
   readonly twilioNumber: string;
   readonly routingRepo: RoutingRepo;
   readonly userEndpointRepo: UserEndpointRepo;
+  readonly driverRepo?: DriverRepo;
   readonly campaignRepo: CampaignRepo;
   readonly hitlRepo: HitlRepo;
   readonly callbackRecovery: CallbackRecovery;
@@ -60,6 +64,29 @@ export class InboundTriageService implements InboundTriagePort {
 
   public constructor(deps: InboundTriageServiceDeps) {
     this.deps = deps;
+  }
+
+  public async resolveCallerProfile(): Promise<CallerDriverProfileView> {
+    const driverRepo = this.deps.driverRepo;
+    if (driverRepo === undefined) {
+      return {
+        kind: "UNKNOWN",
+        displayName: "New driver",
+        carrier: null,
+        loadId: null,
+        lane: null,
+      };
+    }
+    const identity = await this.deps.db.transaction((tx) =>
+      resolveDriverIdentity(tx, driverRepo, this.deps.callerNumber),
+    );
+    return {
+      kind: identity.kind,
+      displayName: identity.profile.displayName,
+      carrier: identity.profile.carrier,
+      loadId: identity.profile.loadId,
+      lane: identity.profile.lane,
+    };
   }
 
   public async recoverCallback(hints: {

@@ -57,6 +57,13 @@ export function startRelayTriage(
       twilioNumber: params.twilioNumber,
       mode: params.mode,
     }) ?? {
+      resolveCallerProfile: async () => ({
+        kind: 'UNKNOWN',
+        displayName: 'New driver',
+        carrier: null,
+        loadId: null,
+        lane: null,
+      }),
       recoverCallback: async () => ({ kind: 'NONE', candidates: [] }),
       verifyCampaignPin: async () => ({ verified: false, locked: false }),
       getAuthorizedSwarmStatus: async () => null,

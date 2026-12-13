@@ -56,12 +56,22 @@ export interface VoiceLaunchResultView {
   readonly reason: string;
 }
 
+/** What the agent knows about the caller before the first turn. */
+export interface CallerDriverProfileView {
+  readonly kind: "KNOWN" | "UNKNOWN" | "AMBIGUOUS";
+  readonly displayName: string;
+  readonly carrier: string | null;
+  readonly loadId: string | null;
+  readonly lane: string | null;
+}
+
 /**
  * Narrow adapter surface for inbound triage actors. The server-side
  * implementation owns database access, PIN state, callback searching, and
  * coordinator commands; `modules/call-actor/` only sees typed async results.
  */
 export interface InboundTriagePort {
+  resolveCallerProfile(): Promise<CallerDriverProfileView>;
   recoverCallback(hints: {
     readonly contactName?: string;
     readonly referenceId?: string;
