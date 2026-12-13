@@ -5,7 +5,6 @@ export const UI_STRINGS = {
   apiKeyPlaceholder: 'Paste SWARM_API_KEY for this session',
   apiKeySave: 'Save Key',
   apiKeySavedBadge: 'Key Ready',
-  apiKeyMissingWarning: 'Enter a Swarm API key to launch swarms or mint browser lines.',
 
   launchSectionTitle: 'Launch Swarm',
   presetLabel: 'Presets',
@@ -45,7 +44,6 @@ export const UI_STRINGS = {
   lineMutedBadge: 'MUTED',
 
   blackboardTitle: 'Shared Blackboard',
-  noActiveSwarm: 'Launch a swarm to monitor live calls, locks, and HITL escalations.',
   cancelSwarm: 'Kill Switch',
   cancellingSwarm: 'Cancelling...',
   bestCandidateLabel: 'Best Candidate',
@@ -117,8 +115,6 @@ export const UI_STRINGS = {
   deskSectionTitle: 'Escalation Queue',
   deskEmptyQueue: 'No escalations waiting.',
   deskOnShiftTitle: 'On Shift',
-  deskNobodyOnShift:
-    'Nobody is on shift. Queued items are waiting for a dispatcher.',
   deskWaitLabel: 'wait',
   deskTimeoutMark: (count: number) =>
     `${count} timeout${count === 1 ? '' : 's'}`,

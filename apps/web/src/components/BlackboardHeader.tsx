@@ -22,11 +22,7 @@ export function BlackboardHeader({
   onApproveCandidate,
 }: BlackboardHeaderProps) {
   if (blackboard === null) {
-    return (
-      <section className="rounded-xl border border-surface-muted bg-surface-panel p-4">
-        <p className="text-sm text-ink-muted">{UI_STRINGS.noActiveSwarm}</p>
-      </section>
-    );
+    return null;
   }
 
   const isLocked = blackboard.lock_state.status === 'LOCKED';

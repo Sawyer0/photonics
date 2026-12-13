@@ -8,6 +8,7 @@ import { PresenterModeToggle } from './PresenterModeToggle';
 import { ShiftToggle } from './ShiftToggle';
 import { useDesk } from '../hooks/use-desk';
 import { usePresenterMode } from '../hooks/use-presenter-mode';
+import { hasConfiguredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
 
 export function DeskView() {
@@ -55,14 +56,16 @@ export function DeskView() {
         </div>
       </header>
 
-      <div className="border-b border-line bg-panel px-4 py-2">
-        <ApiKeyForm
-          apiKeyDraft={desk.apiKeyDraft}
-          apiKeyReady={desk.apiKeyReady}
-          onDraftChange={desk.onApiKeyDraftChange}
-          onSubmit={desk.onApiKeySubmit}
-        />
-      </div>
+      {hasConfiguredApiKey() ? null : (
+        <div className="border-b border-line bg-panel px-4 py-2">
+          <ApiKeyForm
+            apiKeyDraft={desk.apiKeyDraft}
+            apiKeyReady={desk.apiKeyReady}
+            onDraftChange={desk.onApiKeyDraftChange}
+            onSubmit={desk.onApiKeySubmit}
+          />
+        </div>
+      )}
 
       {desk.error !== null ? (
         <p
@@ -98,20 +101,14 @@ export function DeskView() {
                 className="flex flex-wrap justify-end gap-1"
                 aria-label={UI_STRINGS.deskOnShiftTitle}
               >
-                {onShift.length === 0 ? (
-                  <li className="text-2xs text-warning">
-                    {UI_STRINGS.deskNobodyOnShift}
+                {onShift.map((dispatcher) => (
+                  <li
+                    key={dispatcher.id}
+                    className="rounded-xs border border-line px-1.5 py-0.5 text-2xs uppercase tracking-[0.05em] text-ink-muted"
+                  >
+                    {dispatcher.display_name}
                   </li>
-                ) : (
-                  onShift.map((dispatcher) => (
-                    <li
-                      key={dispatcher.id}
-                      className="rounded-xs border border-line px-1.5 py-0.5 text-2xs uppercase tracking-[0.05em] text-ink-muted"
-                    >
-                      {dispatcher.display_name}
-                    </li>
-                  ))
-                )}
+                ))}
               </ul>
             </div>
             <div className="mt-2">

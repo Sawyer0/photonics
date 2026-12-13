@@ -8,7 +8,7 @@ import type {
   EscalationQueueItem,
 } from '@swarm-voice/contracts';
 import type { SwarmClient } from '@swarm-voice/sdk';
-import { createSwarmClient, getStoredApiKey, saveStoredApiKey } from '../lib/swarm-client';
+import { createSwarmClient, getStoredApiKey, isDemoAuthEnabled, saveStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
 import type { DriverDraft } from '../components/DriverRosterPanel';
 
@@ -64,10 +64,10 @@ export function useDesk(): DeskController {
     };
   }, []);
 
-  const client = useMemo<SwarmClient | null>(
-    () => (apiKey.trim().length === 0 ? null : createSwarmClient(apiKey.trim())),
-    [apiKey],
-  );
+  const client = useMemo<SwarmClient | null>(() => {
+    const key = apiKey.trim();
+    return key.length > 0 || isDemoAuthEnabled() ? createSwarmClient(key) : null;
+  }, [apiKey]);
 
   const refresh = useCallback(async () => {
     if (client === null) {
@@ -242,7 +242,7 @@ export function useDesk(): DeskController {
 
   return {
     apiKeyDraft,
-    apiKeyReady: apiKey.trim().length > 0,
+    apiKeyReady: apiKey.trim().length > 0 || isDemoAuthEnabled(),
     onApiKeyDraftChange: setApiKeyDraft,
     onApiKeySubmit,
     queue,

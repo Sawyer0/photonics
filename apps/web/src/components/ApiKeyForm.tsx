@@ -45,15 +45,6 @@ export function ApiKeyForm({
           </span>
         ) : null}
       </form>
-      {!apiKeyReady ? (
-        <p
-          role="status"
-          aria-live="polite"
-          className="rounded-lg border border-status-locked/40 bg-status-locked/10 px-3 py-2 text-xs text-status-locked"
-        >
-          {UI_STRINGS.apiKeyMissingWarning}
-        </p>
-      ) : null}
     </div>
   );
 }

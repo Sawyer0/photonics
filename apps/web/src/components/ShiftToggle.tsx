@@ -18,13 +18,8 @@ export function ShiftToggle({ dispatchers, busy, onToggle }: ShiftToggleProps) {
       <h3 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
         {UI_STRINGS.deskShiftTitle}
       </h3>
-      {dispatchers.length === 0 ? (
-        <p className="mt-2 text-sm text-warning">
-          {UI_STRINGS.deskNobodyOnShift}
-        </p>
-      ) : (
-        <ul className="mt-2 flex flex-wrap gap-2">
-          {dispatchers.map((dispatcher) => {
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {dispatchers.map((dispatcher) => {
             const onShift = dispatcher.shift_state === 'ON_SHIFT';
             return (
               <li
@@ -64,7 +59,6 @@ export function ShiftToggle({ dispatchers, busy, onToggle }: ShiftToggleProps) {
             );
           })}
         </ul>
-      )}
     </section>
   );
 }

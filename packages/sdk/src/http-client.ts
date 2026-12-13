@@ -41,9 +41,10 @@ export class HttpClient {
     body?: unknown,
     idempotencyKey?: string,
   ): Promise<unknown> {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${this.apiKey}`,
-    };
+    const headers: Record<string, string> = {};
+    if (this.apiKey.length > 0) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
+    }
     if (idempotencyKey !== undefined) {
       headers['Idempotency-Key'] = idempotencyKey;
     }
