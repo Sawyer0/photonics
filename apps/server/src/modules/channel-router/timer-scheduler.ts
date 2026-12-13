@@ -17,8 +17,8 @@ export interface TimerSchedulerOptions {
   readonly batchLimit?: number;
   readonly claimLeaseMs?: number;
   readonly onCallbackDue: (timer: ScheduledTimerRow) => Promise<void>;
+  readonly onHitlRingTimeout?: (timer: ScheduledTimerRow) => Promise<void>;
 }
-
 const DEFAULT_CLAIM_LEASE_MS = 30_000;
 
 const TimerPayloadSchema = z.object({ lease_token: z.string().min(1).optional() });
@@ -45,6 +45,9 @@ export class TimerScheduler {
   private readonly batchLimit: number;
   private readonly claimLeaseMs: number;
   private readonly onCallbackDue: (timer: ScheduledTimerRow) => Promise<void>;
+  private readonly onHitlRingTimeout:
+    | ((timer: ScheduledTimerRow) => Promise<void>)
+    | undefined;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
 
@@ -59,6 +62,7 @@ export class TimerScheduler {
     this.batchLimit = options.batchLimit ?? 20;
     this.claimLeaseMs = options.claimLeaseMs ?? DEFAULT_CLAIM_LEASE_MS;
     this.onCallbackDue = options.onCallbackDue;
+    this.onHitlRingTimeout = options.onHitlRingTimeout;
   }
 
   public start(): void {
@@ -163,9 +167,15 @@ export class TimerScheduler {
       case 'FAN_IN_BARRIER':
         await this.coordinator.handleFanInBarrier(timer.campaign_id);
         return;
-      case 'HITL_RING_TIMEOUT':
-        await this.hitlEscalator.checkRingTimeout(timer.campaign_id);
+      case 'HITL_RING_TIMEOUT': {
+        const timedOut = await this.hitlEscalator.checkRingTimeout(
+          timer.campaign_id,
+        );
+        if (timedOut && this.onHitlRingTimeout !== undefined) {
+          await this.onHitlRingTimeout(timer);
+        }
         return;
+      }
       case 'CAMPAIGN_EXPIRE':
         await this.coordinator.cancelCampaign(timer.campaign_id, 'CAMPAIGN_EXPIRE');
         return;

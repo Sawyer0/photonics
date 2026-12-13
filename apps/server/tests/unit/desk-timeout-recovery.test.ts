@@ -136,12 +136,15 @@ describe("DeskTimeoutRecovery", () => {
     }
   });
 
-  it("ignores an item that is not currently claimed", async () => {
-    const { db, recovery } = await setup();
+  it("marks a queued item that never reached a dispatcher", async () => {
+    const { db, recovery, queueService } = await setup();
     try {
-      await recovery.handleTimeout("item_1");
-      const second = await recovery.handleTimeout("item_1");
-      expect(second.requeued).toBe(false);
+      await queueService.releaseTake("item_1");
+      const result = await recovery.handleTimeout("item_1");
+      expect(result.requeued).toBe(true);
+      const item = (await queueService.listQueue()).items[0];
+      expect(item?.state).toBe("QUEUED");
+      expect(item?.timeout_count).toBe(1);
     } finally {
       await db.close();
     }

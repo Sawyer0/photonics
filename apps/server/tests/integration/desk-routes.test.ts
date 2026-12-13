@@ -131,6 +131,66 @@ describe("desk queue routes", () => {
     expect(body.dispatcher.shift_state).toBe("OFF_SHIFT");
     expect(body.retargeted_items).toBe(1);
   });
+
+  it("schedules a real callback timer for a campaign-linked item", async () => {
+    const server = await setupServer();
+    closers.push(server.close);
+    server.harness.llm.enqueueStructuredResponse({
+      hard_constraints: [],
+      ranking_rules: [],
+      stt_hints: [],
+    });
+    const created = await server.app.inject({
+      method: "POST",
+      url: "/v1/swarms",
+      headers: { ...headers, "idempotency-key": "desk-callback-1" },
+      payload: {
+        plugin_id: "appointment_booking",
+        goal: "Book a haircut tomorrow afternoon",
+        targets: [{ id: "call_1", name: "Salon A", phone: "+15551112222" }],
+        hitl_policy: {
+          mode: "CALL_OR_SMS",
+          ring_timeout_sec: 14,
+          allow_proactive_sms: true,
+        },
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const campaign = JSON.parse(created.body) as { campaign_id: string };
+    const calls = await server.harness.db.query<{ target_call_id: string }>(
+      `SELECT target_call_id FROM call_checkpoints WHERE campaign_id = $1`,
+      [campaign.campaign_id],
+    );
+    const callId = calls[0]?.target_call_id;
+    expect(callId).toBeDefined();
+    await new EscalationQueueRepo().enqueue(server.harness.db, {
+      id: "cb_item",
+      callId: callId ?? "",
+      campaignId: campaign.campaign_id,
+      loadId: null,
+      driverId: null,
+      reason: "breakdown",
+      summary: null,
+      severity: "RED",
+      arrivedAt: server.harness.clock.now().toISOString(),
+      nowIso: server.harness.clock.now().toISOString(),
+    });
+    const fireAt = new Date(
+      server.harness.clock.nowMs() + 10 * 60 * 1000,
+    ).toISOString();
+    const response = await server.app.inject({
+      method: "POST",
+      url: "/v1/desk/queue/cb_item/callback",
+      headers,
+      payload: { fire_at: fireAt },
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const timers = await server.harness.db.query<{ timer_type: string }>(
+      `SELECT timer_type FROM scheduled_timers WHERE campaign_id = $1`,
+      [campaign.campaign_id],
+    );
+    expect(timers.some((timer) => timer.timer_type === "CALLBACK_DUE")).toBe(true);
+  });
 });
 
 describe("driver roster routes", () => {

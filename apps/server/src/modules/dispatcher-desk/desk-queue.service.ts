@@ -1,18 +1,20 @@
 import type { EscalationQueueItem } from "@swarm-voice/contracts";
 import type { Clock } from "../../infra/clock.js";
 import type { DbClient } from "../../infra/db/client.js";
-import { InvalidTransitionError, LockConflictError } from "../../infra/errors.js";
+import { InvalidTransitionError } from "../../infra/errors.js";
 import type { DriverRepo } from "../../infra/db/repositories/driver.repo.js";
-import type {
-  DispatcherRecord,
-  DispatcherRepo,
-} from "../../infra/db/repositories/dispatcher.repo.js";
+import type { DispatcherRepo } from "../../infra/db/repositories/dispatcher.repo.js";
 import type {
   EscalationQueueRepo,
   QueueRecord,
 } from "../../infra/db/repositories/escalation-queue.repo.js";
 import type { Logger } from "../../infra/logger.js";
 import { severityForReason } from "./escalation-severity.js";
+import {
+  releaseQueueTake,
+  takeQueueItem,
+  type DeskTakeResult,
+} from "./desk-take.js";
 
 /** Four minutes is the wait estimate with no closed history. */
 export const DEFAULT_AVERAGE_HANDLE_SECONDS = 240;
@@ -29,6 +31,7 @@ export interface DeskQueueServiceDeps {
 export interface AdmitEscalationInput {
   readonly id: string;
   readonly callId: string;
+  readonly campaignId?: string | null;
   readonly loadId: string | null;
   readonly driverId: string | null;
   readonly reason: string;
@@ -40,19 +43,20 @@ export interface DeskQueueSnapshot {
   readonly averageHandleSeconds: number;
 }
 
-function waitSeconds(arrivedAt: string, nowMs: number): number {
-  const arrivedMs = Date.parse(arrivedAt);
-  if (Number.isNaN(arrivedMs)) {
+/** One strict parse for wait, handle time, and anything else time-shaped. */
+function arrivalMs(arrivedAt: string): number {
+  const parsed = Date.parse(arrivedAt);
+  if (Number.isNaN(parsed)) {
     throw new InvalidTransitionError("Queue item has an unparseable arrival time", {
       arrived_at: arrivedAt,
     });
   }
-  return Math.max(0, Math.floor((nowMs - arrivedMs) / 1000));
+  return parsed;
 }
 
 /**
- * Admittance, ranking, and claim discipline for the shared desk queue. Ordering
- * is always the query (severity then arrival), never a stored position.
+ * Admittance, ranking, and lifecycle for the shared desk queue. Ordering is
+ * always the query (severity then arrival), never a stored position.
  */
 export class DeskQueueService {
   private readonly deps: DeskQueueServiceDeps;
@@ -69,6 +73,7 @@ export class DeskQueueService {
       await this.deps.queueRepo.enqueue(tx, {
         id: input.id,
         callId: input.callId,
+        ...(input.campaignId !== undefined ? { campaignId: input.campaignId } : {}),
         loadId: input.loadId,
         driverId: input.driverId,
         reason: input.reason,
@@ -97,22 +102,26 @@ export class DeskQueueService {
     return this.deps.db.transaction(async (tx) => {
       const rows = await this.deps.queueRepo.listOpenOrdered(tx);
       const average = await this.deps.queueRepo.averageHandleSeconds(tx);
+      // One roster read instead of a lookup per queue row.
+      const drivers = await this.deps.driverRepo.listAll(tx);
+      const driverNames = new Map(
+        drivers.map((driver) => [driver.id, driver.display_name]),
+      );
       const items: EscalationQueueItem[] = [];
       for (let index = 0; index < rows.length; index += 1) {
         const row = rows[index];
         if (row === undefined) {
           continue;
         }
-        const driver =
-          row.driver_id === null
-            ? null
-            : await this.deps.driverRepo.findById(tx, row.driver_id);
         items.push({
           id: row.id,
           call_id: row.call_id,
           load_id: row.load_id,
           driver_id: row.driver_id,
-          driver_name: driver?.display_name ?? null,
+          driver_name:
+            row.driver_id === null
+              ? null
+              : (driverNames.get(row.driver_id) ?? null),
           reason: row.reason,
           summary: row.summary,
           severity: row.severity,
@@ -121,7 +130,10 @@ export class DeskQueueService {
           claimed_by: row.claimed_by,
           claimed_at: row.claimed_at,
           timeout_count: row.timeout_count,
-          wait_seconds: waitSeconds(row.arrived_at, nowMs),
+          wait_seconds: Math.max(
+            0,
+            Math.floor((nowMs - arrivalMs(row.arrived_at)) / 1000),
+          ),
           position: index + 1,
         });
       }
@@ -132,156 +144,55 @@ export class DeskQueueService {
     });
   }
 
-  /** Exactly one claimer wins; a taken item is no longer claimable. */
-  public async claimItem(
-    itemId: string,
-    dispatcherId: string,
-  ): Promise<QueueRecord> {
-    const nowIso = this.deps.clock.now().toISOString();
-    return this.deps.db.transaction(async (tx) => {
-      const won = await this.deps.queueRepo.claim(tx, {
-        itemId,
-        dispatcherId,
-        nowIso,
-      });
-      if (!won) {
-        throw new InvalidTransitionError("Queue item is not available to claim", {
-          item_id: itemId,
-          dispatcher_id: dispatcherId,
-        });
-      }
-      const item = await this.deps.queueRepo.findById(tx, itemId);
-      if (item === null) {
-        throw new InvalidTransitionError("Queue item vanished after claim", {
-          item_id: itemId,
-        });
-      }
-      return item;
-    });
+  public takeItem(itemId: string, dispatcherId: string): Promise<DeskTakeResult> {
+    return takeQueueItem(this.deps, itemId, dispatcherId);
   }
 
-  public async releaseItem(
-    itemId: string,
-    dispatcherId: string,
-  ): Promise<boolean> {
-    const nowIso = this.deps.clock.now().toISOString();
+  public releaseTake(itemId: string): Promise<boolean> {
+    return releaseQueueTake(this.deps, itemId);
+  }
+
+  /** The open item for a driver call, used when a handoff is answered. */
+  public async findOpenByCallId(callId: string): Promise<QueueRecord | null> {
     return this.deps.db.transaction((tx) =>
-      this.deps.queueRepo.release(tx, { itemId, dispatcherId, nowIso }),
+      this.deps.queueRepo.findLatestOpenByCallId(tx, callId),
     );
   }
 
   /**
-   * Take a queue item for a dispatcher. The active-call slot is a conditional
-   * update, so a second take fails with a typed error instead of stacking.
+   * Closes an item and frees its dispatcher. Without the active-call release a
+   * dispatcher could never take the next call after closing this one.
    */
-  public async takeItem(
-    itemId: string,
-    dispatcherId: string,
-  ): Promise<{ readonly item: QueueRecord; readonly dispatcher: DispatcherRecord }> {
-    const nowIso = this.deps.clock.now().toISOString();
-    return this.deps.db.transaction(async (tx) => {
-      const item = await this.deps.queueRepo.findById(tx, itemId);
-      if (item === null || item.state !== "QUEUED") {
-        throw new InvalidTransitionError("Queue item is not available to take", {
-          item_id: itemId,
-        });
-      }
-      const dispatcher = await this.deps.dispatcherRepo.findById(tx, dispatcherId);
-      if (dispatcher === null) {
-        throw new InvalidTransitionError("Dispatcher not found", {
-          dispatcher_id: dispatcherId,
-        });
-      }
-      const activeWon = await this.deps.dispatcherRepo.claimActiveCall(tx, {
-        dispatcherId,
-        callId: item.call_id,
-        nowIso,
-      });
-      if (!activeWon) {
-        throw new LockConflictError("Dispatcher already has an active call", {
-          dispatcher_id: dispatcherId,
-          active_call_id: dispatcher.active_call_id,
-        });
-      }
-      const claimed = await this.deps.queueRepo.claim(tx, {
-        itemId,
-        dispatcherId,
-        nowIso,
-      });
-      if (!claimed) {
-        throw new InvalidTransitionError("Queue item was taken by someone else", {
-          item_id: itemId,
-        });
-      }
-      const updated = await this.deps.queueRepo.findById(tx, itemId);
-      if (updated === null) {
-        throw new InvalidTransitionError("Queue item vanished after take", {
-          item_id: itemId,
-        });
-      }
-      const claimedDispatcher = await this.deps.dispatcherRepo.findById(
-        tx,
-        dispatcherId,
-      );
-      if (claimedDispatcher === null) {
-        throw new InvalidTransitionError("Dispatcher vanished after take", {
-          dispatcher_id: dispatcherId,
-        });
-      }
-      return { item: updated, dispatcher: claimedDispatcher };
-    });
-  }
-
-  /** Ends a take: the queue claim goes back and the active-call slot clears. */
-  public async releaseTake(itemId: string): Promise<boolean> {
-    const nowIso = this.deps.clock.now().toISOString();
-    return this.deps.db.transaction(async (tx) => {
-      const item = await this.deps.queueRepo.findById(tx, itemId);
-      if (item === null || item.claimed_by === null) {
-        return false;
-      }
-      await this.deps.queueRepo.release(tx, {
-        itemId,
-        dispatcherId: item.claimed_by,
-        nowIso,
-      });
-      await this.deps.dispatcherRepo.releaseActiveCall(tx, {
-        dispatcherId: item.claimed_by,
-        callId: item.call_id,
-        nowIso,
-      });
-      return true;
-    });
-  }
-
-  /** An unanswered dial keeps its place and gains a timeout mark. */
-  public async markTimedOut(itemId: string): Promise<boolean> {
-    const nowIso = this.deps.clock.now().toISOString();
-    return this.deps.db.transaction(async (tx) => {
-      const requeued = await this.deps.queueRepo.timeoutRequeue(tx, {
-        itemId,
-        nowIso,
-      });
-      if (requeued) {
-        this.deps.logger.warn(
-          { event: "handoff_ring_timeout", item_id: itemId },
-          "Desk dial timed out; item returned to the queue",
-        );
-      }
-      return requeued;
-    });
-  }
-
   public async closeItem(itemId: string): Promise<boolean> {
     const nowMs = this.deps.clock.nowMs();
     const nowIso = this.deps.clock.now().toISOString();
     return this.deps.db.transaction(async (tx) => {
       const item = await this.deps.queueRepo.findById(tx, itemId);
-      if (item === null) {
+      if (item === null || item.state === "CLOSED") {
         return false;
       }
-      const handledSeconds = Math.max(0, Math.floor((nowMs - Date.parse(item.arrived_at)) / 1000));
-      return this.deps.queueRepo.close(tx, { itemId, nowIso, handledSeconds });
+      const handledSeconds = Math.max(
+        0,
+        Math.floor((nowMs - arrivalMs(item.arrived_at)) / 1000),
+      );
+      const closed = await this.deps.queueRepo.close(tx, {
+        itemId,
+        nowIso,
+        handledSeconds,
+      });
+      if (!closed) {
+        throw new InvalidTransitionError("Queue item could not be closed", {
+          item_id: itemId,
+        });
+      }
+      if (item.claimed_by !== null) {
+        await this.deps.dispatcherRepo.releaseActiveCall(tx, {
+          dispatcherId: item.claimed_by,
+          callId: item.call_id,
+          nowIso,
+        });
+      }
+      return true;
     });
   }
 

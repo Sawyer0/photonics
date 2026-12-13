@@ -21,6 +21,10 @@ import { DispatcherRepo } from '../infra/db/repositories/dispatcher.repo.js';
 import { resolveDriverIdentity } from '../modules/channel-router/driver-identity.js';
 import { resolveOnShiftDispatcher } from '../modules/dispatcher-desk/on-shift-resolver.js';
 import type { DeskReplyRelay } from '../modules/dispatcher-desk/desk-thread.service.js';
+import { DeskQueueService } from '../modules/dispatcher-desk/desk-queue.service.js';
+import { DeskTimeoutRecovery } from '../modules/dispatcher-desk/desk-timeout-recovery.js';
+import { EscalationQueueRepo } from '../infra/db/repositories/escalation-queue.repo.js';
+import type { HandoffDeskLifecycle } from '../modules/hitl-escalator/handoff-outcome-recorder.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../infra/db/repositories/hitl-dial.repo.js';
@@ -297,8 +301,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       ? { conversationConfigurationId: config.TWILIO_CONVERSATION_CONFIG_ID }
       : {}),
   });
-  const hitlEscalator = new HitlEscalatorService({
-    clock,
+  const hitlEscalator = new HitlEscalatorService({    clock,
     db,
     hitlRepo: new HitlRepo(),
     hitlDialRepo: new HitlDialRepo(),
@@ -312,6 +315,62 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     statusCallbackUrl: `${config.PUBLIC_BASE_URL}/v1/webhooks/twilio/status`,
     ringTimeoutSec: config.HITL_RING_TIMEOUT_SEC,
   });
+  const deskQueueRepo = new EscalationQueueRepo();
+  const deskDispatcherRepo = new DispatcherRepo();
+  const deskDriverRepo = new DriverRepo();
+  const deskQueueService = new DeskQueueService({
+    db,
+    clock,
+    queueRepo: deskQueueRepo,
+    dispatcherRepo: deskDispatcherRepo,
+    driverRepo: deskDriverRepo,
+    logger,
+  });
+  const deskTimeoutRecovery = new DeskTimeoutRecovery({
+    db,
+    clock,
+    queueRepo: deskQueueRepo,
+    dispatcherRepo: deskDispatcherRepo,
+    driverRepo: deskDriverRepo,
+    userEndpointRepo: new UserEndpointRepo(),
+    logger,
+    dialer: {
+      dial: async ({ itemId, endpoint }) => {
+        const item = await db.transaction((tx) =>
+          deskQueueRepo.findById(tx, itemId),
+        );
+        if (item === null || item.campaign_id === null) {
+          return;
+        }
+        const spec = await coordinator.getCampaignSpec(item.campaign_id);
+        const row = await checkpointRepo.findById(db, item.call_id);
+        await hitlEscalator.escalate({
+          campaignId: item.campaign_id,
+          targetCallId: item.call_id,
+          missingFactKeys: [item.reason],
+          questionForUser: item.reason,
+          conferenceSid: row?.conference_name ?? '',
+          businessCallSid: row?.twilio_call_sid ?? '',
+          userEndpoint: endpoint.address,
+          allowHoldAndCallUser: true,
+          smsFallback: spec.hitl_policy.sms_fallback,
+          warmTransfer: spec.plugin_id === 'freight-swarm',
+          driverName: row?.target_name ?? 'the driver',
+          ...(item.load_id !== null ? { loadId: item.load_id } : {}),
+        });
+      },
+    },
+  });
+  const deskLifecycle: HandoffDeskLifecycle = {
+    handleTimeoutForCall: (callId) =>
+      deskTimeoutRecovery.handleTimeoutForCall(callId),
+    handleAnsweredForCall: async (callId) => {
+      const item = await deskQueueService.findOpenByCallId(callId);
+      if (item !== null) {
+        await deskQueueService.closeItem(item.id);
+      }
+    },
+  };
   const dispatcherHandoff = new DispatcherHandoff({
     clock,
     db,
@@ -321,6 +380,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     logger,
     mode: config.HANDOFF_MODE,
     staleAfterSec: config.HANDOFF_STALE_AFTER_SEC,
+    deskLifecycle,
     ...(config.TWILIO_SIP_ORIGINATION_URI !== undefined
       ? { sipOriginationUri: config.TWILIO_SIP_ORIGINATION_URI }
       : {}),
@@ -415,19 +475,53 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         ?? spec.targets[0];
       const loadId = target?.metadata?.['load_id'];
       const nowIso = clock.now().toISOString();
-      const deskResolution = await db.transaction(async (tx) => {
-        const driver = checkpoint?.target_phone
-          ? await resolveDriverIdentity(tx, new DriverRepo(), checkpoint.target_phone)
-          : undefined;
-        const lane = driver?.profile.lane;
-        return resolveOnShiftDispatcher(
-          tx,
-          { dispatcherRepo: new DispatcherRepo(), userEndpointRepo: new UserEndpointRepo() },
-          { ...(lane !== null && lane !== undefined ? { lane } : {}), nowIso },
-        );
+      const { resolution: deskResolution, driverId } = await db.transaction(
+        async (tx) => {
+          const driver = checkpoint?.target_phone
+            ? await resolveDriverIdentity(tx, deskDriverRepo, checkpoint.target_phone)
+            : undefined;
+          const lane = driver?.profile.lane;
+          const resolution = await resolveOnShiftDispatcher(
+            tx,
+            {
+              dispatcherRepo: deskDispatcherRepo,
+              userEndpointRepo: new UserEndpointRepo(),
+            },
+            { ...(lane !== null && lane !== undefined ? { lane } : {}), nowIso },
+          );
+          return { resolution, driverId: driver?.profile.id ?? null };
+        },
+      );
+      const queueItemId = `q_${input.campaignId}_${input.targetCallId}`;
+      await deskQueueService.admit({
+        id: queueItemId,
+        callId: input.targetCallId,
+        campaignId: input.campaignId,
+        loadId: typeof loadId === 'string' ? loadId : null,
+        driverId,
+        reason: input.reason,
+        summary: input.reason,
       });
       const deskEndpoint =
         deskResolution.kind === 'DISPATCHER' ? deskResolution.endpoint : null;
+      let dispatcherReady = false;
+      if (deskResolution.kind === 'DISPATCHER') {
+        try {
+          await deskQueueService.takeItem(
+            queueItemId,
+            deskResolution.dispatcher.id,
+          );
+          dispatcherReady = true;
+        } catch (err: unknown) {
+          logger.warn(
+            { event: 'desk_take_contended', item_id: queueItemId, err },
+            'Dispatcher was busy when the escalation dialed',
+          );
+        }
+      }
+      if (deskResolution.kind === 'DISPATCHER' && !dispatcherReady) {
+        return 'BUSY_SMS_FALLBACK';
+      }
       const userEndpoint = deskEndpoint?.address ?? null;
       if (spec.plugin_id === 'freight-swarm' && deskEndpoint !== null) {
         const handoff = await dispatcherHandoff.attempt({
@@ -524,6 +618,11 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         throw new Error(`CALLBACK_DUE timer ${timer.timer_id} has no target_call_id`);
       }
       await coordinator.dialScheduledCallback(timer.campaign_id, timer.target_call_id);
+    },
+    onHitlRingTimeout: async (timer) => {
+      if (timer.target_call_id !== null) {
+        await deskTimeoutRecovery.handleTimeoutForCall(timer.target_call_id);
+      }
     },
   });
   const outboxDispatcher = new OutboxDispatcher({

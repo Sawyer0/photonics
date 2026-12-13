@@ -25,12 +25,18 @@ export interface HandoffOutcomeRequest {
   readonly dispatcherOutcome: DispatcherOutcome;
 }
 
+export interface HandoffDeskLifecycle {
+  handleTimeoutForCall(callId: string): Promise<{ readonly requeued: boolean }>;
+  handleAnsweredForCall?(callId: string): Promise<void>;
+}
+
 export interface HandoffOutcomeRecorderDeps {
   readonly clock: Clock;
   readonly db: DbClient;
   readonly handoffRepo: DispatcherHandoffRepo;
   readonly coordinator: HandoffCoordinatorPort;
   readonly logger: Logger;
+  readonly deskLifecycle?: HandoffDeskLifecycle;
 }
 
 /**
@@ -83,24 +89,63 @@ export class HandoffOutcomeRecorder {
       );
     }
     if (request.dispatcherOutcome === 'TIMED_OUT') {
+      let recovered = false;
+      if (this.deps.deskLifecycle !== undefined) {
+        try {
+          recovered = (
+            await this.deps.deskLifecycle.handleTimeoutForCall(
+              request.targetCallId,
+            )
+          ).requeued;
+        } catch (error: unknown) {
+          this.deps.logger.warn(
+            {
+              event: 'handoff_timeout_recovery_failed',
+              campaign_id: request.campaignId,
+              target_call_id: request.targetCallId,
+              err: error,
+            },
+            'Failed to requeue the timed-out handoff item',
+          );
+        }
+      }
+      if (!recovered) {
+        try {
+          await this.deps.coordinator.endCall?.({
+            campaignId: request.campaignId,
+            targetCallId: request.targetCallId,
+            outcome: 'UNREACHABLE',
+            summary: 'Dispatcher did not answer the handoff call',
+          });
+        } catch (error: unknown) {
+          // The dispatcher leg already ended; a stale checkpoint must not make
+          // Twilio retry the callback and emit a second outcome event.
+          this.deps.logger.warn(
+            {
+              event: 'handoff_terminal_checkpoint_failed',
+              campaign_id: request.campaignId,
+              target_call_id: request.targetCallId,
+              err: error,
+            },
+            'Failed to write the terminal checkpoint after a dispatcher timeout',
+          );
+        }
+      }
+    }
+    if (request.dispatcherOutcome === 'ANSWERED') {
       try {
-        await this.deps.coordinator.endCall?.({
-          campaignId: request.campaignId,
-          targetCallId: request.targetCallId,
-          outcome: 'UNREACHABLE',
-          summary: 'Dispatcher did not answer the handoff call',
-        });
+        await this.deps.deskLifecycle?.handleAnsweredForCall?.(
+          request.targetCallId,
+        );
       } catch (error: unknown) {
-        // The dispatcher leg already ended; a stale checkpoint must not make
-        // Twilio retry the callback and emit a second outcome event.
         this.deps.logger.warn(
           {
-            event: 'handoff_terminal_checkpoint_failed',
+            event: 'handoff_answered_cleanup_failed',
             campaign_id: request.campaignId,
             target_call_id: request.targetCallId,
             err: error,
           },
-          'Failed to write the terminal checkpoint after a dispatcher timeout',
+          'Failed to close the desk item after an answered handoff',
         );
       }
     }

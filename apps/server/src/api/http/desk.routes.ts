@@ -1,41 +1,40 @@
-import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   CallbackQueueItemRequestSchema,
-  CreateDriverRequestSchema,
   PostDeskMessageRequestSchema,
   ReassignQueueItemRequestSchema,
-  ShiftToggleRequestSchema,
   TakeQueueItemRequestSchema,
-  normalizeEndpointAddress,
   type Dispatcher,
   type EscalationQueueItem,
 } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
 import type { DispatcherRepo } from '../../infra/db/repositories/dispatcher.repo.js';
-import type { DriverRepo } from '../../infra/db/repositories/driver.repo.js';
 import type { EscalationQueueRepo } from '../../infra/db/repositories/escalation-queue.repo.js';
-import {
-  InvalidTransitionError,
-  LockConflictError,
-  PolicyViolationError,
-} from '../../infra/errors.js';
+import { InvalidTransitionError } from '../../infra/errors.js';
 import type { DeskQueueService } from '../../modules/dispatcher-desk/desk-queue.service.js';
-import type { DeskShiftService } from '../../modules/dispatcher-desk/desk-shift.service.js';
 import type { DeskThreadService } from '../../modules/dispatcher-desk/desk-thread.service.js';
 import {
   presentActiveCalls,
   presentDispatcher,
-  presentDriver,
   presentQueueItem,
 } from '../../modules/dispatcher-desk/desk-presenter.js';
 import { requireApiKeyAuth } from '../auth.js';
 
 const QueueItemParamsSchema = z.object({ itemId: z.string().min(1) });
-const DispatcherParamsSchema = z.object({ dispatcherId: z.string().min(1) });
-const DriverParamsSchema = z.object({ driverId: z.string().min(1) });
+
+/** Five minutes out when the operator does not name a time. */
+const DEFAULT_CALLBACK_DELAY_MS = 5 * 60 * 1000;
+
+export interface DeskCallbackScheduler {
+  schedule(input: {
+    readonly campaignId: string;
+    readonly targetCallId: string;
+    readonly fireAtIso: string;
+    readonly reason: string;
+  }): Promise<void>;
+}
 
 export interface DeskRoutesOptions {
   readonly swarmApiKey: string;
@@ -43,11 +42,9 @@ export interface DeskRoutesOptions {
   readonly clock: Clock;
   readonly threadService: DeskThreadService;
   readonly queueService: DeskQueueService;
-  readonly shiftService: DeskShiftService;
   readonly dispatcherRepo: DispatcherRepo;
-  readonly driverRepo: DriverRepo;
   readonly queueRepo: EscalationQueueRepo;
-}
+  readonly scheduleCallback: DeskCallbackScheduler;}
 
 function waitSeconds(arrivedAt: string, nowMs: number): number {
   const arrivedMs = Date.parse(arrivedAt);
@@ -132,10 +129,30 @@ export function registerDeskRoutes(
     requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
     const { itemId } = QueueItemParamsSchema.parse(request.params);
     const body = CallbackQueueItemRequestSchema.parse(request.body);
-    const when = body.fire_at ?? 'the next available time';
+    const item = await options.db.transaction((tx) =>
+      options.queueRepo.findById(tx, itemId),
+    );
+    if (item === null) {
+      throw new InvalidTransitionError('Queue item not found', { item_id: itemId });
+    }
+    if (item.campaign_id === null) {
+      throw new InvalidTransitionError(
+        'Callback needs an item linked to a campaign',
+        { item_id: itemId },
+      );
+    }
+    const fireAtIso =
+      body.fire_at ??
+      new Date(options.clock.nowMs() + DEFAULT_CALLBACK_DELAY_MS).toISOString();
+    await options.scheduleCallback.schedule({
+      campaignId: item.campaign_id,
+      targetCallId: item.call_id,
+      fireAtIso,
+      reason: item.reason,
+    });
     await options.threadService.postAgentContext(
       itemId,
-      `Dispatcher requested a callback at ${when}.`,
+      `Dispatcher scheduled a callback at ${fireAtIso}.`,
     );
     await options.queueService.closeItem(itemId);
     return reply.status(200).send({ item: await presentOne(itemId) });
@@ -157,98 +174,5 @@ export function registerDeskRoutes(
         ? await options.threadService.postAgentContext(itemId, body.body)
         : await options.threadService.postDispatcherReply(itemId, body.body);
     return reply.status(201).send(message);
-  });
-
-  app.get('/v1/desk/drivers', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
-    const drivers = await options.db.transaction((tx) =>
-      options.driverRepo.listAll(tx),
-    );
-    return reply.status(200).send({ drivers: drivers.map(presentDriver) });
-  });
-
-  app.post('/v1/desk/drivers', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
-    const body = CreateDriverRequestSchema.parse(request.body);
-    const normalized = normalizeEndpointAddress(body.phone);
-    if (normalized === null || normalized.kind !== 'phone') {
-      throw new PolicyViolationError('Driver phone must be a valid E.164 number');
-    }
-    const id = `drv_${randomUUID()}`;
-    const created = await options.db.transaction((tx) =>
-      options.driverRepo.insert(tx, {
-        id,
-        phoneE164: normalized.address,
-        displayName: body.display_name,
-        carrier: body.carrier ?? null,
-        loadId: body.load_id ?? null,
-        lane: body.lane ?? null,
-        nowIso: nowIso(),
-      }),
-    );
-    if (!created) {
-      throw new LockConflictError('That number already belongs to another driver', {
-        phone: normalized.address,
-      });
-    }
-    const row = await options.db.transaction((tx) =>
-      options.driverRepo.findById(tx, id),
-    );
-    if (row === null) {
-      throw new InvalidTransitionError('Driver vanished after creation');
-    }
-    return reply.status(201).send(presentDriver(row));
-  });
-
-  app.delete('/v1/desk/drivers/:driverId', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
-    const { driverId } = DriverParamsSchema.parse(request.params);
-    const removed = await options.db.transaction((tx) =>
-      options.driverRepo.deleteById(tx, driverId),
-    );
-    if (!removed) {
-      throw new InvalidTransitionError('Driver not found', { driver_id: driverId });
-    }
-    return reply.status(204).send();
-  });
-
-  app.get('/v1/desk/dispatchers', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
-    const current = nowIso();
-    const dispatchers = await options.db.transaction(async (tx) => {
-      const rows = await options.dispatcherRepo.listAll(tx);
-      const presented: Dispatcher[] = [];
-      for (const row of rows) {
-        const shift = await options.dispatcherRepo.findCurrentShift(tx, row.id, current);
-        presented.push(presentDispatcher(row, shift?.state ?? null));
-      }
-      return presented;
-    });
-    return reply.status(200).send({ dispatchers });
-  });
-
-  app.post('/v1/desk/dispatchers/:dispatcherId/shift', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
-    const { dispatcherId } = DispatcherParamsSchema.parse(request.params);
-    const body = ShiftToggleRequestSchema.parse(request.body);
-    const result = await options.shiftService.setShiftState(dispatcherId, body.state);
-    const current = nowIso();
-    const dispatcher = await options.db.transaction(async (tx) => {
-      const row = await options.dispatcherRepo.findById(tx, dispatcherId);
-      const shift = await options.dispatcherRepo.findCurrentShift(tx, dispatcherId, current);
-      if (row === null) {
-        return null;
-      }
-      return presentDispatcher(row, shift?.state ?? null);
-    });
-    if (dispatcher === null) {
-      throw new InvalidTransitionError('Dispatcher not found', {
-        dispatcher_id: dispatcherId,
-      });
-    }
-    return reply.status(200).send({
-      dispatcher,
-      retargeted_items: result.retargetedItems,
-    });
   });
 }

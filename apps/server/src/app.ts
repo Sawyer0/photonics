@@ -31,6 +31,7 @@ import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.j
 import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
 import { registerUserEndpointRoutes } from './api/http/user-endpoint.routes.js';
 import { registerDeskRoutes } from './api/http/desk.routes.js';
+import { registerDeskRosterRoutes } from './api/http/desk-roster.routes.js';
 import { DeskMessageRepo } from './infra/db/repositories/desk-message.repo.js';
 import { EscalationQueueRepo } from './infra/db/repositories/escalation-queue.repo.js';
 import { DeskThreadService, type DeskReplyRelay } from './modules/dispatcher-desk/desk-thread.service.js';
@@ -149,6 +150,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     clock: options.clock,
     userEndpointRepo: new UserEndpointRepo(),
   });
+  const deskQueueRepo = new EscalationQueueRepo();
+  const deskDispatcherRepo = new DispatcherRepo();
+  const deskDriverRepo = new DriverRepo();
   registerDeskRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,
     db: options.db,
@@ -156,7 +160,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     threadService: new DeskThreadService({
       db: options.db,
       clock: options.clock,
-      queueRepo: new EscalationQueueRepo(),
+      queueRepo: deskQueueRepo,
       messageRepo: new DeskMessageRepo(),
       logger: options.logger,
       ...(options.deskThreadRelay !== undefined
@@ -166,24 +170,46 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     queueService: new DeskQueueService({
       db: options.db,
       clock: options.clock,
-      queueRepo: new EscalationQueueRepo(),
-      dispatcherRepo: new DispatcherRepo(),
-      driverRepo: new DriverRepo(),
+      queueRepo: deskQueueRepo,
+      dispatcherRepo: deskDispatcherRepo,
+      driverRepo: deskDriverRepo,
       logger: options.logger,
     }),
+    dispatcherRepo: deskDispatcherRepo,
+    queueRepo: deskQueueRepo,
+    scheduleCallback: {
+      schedule: async (input) => {
+        await options.coordinator.scheduleCallback({
+          campaignId: input.campaignId,
+          targetCallId: input.targetCallId,
+          fireAtIso: input.fireAtIso,
+          resumeAnchor: {
+            turn_index: 0,
+            summary: input.reason,
+            captured_at: options.clock.now().toISOString(),
+          },
+          reason: input.reason,
+        });
+      },
+    },
+  });
+  registerDeskRosterRoutes(app, {
+    swarmApiKey: options.config.SWARM_API_KEY,
+    db: options.db,
+    clock: options.clock,
+    dispatcherRepo: deskDispatcherRepo,
+    driverRepo: deskDriverRepo,
     shiftService: new DeskShiftService({
       db: options.db,
       clock: options.clock,
-      dispatcherRepo: new DispatcherRepo(),
-      queueRepo: new EscalationQueueRepo(),
+      dispatcherRepo: deskDispatcherRepo,
+      queueRepo: deskQueueRepo,
       userEndpointRepo: new UserEndpointRepo(),
       logger: options.logger,
     }),
-    dispatcherRepo: new DispatcherRepo(),
-    driverRepo: new DriverRepo(),
-    queueRepo: new EscalationQueueRepo(),
   });
-  registerSwarmsRoutes(app, {    swarmApiKey: options.config.SWARM_API_KEY,
+  registerSwarmsRoutes(app, {
+    swarmApiKey: options.config.SWARM_API_KEY,
     db: options.db,
     coordinator: options.coordinator,
     goalCompiler: options.goalCompiler,

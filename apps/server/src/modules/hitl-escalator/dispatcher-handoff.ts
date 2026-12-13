@@ -13,6 +13,7 @@ import type {
 import {
   HandoffOutcomeRecorder,
   type HandoffCoordinatorPort,
+  type HandoffDeskLifecycle,
   type HandoffOutcomeRequest,
 } from './handoff-outcome-recorder.js';
 import {
@@ -45,6 +46,7 @@ export interface DispatcherHandoffDeps {
   readonly accountSid?: string;
   readonly studioFlowSid?: string;
   readonly tacVoiceDomain?: string;
+  readonly deskLifecycle?: HandoffDeskLifecycle;
 }
 
 /**
@@ -64,6 +66,9 @@ export class DispatcherHandoff {
       handoffRepo: deps.handoffRepo,
       coordinator: deps.coordinator,
       logger: deps.logger,
+      ...(deps.deskLifecycle !== undefined
+        ? { deskLifecycle: deps.deskLifecycle }
+        : {}),
     });
   }
 

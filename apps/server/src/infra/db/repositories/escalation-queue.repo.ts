@@ -8,6 +8,7 @@ import type { DbTransaction } from "../client.js";
 const QueueRowSchema = z.object({
   id: z.string(),
   call_id: z.string(),
+  campaign_id: z.string().nullable(),
   load_id: z.string().nullable(),
   driver_id: z.string().nullable(),
   reason: z.string(),
@@ -27,6 +28,7 @@ const QueueRowSchema = z.object({
 export interface QueueRecord {
   readonly id: string;
   readonly call_id: string;
+  readonly campaign_id: string | null;
   readonly load_id: string | null;
   readonly driver_id: string | null;
   readonly reason: string;
@@ -50,6 +52,7 @@ function toQueueRecord(row: Record<string, unknown>): QueueRecord {
 export interface EnqueueParams {
   readonly id: string;
   readonly callId: string;
+  readonly campaignId?: string | null;
   readonly loadId: string | null;
   readonly driverId: string | null;
   readonly reason: string;
@@ -72,9 +75,9 @@ export class EscalationQueueRepo {
       `INSERT INTO escalation_queue (
          id, call_id, load_id, driver_id, reason, summary, severity, state,
          arrived_at, claimed_by, claimed_at, timeout_count, closed_at,
-         handled_seconds, created_at, updated_at
+         handled_seconds, created_at, updated_at, campaign_id
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'QUEUED', $8, NULL, NULL, 0, NULL,
-         NULL, $9, $9)
+         NULL, $9, $9, $10)
        ON CONFLICT (id) DO NOTHING`,
       [
         params.id,
@@ -86,6 +89,7 @@ export class EscalationQueueRepo {
         params.severity,
         params.arrivedAt,
         params.nowIso,
+        params.campaignId ?? null,
       ],
     );
     return result.rowCount === 1;
@@ -104,8 +108,7 @@ export class EscalationQueueRepo {
   }
 
   /** Open items ordered by severity then arrival; ordering is the query. */
-  public async listOpenOrdered(
-    tx: DbTransaction,
+  public async listOpenOrdered(    tx: DbTransaction,
   ): Promise<readonly QueueRecord[]> {
     const rows = await tx.query<Record<string, unknown>>(
       `SELECT * FROM escalation_queue
@@ -114,6 +117,36 @@ export class EscalationQueueRepo {
                 arrived_at ASC, id ASC`,
     );
     return rows.map(toQueueRecord);
+  }
+
+  /** The escalation currently open for a driver call, if any. */
+  public async findLatestOpenByCallId(
+    tx: DbTransaction,
+    callId: string,
+  ): Promise<QueueRecord | null> {
+    const rows = await tx.query<Record<string, unknown>>(
+      `SELECT * FROM escalation_queue
+       WHERE call_id = $1 AND state <> 'CLOSED'
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1`,
+      [callId],
+    );
+    const row = rows[0];
+    return row === undefined ? null : toQueueRecord(row);
+  }
+
+  /** A dial that never reached a dispatcher still earns a timeout mark. */
+  public async markQueuedTimeout(
+    tx: DbTransaction,
+    params: { readonly itemId: string; readonly nowIso: string },
+  ): Promise<boolean> {
+    const result = await tx.execute(
+      `UPDATE escalation_queue
+       SET timeout_count = timeout_count + 1, updated_at = $1
+       WHERE id = $2 AND state = 'QUEUED'`,
+      [params.nowIso, params.itemId],
+    );
+    return result.rowCount === 1;
   }
 
   /** Exactly one claimer wins; a claimed item is no longer claimable. */

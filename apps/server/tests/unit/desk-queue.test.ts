@@ -93,12 +93,19 @@ describe("DeskQueueService", () => {
     const { db, service } = await setup();
     try {
       await service.admit(admit("item", "breakdown"));
-      const results = await Promise.allSettled([
-        service.claimItem("item", "dsp_1"),
-        service.claimItem("item", "dsp_2"),
-      ]);
-      const fulfilled = results.filter((result) => result.status === "fulfilled");
-      expect(fulfilled).toHaveLength(1);
+      const queueRepo = new EscalationQueueRepo();
+      const first = await queueRepo.claim(db, {
+        itemId: "item",
+        dispatcherId: "dsp_1",
+        nowIso: NOW,
+      });
+      const second = await queueRepo.claim(db, {
+        itemId: "item",
+        dispatcherId: "dsp_2",
+        nowIso: NOW,
+      });
+      expect(first).toBe(true);
+      expect(second).toBe(false);
     } finally {
       await db.close();
     }
@@ -109,9 +116,19 @@ describe("DeskQueueService", () => {
     try {
       await service.admit(admit("item", "breakdown"));
       const arrived = (await service.listQueue()).items[0]?.arrived_at;
-      await service.claimItem("item", "dsp_1");
+      const queueRepo = new EscalationQueueRepo();
+      await queueRepo.claim(db, {
+        itemId: "item",
+        dispatcherId: "dsp_1",
+        nowIso: NOW,
+      });
       clock.advanceByMs(14_000);
-      expect(await service.markTimedOut("item")).toBe(true);
+      expect(
+        await queueRepo.timeoutRequeue(db, {
+          itemId: "item",
+          nowIso: clock.now().toISOString(),
+        }),
+      ).toBe(true);
       const item = (await service.listQueue()).items[0];
       expect(item?.state).toBe("QUEUED");
       expect(item?.timeout_count).toBe(1);
@@ -137,10 +154,49 @@ describe("DeskQueueService", () => {
     const { db, clock, service } = await setup();
     try {
       await service.admit(admit("item", "breakdown"));
-      await service.claimItem("item", "dsp_1");
+      const queueRepo = new EscalationQueueRepo();
+      await queueRepo.claim(db, {
+        itemId: "item",
+        dispatcherId: "dsp_1",
+        nowIso: NOW,
+      });
       clock.advanceByMs(600_000);
       expect(await service.reapStaleClaims(300)).toBe(1);
       expect((await service.listQueue()).items[0]?.state).toBe("QUEUED");
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("frees the dispatcher when an item is closed so the next take works", async () => {
+    const { db, service } = await setup();
+    try {
+      await db.execute(
+        `INSERT INTO user_endpoints (id, user_key, kind, address, created_at)
+         VALUES ('ue_1', 'dsp_1', 'sip', 'sip:dsp1@desk.example.com', $1)`,
+        [NOW],
+      );
+      const dispatcherRepo = new DispatcherRepo();
+      await dispatcherRepo.upsert(db, {
+        id: "dsp_1",
+        userKey: "dsp_1",
+        displayName: "Dana",
+        laneSet: [],
+        deskEndpointId: "ue_1",
+        cellEndpointId: null,
+        nowIso: NOW,
+      });
+      await service.admit(admit("item", "breakdown"));
+      await service.takeItem("item", "dsp_1");
+      expect(await service.closeItem("item")).toBe(true);
+
+      const rows = await db.query<{ active_call_id: string | null }>(
+        `SELECT active_call_id FROM dispatchers WHERE id = 'dsp_1'`,
+      );
+      expect(rows[0]?.active_call_id).toBeNull();
+
+      await service.admit(admit("item_2", "paperwork"));
+      await expect(service.takeItem("item_2", "dsp_1")).resolves.toBeDefined();
     } finally {
       await db.close();
     }
