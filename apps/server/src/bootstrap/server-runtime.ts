@@ -17,6 +17,9 @@ import { DispatcherHandoffRepo } from '../infra/db/repositories/dispatcher-hando
 import { RoutingRepo } from '../infra/db/repositories/routing.repo.js';
 import { OWNER_USER_KEY, UserEndpointRepo } from '../infra/db/repositories/user-endpoint.repo.js';
 import { DriverRepo } from '../infra/db/repositories/driver.repo.js';
+import { DispatcherRepo } from '../infra/db/repositories/dispatcher.repo.js';
+import { resolveDriverIdentity } from '../modules/channel-router/driver-identity.js';
+import { resolveOnShiftDispatcher } from '../modules/dispatcher-desk/on-shift-resolver.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../infra/db/repositories/hitl-dial.repo.js';
@@ -410,11 +413,22 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
       const target = spec.targets.find((item) => item.id === checkpoint?.target_id)
         ?? spec.targets[0];
       const loadId = target?.metadata?.['load_id'];
-      const ownerEndpoint = await db.transaction((tx) =>
-        new UserEndpointRepo().findPrimaryByUserKey(tx, OWNER_USER_KEY),
-      );
-      const userEndpoint = ownerEndpoint?.address ?? null;
-      if (spec.plugin_id === 'freight-swarm') {
+      const nowIso = clock.now().toISOString();
+      const deskResolution = await db.transaction(async (tx) => {
+        const driver = checkpoint?.target_phone
+          ? await resolveDriverIdentity(tx, new DriverRepo(), checkpoint.target_phone)
+          : undefined;
+        const lane = driver?.profile.lane;
+        return resolveOnShiftDispatcher(
+          tx,
+          { dispatcherRepo: new DispatcherRepo(), userEndpointRepo: new UserEndpointRepo() },
+          { ...(lane !== null && lane !== undefined ? { lane } : {}), nowIso },
+        );
+      });
+      const deskEndpoint =
+        deskResolution.kind === 'DISPATCHER' ? deskResolution.endpoint : null;
+      const userEndpoint = deskEndpoint?.address ?? null;
+      if (spec.plugin_id === 'freight-swarm' && deskEndpoint !== null) {
         const handoff = await dispatcherHandoff.attempt({
           campaignId: input.campaignId,
           targetCallId: input.targetCallId,
@@ -422,10 +436,8 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
           blackboard: await coordinator.getBlackboard(input.campaignId),
           escalationReason: input.reason,
           ...(typeof loadId === 'string' ? { loadId } : {}),
-          ...(userEndpoint !== null ? { dispatcherEndpoint: userEndpoint } : {}),
-          ...(ownerEndpoint !== null
-            ? { dispatcherEndpointKind: ownerEndpoint.kind }
-            : {}),
+          dispatcherEndpoint: deskEndpoint.address,
+          dispatcherEndpointKind: deskEndpoint.kind,
         });
         if (handoff.attempted) {
           return 'DIALING';
@@ -445,6 +457,9 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
         driverName: row?.target_name ?? 'the driver',
         ...(typeof loadId === 'string' ? { loadId } : {}),
       });
+      if (deskResolution.kind === 'NONE') {
+        return 'PAGED_NO_DISPATCHER';
+      }
       return result.status === 'DIALING_USER' ? 'DIALING' : 'BUSY_SMS_FALLBACK';
     },
     holdForTransfer: async (input) => {

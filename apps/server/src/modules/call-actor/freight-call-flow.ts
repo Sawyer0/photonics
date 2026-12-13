@@ -10,12 +10,15 @@ import type { VoiceSession } from './voice-session.js';
 export const EXCEPTION_TTS_SAFETY_MS = 3000;
 
 const FREIGHT_ESCALATION_CLOSING: Readonly<
-  Record<'DIALING' | 'BUSY_SMS_FALLBACK', string>
+  Record<'DIALING' | 'BUSY_SMS_FALLBACK' | 'PAGED_NO_DISPATCHER', string>
 > = {
   DIALING: 'I am transferring you to a dispatcher now. Please hold.',
   BUSY_SMS_FALLBACK:
     'Our dispatcher is on another line. I sent them a message and they will ' +
     'call you back shortly. Goodbye.',
+  PAGED_NO_DISPATCHER:
+    'No dispatcher is on the desk right now. I paged the desk and someone will ' +
+    'call you back as soon as they are free. Goodbye.',
 };
 
 export interface FreightCallFlowDeps {
@@ -39,7 +42,7 @@ export class FreightCallFlow {
   private dispatched = false;
   private ttsPending = false;
   private deadlineMs: number | undefined;
-  private outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' | undefined;
+  private outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' | 'PAGED_NO_DISPATCHER' | undefined;
 
   public constructor(deps: FreightCallFlowDeps) {
     this.deps = deps;
@@ -104,7 +107,8 @@ export class FreightCallFlow {
       }
     }
 
-    let outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' = 'BUSY_SMS_FALLBACK';
+    let outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' | 'PAGED_NO_DISPATCHER' =
+      'BUSY_SMS_FALLBACK';
     try {
       outcome = await deps.coordinator.escalateToUser({
         campaignId: deps.campaignId,
@@ -137,7 +141,7 @@ export class FreightCallFlow {
     this.dispatched = true;
     this.ttsPending = false;
     this.deadlineMs = undefined;
-    if (this.outcome === 'BUSY_SMS_FALLBACK') {
+    if (this.outcome !== 'DIALING') {
       // The driver was never held, so ending the AI leg is safe.
       await this.deps.session.end();
       return;

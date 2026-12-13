@@ -49,6 +49,19 @@ export class UserEndpointRepo {
     return rows[0] ?? null;
   }
 
+  public async findById(
+    tx: DbTransaction,
+    id: string,
+  ): Promise<UserEndpointRow | null> {
+    const rows = await tx.query<UserEndpointRow>(
+      `SELECT id, user_key, kind, address, created_at
+       FROM user_endpoints
+       WHERE id = $1`,
+      [id],
+    );
+    return rows[0] ?? null;
+  }
+
   public async listByUserKey(
     tx: DbTransaction,
     userKey: string,
