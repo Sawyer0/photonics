@@ -81,13 +81,17 @@ export function assertMigrationManifest(
     }
     return;
   }
-  const present = new Set(listSqlMigrations(migrationsRoot));
+  const presentList = listSqlMigrations(migrationsRoot);
+  const present = new Set(presentList);
+  const recorded = new Set(manifest.files);
   const missing = manifest.files.filter((file) => !present.has(file));
-  if (missing.length > 0) {
+  const unexpected = presentList.filter((file) => !recorded.has(file));
+  if (missing.length > 0 || unexpected.length > 0) {
     throw new ConfigError(
-      `Database migrations are missing from ${migrationsRoot}: ${missing.join(", ")}. ` +
+      `Database migrations do not match ${MIGRATION_MANIFEST_NAME}: ` +
+        `missing=[${missing.join(", ")}] unexpected=[${unexpected.join(", ")}]. ` +
         "Rebuild the server so the migration copy step runs.",
-      { missing },
+      { missing, unexpected },
     );
   }
 }

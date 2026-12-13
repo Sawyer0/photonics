@@ -50,6 +50,17 @@ describe('assertMigrationManifest', () => {
     );
   });
 
+  it('fails when the deployed directory has a SQL file the manifest does not list', () => {
+    const root = createRoot();
+    writeFile(root, 'sqlite/001_init.sql');
+    writeFile(root, 'sqlite/999_hand_copied.sql');
+    writeManifest(root, ['sqlite/001_init.sql']);
+
+    expect(() => assertMigrationManifest(root, { requireManifest: true })).toThrow(
+      /999_hand_copied\.sql/u,
+    );
+  });
+
   it('passes when every manifest entry exists', () => {
     const root = createRoot();
     writeFile(root, 'sqlite/001_init.sql');
