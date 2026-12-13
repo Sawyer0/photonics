@@ -144,4 +144,67 @@ describe("DeskShiftService", () => {
       await db.close();
     }
   });
+
+  it("does not extend the shift window when the state is unchanged", async () => {
+    const { db, shift } = await setup();
+    try {
+      await shift.setShiftState("dsp_1", "OFF_SHIFT");
+      const readEnd = async (): Promise<string | undefined> => {
+        const rows = await db.query<{ ends_at: string }>(
+          `SELECT ends_at FROM dispatcher_shifts
+           WHERE dispatcher_id = 'dsp_1'
+           ORDER BY starts_at DESC, id DESC LIMIT 1`,
+        );
+        return rows[0]?.ends_at;
+      };
+      const before = await readEnd();
+      const second = await shift.setShiftState("dsp_1", "OFF_SHIFT");
+      expect(second.retargetedItems).toBe(0);
+      expect(await readEnd()).toBe(before);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("clears an active call even with no claimed queue item", async () => {
+    const { db, shift, dispatcherRepo } = await setup();
+    try {
+      await dispatcherRepo.claimActiveCall(db, {
+        dispatcherId: "dsp_1",
+        callId: "call_orphan",
+        nowIso: NOW,
+      });
+      await shift.setShiftState("dsp_1", "OFF_SHIFT");
+      const rows = await db.query<{ active_call_id: string | null }>(
+        `SELECT active_call_id FROM dispatchers WHERE id = 'dsp_1'`,
+      );
+      expect(rows[0]?.active_call_id).toBeNull();
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("reports zero re-targeted items when nobody else is on shift", async () => {
+    const { db, shift, queue } = await setup();
+    try {
+      await db.execute(
+        `UPDATE dispatcher_shifts SET state = 'OFF_SHIFT'
+         WHERE dispatcher_id = 'dsp_2'`,
+      );
+      await queue.admit({
+        id: "item_1",
+        callId: "call_1",
+        loadId: null,
+        driverId: null,
+        reason: "breakdown",
+        summary: null,
+      });
+      const result = await shift.setShiftState("dsp_1", "OFF_SHIFT");
+      expect(result.nextDispatcherId).toBeNull();
+      expect(result.retargetedItems).toBe(0);
+      expect((await queue.listQueue()).items).toHaveLength(1);
+    } finally {
+      await db.close();
+    }
+  });
 });

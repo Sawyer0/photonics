@@ -59,7 +59,10 @@ export class DeskShiftService {
         dispatcherId,
         nowIso,
       );
-      const alreadySet = current?.state === state;
+      if (current?.state === state) {
+        // Nothing changed: do not write a new window or count anything.
+        return { dispatcher, retargetedItems: 0, nextDispatcherId: null };
+      }
       await this.deps.dispatcherRepo.setShiftState(tx, {
         dispatcherId,
         state,
@@ -67,13 +70,8 @@ export class DeskShiftService {
         windowEndIso: new Date(nowMs + SHIFT_WINDOW_MS).toISOString(),
         newShiftId: `shift_${randomUUID()}`,
       });
-      if (alreadySet) {
-        return { dispatcher, retargetedItems: 0, nextDispatcherId: null };
-      }
 
-      let retargetedItems = 0;
-      const leavingDesk = state !== "ON_SHIFT";
-      if (leavingDesk) {
+      if (state !== "ON_SHIFT") {
         const claimed = await this.deps.queueRepo.listClaimedBy(tx, dispatcherId);
         for (const item of claimed) {
           await this.deps.queueRepo.release(tx, {
@@ -81,15 +79,16 @@ export class DeskShiftService {
             dispatcherId,
             nowIso,
           });
-          if (dispatcher.active_call_id !== null) {
-            await this.deps.dispatcherRepo.releaseActiveCall(tx, {
-              dispatcherId,
-              callId: item.call_id,
-              nowIso,
-            });
-          }
         }
-        retargetedItems = (await this.deps.queueRepo.listOpenOrdered(tx)).length;
+        // Clear the slot even when no queue item was claimed: otherwise a
+        // dispatcher keeps a phantom active call after leaving the desk.
+        if (dispatcher.active_call_id !== null) {
+          await this.deps.dispatcherRepo.releaseActiveCall(tx, {
+            dispatcherId,
+            callId: dispatcher.active_call_id,
+            nowIso,
+          });
+        }
       }
 
       const resolution = await resolveOnShiftDispatcher(
@@ -102,6 +101,11 @@ export class DeskShiftService {
       );
       const nextDispatcherId =
         resolution.kind === "DISPATCHER" ? resolution.dispatcher.id : null;
+      // Only open items that actually have a new target are re-targeted.
+      const retargetedItems =
+        state !== "ON_SHIFT" && nextDispatcherId !== null
+          ? (await this.deps.queueRepo.listOpenOrdered(tx)).length
+          : 0;
       this.deps.logger.info(
         {
           event: "desk_shift_swapped",
