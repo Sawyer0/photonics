@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DbClient } from "./client.js";
-import { assertMigrationParity } from "./migration-parity.js";
+import { assertMigrationManifest } from "./migration-parity.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -14,19 +14,13 @@ export async function runMigrations(db: DbClient): Promise<void> {
     );`,
   );
 
-  const migrationsDir = path.join(CURRENT_DIR, "migrations", db.dialect);
-  const sourceMigrationsDir = path.join(
-    CURRENT_DIR,
-    "..",
-    "..",
-    "..",
-    "src",
-    "infra",
-    "db",
-    "migrations",
-    db.dialect,
-  );
-  assertMigrationParity(migrationsDir, sourceMigrationsDir);
+  const migrationsRoot = path.join(CURRENT_DIR, "migrations");
+  // Source runs (vitest/tsx) have no build manifest; a built artifact must.
+  const runningFromSource = fileURLToPath(import.meta.url).endsWith(".ts");
+  assertMigrationManifest(migrationsRoot, {
+    requireManifest: !runningFromSource,
+  });
+  const migrationsDir = path.join(migrationsRoot, db.dialect);
   const files = fs
     .readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))

@@ -1,6 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { ConfigError } from "../errors.js";
+
+export const MIGRATION_MANIFEST_NAME = "migrations.manifest.json";
+
+const MigrationManifestSchema = z.object({
+  files: z.array(z.string().min(1)),
+});
+
+export type MigrationManifest = z.infer<typeof MigrationManifestSchema>;
 
 function toPosix(relativePath: string): string {
   return relativePath.split(path.sep).join("/");
@@ -25,26 +34,58 @@ export function listSqlMigrations(root: string): string[] {
   return files.sort();
 }
 
+/** Reads and validates the build-time manifest next to the migrations. */
+export function readMigrationManifest(
+  migrationsRoot: string,
+): MigrationManifest | null {
+  const manifestPath = path.join(migrationsRoot, MIGRATION_MANIFEST_NAME);
+  if (!fs.existsSync(manifestPath)) {
+    return null;
+  }
+  const rawText = fs.readFileSync(manifestPath, "utf8");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText);
+  } catch (error: unknown) {
+    throw new ConfigError(
+      `Invalid migration manifest at ${manifestPath}: not valid JSON`,
+      { error: error instanceof Error ? error.message : String(error) },
+    );
+  }
+  const parsed = MigrationManifestSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new ConfigError(
+      `Invalid migration manifest at ${manifestPath}`,
+      { issues: parsed.error.issues },
+    );
+  }
+  return parsed.data;
+}
+
 /**
- * Fails loudly when the active (usually `dist`) migrations directory is
- * missing files that still exist in source. A stale dist would otherwise skip
- * migrations silently and boot against an incomplete schema.
+ * Fails loudly when the deployed migrations are missing files recorded in the
+ * build manifest. The manifest is generated from source during the build, so
+ * this guard never resolves the source tree or assumes a dist/src layout.
  */
-export function assertMigrationParity(
-  activeDir: string,
-  sourceDir: string,
+export function assertMigrationManifest(
+  migrationsRoot: string,
+  options: { readonly requireManifest: boolean },
 ): void {
-  if (path.resolve(activeDir) === path.resolve(sourceDir)) {
+  const manifest = readMigrationManifest(migrationsRoot);
+  if (manifest === null) {
+    if (options.requireManifest) {
+      throw new ConfigError(
+        `Missing ${MIGRATION_MANIFEST_NAME} in ${migrationsRoot}. ` +
+          "Rebuild the server so the migration copy step runs.",
+      );
+    }
     return;
   }
-  if (!fs.existsSync(sourceDir)) {
-    return;
-  }
-  const active = new Set(listSqlMigrations(activeDir));
-  const missing = listSqlMigrations(sourceDir).filter((file) => !active.has(file));
+  const present = new Set(listSqlMigrations(migrationsRoot));
+  const missing = manifest.files.filter((file) => !present.has(file));
   if (missing.length > 0) {
     throw new ConfigError(
-      `Database migrations are missing from ${activeDir}: ${missing.join(", ")}. ` +
+      `Database migrations are missing from ${migrationsRoot}: ${missing.join(", ")}. ` +
         "Rebuild the server so the migration copy step runs.",
       { missing },
     );

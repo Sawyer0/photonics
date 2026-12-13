@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +54,13 @@ if (missing.length > 0 || unexpected.length > 0) {
       `missing=[${missing.join(', ')}] unexpected=[${unexpected.join(', ')}]`,
   );
 }
+
+// The runtime guard checks dist against this manifest, so it never has to
+// resolve the source tree or assume a dist/src layout.
+writeFileSync(
+  join(distRoot, 'migrations.manifest.json'),
+  `${JSON.stringify({ files: source }, null, 2)}\n`,
+);
 
 console.log(
   `Copied ${String(copied.length)} migrations to ${relative(packageRoot, distRoot)}`,

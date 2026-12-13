@@ -3,17 +3,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  assertMigrationParity,
+  assertMigrationManifest,
   listSqlMigrations,
+  MIGRATION_MANIFEST_NAME,
 } from '../../src/infra/db/migration-parity.js';
 
-function writeMigration(root: string, relativePath: string): void {
+function writeFile(root: string, relativePath: string, content = '-- test\n'): void {
   const full = join(root, relativePath);
   mkdirSync(dirname(full), { recursive: true });
-  writeFileSync(full, '-- test migration\n');
+  writeFileSync(full, content);
 }
 
-describe('assertMigrationParity', () => {
+describe('assertMigrationManifest', () => {
   const roots: string[] = [];
 
   afterEach(() => {
@@ -25,40 +26,62 @@ describe('assertMigrationParity', () => {
     }
   });
 
-  function createRoots(): { source: string; active: string } {
-    const root = mkdtempSync(join(tmpdir(), 'migration-parity-'));
+  function createRoot(): string {
+    const root = mkdtempSync(join(tmpdir(), 'migration-manifest-'));
     roots.push(root);
-    return { source: join(root, 'src'), active: join(root, 'dist') };
+    return root;
   }
 
-  it('fails when dist is missing a migration that exists in src', () => {
-    const { source, active } = createRoots();
-    writeMigration(source, 'sqlite/001_init.sql');
-    writeMigration(source, 'sqlite/002_next.sql');
-    writeMigration(active, 'sqlite/001_init.sql');
+  function writeManifest(root: string, files: readonly string[]): void {
+    writeFile(
+      root,
+      MIGRATION_MANIFEST_NAME,
+      `${JSON.stringify({ files }, null, 2)}\n`,
+    );
+  }
 
-    expect(() => assertMigrationParity(active, source)).toThrow(
+  it('fails when the deployed directory is missing a manifest entry', () => {
+    const root = createRoot();
+    writeFile(root, 'sqlite/001_init.sql');
+    writeManifest(root, ['sqlite/001_init.sql', 'sqlite/002_next.sql']);
+
+    expect(() => assertMigrationManifest(root, { requireManifest: true })).toThrow(
       /002_next\.sql/u,
     );
   });
 
-  it('passes when every source migration was copied', () => {
-    const { source, active } = createRoots();
-    writeMigration(source, 'sqlite/001_init.sql');
-    writeMigration(source, 'postgres/001_init.sql');
-    writeMigration(active, 'sqlite/001_init.sql');
-    writeMigration(active, 'postgres/001_init.sql');
+  it('passes when every manifest entry exists', () => {
+    const root = createRoot();
+    writeFile(root, 'sqlite/001_init.sql');
+    writeFile(root, 'postgres/001_init.sql');
+    writeManifest(root, ['sqlite/001_init.sql', 'postgres/001_init.sql']);
 
-    expect(() => assertMigrationParity(active, source)).not.toThrow();
+    expect(() =>
+      assertMigrationManifest(root, { requireManifest: true }),
+    ).not.toThrow();
   });
 
-  it('ignores non-SQL files and a missing source directory', () => {
-    const { source, active } = createRoots();
-    writeMigration(source, 'sqlite/001_init.sql');
-    writeFileSync(join(source, 'sqlite/notes.txt'), 'not a migration');
-    writeMigration(active, 'sqlite/001_init.sql');
+  it('requires a manifest for a built artifact but not for source runs', () => {
+    const root = createRoot();
+    writeFile(root, 'sqlite/001_init.sql');
 
-    expect(listSqlMigrations(source)).toEqual(['sqlite/001_init.sql']);
-    expect(() => assertMigrationParity(active, join(source, 'absent'))).not.toThrow();
+    expect(() => assertMigrationManifest(root, { requireManifest: true })).toThrow(
+      new RegExp(MIGRATION_MANIFEST_NAME, 'u'),
+    );
+    expect(() =>
+      assertMigrationManifest(root, { requireManifest: false }),
+    ).not.toThrow();
+  });
+
+  it('rejects a malformed manifest and ignores non-SQL files', () => {
+    const root = createRoot();
+    writeFile(root, 'sqlite/001_init.sql');
+    writeFile(root, 'sqlite/notes.txt', 'not a migration');
+    writeFile(root, MIGRATION_MANIFEST_NAME, '{"files":"not-an-array"}');
+
+    expect(listSqlMigrations(root)).toEqual(['sqlite/001_init.sql']);
+    expect(() => assertMigrationManifest(root, { requireManifest: true })).toThrow(
+      /Invalid migration manifest/u,
+    );
   });
 });
