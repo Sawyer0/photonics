@@ -30,6 +30,13 @@ import { UserEndpointRepo } from './infra/db/repositories/user-endpoint.repo.js'
 import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.js';
 import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
 import { registerUserEndpointRoutes } from './api/http/user-endpoint.routes.js';
+import { registerDeskRoutes } from './api/http/desk.routes.js';
+import { DeskMessageRepo } from './infra/db/repositories/desk-message.repo.js';
+import { EscalationQueueRepo } from './infra/db/repositories/escalation-queue.repo.js';
+import {
+  DeskThreadService,
+  type DeskReplyRelay,
+} from './modules/dispatcher-desk/desk-thread.service.js';
 import { registerSimDriverRoutes } from './api/sim-driver.routes.js';
 import {
   attachConversationRelayWs,
@@ -63,6 +70,7 @@ export interface BuildAppOptions {
   readonly llm?: LlmGateway;
   readonly hitlEscalator?: HitlEscalatorService;
   readonly dispatcherHandoff?: DispatcherHandoff;
+  readonly deskThreadRelay?: DeskReplyRelay;
   readonly disclosureText?: string;
   readonly createInboundTriagePort?: (params: {
     readonly callerNumber: string;
@@ -140,8 +148,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     clock: options.clock,
     userEndpointRepo: new UserEndpointRepo(),
   });
-  registerSwarmsRoutes(app, {
+  registerDeskRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,
+    threadService: new DeskThreadService({
+      db: options.db,
+      clock: options.clock,
+      queueRepo: new EscalationQueueRepo(),
+      messageRepo: new DeskMessageRepo(),
+      logger: options.logger,
+      ...(options.deskThreadRelay !== undefined
+        ? { relay: options.deskThreadRelay }
+        : {}),
+    }),
+  });
+  registerSwarmsRoutes(app, {    swarmApiKey: options.config.SWARM_API_KEY,
     db: options.db,
     coordinator: options.coordinator,
     goalCompiler: options.goalCompiler,

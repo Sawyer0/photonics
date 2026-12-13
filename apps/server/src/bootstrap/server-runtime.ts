@@ -20,6 +20,7 @@ import { DriverRepo } from '../infra/db/repositories/driver.repo.js';
 import { DispatcherRepo } from '../infra/db/repositories/dispatcher.repo.js';
 import { resolveDriverIdentity } from '../modules/channel-router/driver-identity.js';
 import { resolveOnShiftDispatcher } from '../modules/dispatcher-desk/on-shift-resolver.js';
+import type { DeskReplyRelay } from '../modules/dispatcher-desk/desk-thread.service.js';
 import { SuppressionRepo } from '../infra/db/repositories/suppression.repo.js';
 import { HitlRepo } from '../infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../infra/db/repositories/hitl-dial.repo.js';
@@ -595,6 +596,37 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
   }, 60_000);
   handoffReaperInterval.unref();
 
+  const deskThreadRelay: DeskReplyRelay = {
+    relay: async (input) => {
+      if (!config.OUTBOUND_SMS_ENABLED || twilioConfig.fromNumber.length === 0) {
+        return 'NOT_CONFIGURED';
+      }
+      if (input.driverId === null) {
+        return 'NO_DRIVER';
+      }
+      const driver = await db.transaction((tx) =>
+        new DriverRepo().findById(tx, input.driverId ?? ''),
+      );
+      if (driver === null) {
+        return 'NO_DRIVER';
+      }
+      try {
+        await twilioGateway.sendSms({
+          to: driver.phone_e164,
+          from: twilioConfig.fromNumber,
+          body: input.body,
+        });
+        return 'DELIVERED';
+      } catch (err: unknown) {
+        logger.warn(
+          { event: 'desk_reply_sms_failed', item_id: input.queueItemId, err },
+          'Desk reply SMS failed',
+        );
+        return 'FAILED';
+      }
+    },
+  };
+
   const app = await buildApp({
     config,
     clock,
@@ -603,6 +635,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     coordinator,
     goalCompiler,
     policyGate,
+    deskThreadRelay,
     webhookIngestor,
     inboundRouter,
     twilioGateway,
