@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Device, type Call } from '@twilio/voice-sdk';
 import type {
   CheckinRound,
   DeskMessage,
@@ -13,6 +12,7 @@ import { SwarmApiError, type SwarmClient } from '@swarm-voice/sdk';
 import { createSwarmClient, getStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
 import type { DriverDraft } from '../components/DriverRosterPanel';
+import { useDeskVoiceConnection } from './use-desk-voice-connection';
 
 export interface DeskController {
   readonly queue: DeskQueueResponse | null;
@@ -42,15 +42,14 @@ export interface DeskController {
   readonly toggleShift: (dispatcherId: string, state: DispatcherShiftState) => Promise<void>;
 }
 
-function describeError(err: unknown): string {
-  return err instanceof Error ? err.message : UI_STRINGS.deskActionFailed;
-}
-
-
 const WAKEUP_MAX_ATTEMPTS = 6;
 const WAKEUP_BASE_DELAY_MS = 1000;
 const WAKEUP_MAX_DELAY_MS = 15000;
 const WAKEUP_MAX_TOTAL_MS = 90000;
+
+function describeError(err: unknown): string {
+  return err instanceof Error ? err.message : UI_STRINGS.deskActionFailed;
+}
 
 function isColdStartError(err: unknown): boolean {
   if (err instanceof SwarmApiError) {
@@ -60,8 +59,11 @@ function isColdStartError(err: unknown): boolean {
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => { window.setTimeout(resolve, ms); });
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
 }
+
 export function useDesk(): DeskController {
   const [queue, setQueue] = useState<DeskQueueResponse | null>(null);
   const [dispatchers, setDispatchers] = useState<readonly Dispatcher[]>([]);
@@ -72,22 +74,19 @@ export function useDesk(): DeskController {
   const [loading, setLoading] = useState(false);
   const [wakingUp, setWakingUp] = useState(false);
   const wakingUpRef = useRef(false);
-  const setWaking = useCallback((value: boolean) => { wakingUpRef.current = value; setWakingUp(value); }, []);
   const [busy, setBusy] = useState(false);
-  const [joinBusy, setJoinBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [joinedItemId, setJoinedItemId] = useState<string | null>(null);
   const mounted = useRef(true);
-  const deviceRef = useRef<Device | null>(null);
-  const connectionRef = useRef<Call | null>(null);
-  const joinedIdentityRef = useRef<string | null>(null);
+
+  const setWaking = useCallback((value: boolean) => {
+    wakingUpRef.current = value;
+    setWakingUp(value);
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      try { connectionRef.current?.disconnect(); } catch { /* ignore */ }
-      try { deviceRef.current?.destroy(); } catch { /* ignore */ }
     };
   }, []);
 
@@ -129,28 +128,46 @@ export function useDesk(): DeskController {
         setLoading(true);
         try {
           await loadOnce();
-          if (!cancelled && mounted.current) { setWaking(false); setError(null); }
+          if (!cancelled && mounted.current) {
+            setWaking(false);
+            setError(null);
+          }
           return;
         } catch (err: unknown) {
-          const canRetry = isColdStartError(err) && attempt < WAKEUP_MAX_ATTEMPTS && Date.now() - startedAt < WAKEUP_MAX_TOTAL_MS;
+          const canRetry =
+            isColdStartError(err) &&
+            attempt < WAKEUP_MAX_ATTEMPTS &&
+            Date.now() - startedAt < WAKEUP_MAX_TOTAL_MS;
           if (!canRetry) {
-            if (!cancelled && mounted.current) { setWaking(false); setError(describeError(err)); }
+            if (!cancelled && mounted.current) {
+              setWaking(false);
+              setError(describeError(err));
+            }
             return;
           }
-          if (!cancelled && mounted.current) { setWaking(true); setError(null); }
+          if (!cancelled && mounted.current) {
+            setWaking(true);
+            setError(null);
+          }
           const expDelay = Math.min(WAKEUP_MAX_DELAY_MS, WAKEUP_BASE_DELAY_MS * 2 ** (attempt - 1));
           await sleep(Math.floor(Math.random() * expDelay));
         } finally {
           if (!cancelled && mounted.current) setLoading(false);
         }
       }
-      if (!cancelled && mounted.current) { setWaking(false); setError(UI_STRINGS.deskActionFailed); }
+      if (!cancelled && mounted.current) {
+        setWaking(false);
+        setError(UI_STRINGS.deskActionFailed);
+      }
     };
     void runInitialLoad().finally(() => {
       if (!cancelled) intervalId = window.setInterval(() => { void refresh(); }, 4000);
     });
-    return () => { cancelled = true; if (intervalId !== undefined) window.clearInterval(intervalId); };
-  }, [loadOnce, refresh]);
+    return () => {
+      cancelled = true;
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+    };
+  }, [loadOnce, refresh, setWaking]);
 
   const selectedItem = queue?.items.find((item) => item.id === selectedItemId) ?? null;
   const onShiftDispatcher = dispatchers.find((d) => d.shift_state === 'ON_SHIFT') ?? null;
@@ -170,8 +187,12 @@ export function useDesk(): DeskController {
     setSelectedItemId(itemId);
     setThread([]);
     void client.listDeskThread(itemId)
-      .then((response) => { if (mounted.current) setThread(response.messages); })
-      .catch((err: unknown) => { if (mounted.current) setError(describeError(err)); });
+      .then((response) => {
+        if (mounted.current) setThread(response.messages);
+      })
+      .catch((err: unknown) => {
+        if (mounted.current) setError(describeError(err));
+      });
   }, [client]);
 
   useEffect(() => {
@@ -183,51 +204,30 @@ export function useDesk(): DeskController {
   const run = useCallback(async (action: (active: SwarmClient) => Promise<void>) => {
     setBusy(true);
     setError(null);
-    try { await action(client); await refresh(); }
-    catch (err: unknown) { if (mounted.current) setError(describeError(err)); }
-    finally { if (mounted.current) setBusy(false); }
+    try {
+      await action(client);
+      await refresh();
+    } catch (err: unknown) {
+      if (mounted.current) setError(describeError(err));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
   }, [client, refresh]);
 
-  const startRound = useCallback(async () => { await run(async (active) => { await active.startRound({ milestone: 'in_transit' }); }); }, [run]);
+  const voice = useDeskVoiceConnection({
+    client,
+    selectedItem,
+    onShiftDispatcher,
+    mounted,
+    refresh,
+    loadThread,
+    setError,
+    describeError,
+  });
 
-  const ensureDevice = useCallback(async (token: string, identity: string) => {
-    if (deviceRef.current && joinedIdentityRef.current === identity) { deviceRef.current.updateToken(token); return deviceRef.current; }
-    if (deviceRef.current) { try { deviceRef.current.destroy(); } catch { /* ignore */ } deviceRef.current = null; }
-    const device = new Device(token, { logLevel: 1 });
-    await device.register();
-    deviceRef.current = device;
-    joinedIdentityRef.current = identity;
-    return device;
-  }, []);
-
-  const joinSelected = useCallback(async () => {
-    if (!selectedItem || !onShiftDispatcher) return;
-    setJoinBusy(true); setError(null);
-    try {
-      const resp = await client.joinDeskItem(selectedItem.id, { dispatcher_id: onShiftDispatcher.id });
-      const device = await ensureDevice(resp.token, resp.identity);
-      const conn = await device.connect({ params: { queueItemId: selectedItem.id } });
-      connectionRef.current = conn;
-      conn.on('disconnect', () => { if (mounted.current) setJoinedItemId(null); connectionRef.current = null; });
-      if (mounted.current) setJoinedItemId(selectedItem.id);
-      await refresh(); await loadThread(selectedItem.id);
-    } catch (err: unknown) { if (mounted.current) setError(describeError(err)); }
-    finally { if (mounted.current) setJoinBusy(false); }
-  }, [selectedItem, onShiftDispatcher, client, ensureDevice, refresh, loadThread]);
-
-  const leaveSelected = useCallback(async () => {
-    if (!selectedItem || !onShiftDispatcher) return;
-    setJoinBusy(true); setError(null);
-    try {
-      try { connectionRef.current?.disconnect(); } catch { /* ignore */ }
-      connectionRef.current = null;
-      await client.leaveDeskItem(selectedItem.id, { dispatcher_id: onShiftDispatcher.id });
-      if (mounted.current) setJoinedItemId(null);
-      await refresh();
-      await loadThread(selectedItem.id);
-    } catch (err: unknown) { if (mounted.current) setError(describeError(err)); }
-    finally { if (mounted.current) setJoinBusy(false); }
-  }, [selectedItem, onShiftDispatcher, client, refresh, loadThread]);
+  const startRound = useCallback(async () => {
+    await run(async (active) => { await active.startRound({ milestone: 'in_transit' }); });
+  }, [run]);
 
   const reply = useCallback(async (body: string) => {
     const itemId = selectedItemId;
@@ -253,11 +253,13 @@ export function useDesk(): DeskController {
   }), [run]);
 
   const removeDriver = useCallback((driverId: string) => run(async (active) => { await active.removeDriver(driverId); }), [run]);
+  const toggleShift = useCallback((dispatcherId: string, state: DispatcherShiftState) => run(async (active) => {
+    await active.setDispatcherShift(dispatcherId, { state });
+  }), [run]);
 
-  const toggleShift = useCallback((dispatcherId: string, state: DispatcherShiftState) => run(async (active) => { await active.setDispatcherShift(dispatcherId, { state }); }), [run]);
-
-  const canJoinSelected = !!selectedItem && !!onShiftDispatcher && selectedItem.state !== 'CLOSED' && joinedItemId !== selectedItem.id && (!selectedItem.claimed_by || selectedItem.claimed_by === onShiftDispatcher.id);
-  const canLeaveSelected = !!selectedItem && !!onShiftDispatcher && joinedItemId === selectedItem.id;
+  const canJoinSelected = !!selectedItem && !!onShiftDispatcher && selectedItem.state !== 'CLOSED'
+    && voice.joinedItemId !== selectedItem.id && (!selectedItem.claimed_by || selectedItem.claimed_by === onShiftDispatcher.id);
+  const canLeaveSelected = !!selectedItem && !!onShiftDispatcher && voice.joinedItemId === selectedItem.id;
 
   return {
     queue,
@@ -271,16 +273,16 @@ export function useDesk(): DeskController {
     wakingUp,
     busy,
     error,
-    joinedItemId,
-    joinBusy,
+    joinedItemId: voice.joinedItemId,
+    joinBusy: voice.joinBusy,
     canJoinSelected,
     canLeaveSelected,
     onShiftDispatcher,
     refresh,
     selectItem,
     startRound,
-    joinSelected,
-    leaveSelected,
+    joinSelected: voice.joinSelected,
+    leaveSelected: voice.leaveSelected,
     reply,
     addDriver,
     removeDriver,
