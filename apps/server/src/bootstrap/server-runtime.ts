@@ -6,6 +6,7 @@ import { isMediaStreamsConfigured } from '../config.js';
 import { buildApp } from '../app.js';
 import { SystemClock } from '../infra/clock.js';
 import { runMigrations } from '../infra/db/migrator.js';
+import { seedDesk } from '../infra/db/seed-desk.js';
 import type { DbClient } from '../infra/db/client.js';
 import { ConfigError } from '../infra/errors.js';
 import { PostgresClient } from '../infra/db/postgres-client.js';
@@ -169,6 +170,9 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
   const clock = new SystemClock();
   const db = createDatabase(config);
   await runMigrations(db);
+  if (config.SEED_DESK_ON_BOOT) {
+    await seedDesk(db, clock);
+  }
 
   const eventBus = new EventBus();
   const twilioSdkGateway = new TwilioClient({

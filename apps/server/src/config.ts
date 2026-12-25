@@ -52,6 +52,10 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((value) => value === "true"),
+  SEED_DESK_ON_BOOT: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   STT_PROVIDER: z.enum(["deepgram"]).default("deepgram"),
   TTS_PROVIDER: z.enum(["deepgram"]).default("deepgram"),
   STT_API_KEY: z.string().optional(),

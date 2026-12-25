@@ -8,13 +8,17 @@ export function DeskView() {
   const desk = useDesk();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 p-4 sm:p-6">
       <div>
         <h2 className="text-lg font-semibold text-slate-100">{UI_STRINGS.deskTitle}</h2>
         <p className="text-sm text-slate-400">{UI_STRINGS.deskSubtitle}</p>
       </div>
 
-      {desk.error && <p className="rounded border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-200">{desk.error}</p>}
+      {desk.wakingUp ? (
+        <p className="rounded border border-sky-500/40 bg-sky-500/10 p-2 text-sm text-sky-200">{UI_STRINGS.deskWakingUp}</p>
+      ) : desk.error ? (
+        <p className="rounded border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-200">{desk.error}</p>
+      ) : null}
 
       <section className="rounded border border-slate-800 bg-slate-900/40 p-4">
         <div className="flex items-center justify-between gap-3">

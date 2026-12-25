@@ -131,6 +131,7 @@ export const UI_STRINGS = {
   deskPostNote: 'Post Note',
   deskNotePlaceholder: 'Add a dispatcher note...',
   deskActionFailed: 'Desk action failed',
+  deskWakingUp: 'Waking up server…',
   deskPositionLabel: (position: number) => `#${position}`,
   deskTakeOver: 'Take Over',
   deskTakingOver: 'Taking...',

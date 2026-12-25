@@ -23,6 +23,7 @@ export interface DeskController {
   readonly selectedItem: EscalationQueueItem | null;
   readonly thread: readonly DeskMessage[];
   readonly loading: boolean;
+  readonly wakingUp: boolean;
   readonly busy: boolean;
   readonly error: string | null;
   readonly joinedItemId: string | null;
@@ -45,6 +46,26 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message : UI_STRINGS.deskActionFailed;
 }
 
+
+const WAKEUP_MAX_ATTEMPTS = 6;
+const WAKEUP_BASE_DELAY_MS = 1000;
+const WAKEUP_MAX_DELAY_MS = 15000;
+const WAKEUP_MAX_TOTAL_MS = 90000;
+
+function hasStatus(err: unknown): err is { readonly status: unknown } {
+  return typeof err === 'object' && err !== null && 'status' in err;
+}
+
+function isColdStartError(err: unknown): boolean {
+  if (hasStatus(err)) {
+    return err.status === 502 || err.status === 503;
+  }
+  return err instanceof TypeError;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => { window.setTimeout(resolve, ms); });
+}
 export function useDesk(): DeskController {
   const [queue, setQueue] = useState<DeskQueueResponse | null>(null);
   const [dispatchers, setDispatchers] = useState<readonly Dispatcher[]>([]);
@@ -53,6 +74,9 @@ export function useDesk(): DeskController {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [thread, setThread] = useState<readonly DeskMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [wakingUp, setWakingUp] = useState(false);
+  const wakingUpRef = useRef(false);
+  const setWaking = useCallback((value: boolean) => { wakingUpRef.current = value; setWakingUp(value); }, []);
   const [busy, setBusy] = useState(false);
   const [joinBusy, setJoinBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,29 +97,77 @@ export function useDesk(): DeskController {
 
   const client = useMemo<SwarmClient>(() => createSwarmClient(getStoredApiKey()), []);
 
+  const loadOnce = useCallback(async () => {
+    const [nextQueue, nextDispatchers, nextDrivers, roundResp] = await Promise.all([
+      client.getDeskQueue(),
+      client.listDispatchers(),
+      client.listDrivers(),
+      client.getActiveRound(),
+    ]);
+    if (!mounted.current) return;
+    setQueue(nextQueue);
+    setDispatchers(nextDispatchers.dispatchers);
+    setDrivers(nextDrivers.drivers);
+    setActiveRound(roundResp.round);
+    setError(null);
+  }, [client]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [nextQueue, nextDispatchers, nextDrivers, roundResp] = await Promise.all([
-        client.getDeskQueue(),
-        client.listDispatchers(),
-        client.listDrivers(),
-        client.getActiveRound(),
-      ]);
-      if (!mounted.current) return;
-      setQueue(nextQueue);
-      setDispatchers(nextDispatchers.dispatchers);
-      setDrivers(nextDrivers.drivers);
-      setActiveRound(roundResp.round);
-      setError(null);
+      await loadOnce();
     } catch (err: unknown) {
-      if (mounted.current) setError(describeError(err));
+      if (mounted.current && !wakingUpRef.current) setError(describeError(err));
     } finally {
       if (mounted.current) setLoading(false);
     }
-  }, [client]);
+  }, [loadOnce]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    let cancelled = false;
+    const runInitialLoad = async (): Promise<void> => {
+      const startedAt = Date.now();
+      for (let attempt = 1; attempt <= WAKEUP_MAX_ATTEMPTS; attempt += 1) {
+        if (cancelled || !mounted.current) return;
+        setLoading(true);
+        try {
+          await loadOnce();
+          if (!cancelled && mounted.current) {
+            setWaking(false);
+            setError(null);
+          }
+          return;
+        } catch (err: unknown) {
+          const canRetry =
+            isColdStartError(err) &&
+            attempt < WAKEUP_MAX_ATTEMPTS &&
+            Date.now() - startedAt < WAKEUP_MAX_TOTAL_MS;
+          if (!canRetry) {
+            if (!cancelled && mounted.current) {
+              setWaking(false);
+              setError(describeError(err));
+            }
+            return;
+          }
+          if (!cancelled && mounted.current) {
+            setWaking(true);
+            setError(null);
+          }
+          const expDelay = Math.min(WAKEUP_MAX_DELAY_MS, WAKEUP_BASE_DELAY_MS * 2 ** (attempt - 1));
+          const jitteredDelay = Math.floor(Math.random() * expDelay);
+          await sleep(jitteredDelay);
+        } finally {
+          if (!cancelled && mounted.current) setLoading(false);
+        }
+      }
+      if (!cancelled && mounted.current) {
+        setWaking(false);
+        setError(UI_STRINGS.deskActionFailed);
+      }
+    };
+    void runInitialLoad();
+    return () => { cancelled = true; };
+  }, [loadOnce]);
 
   // poll queue
   useEffect(() => {
@@ -255,6 +327,7 @@ export function useDesk(): DeskController {
     selectedItem,
     thread,
     loading,
+    wakingUp,
     busy,
     error,
     joinedItemId,
