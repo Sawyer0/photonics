@@ -354,6 +354,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     goalCompiler,
     policyGate,
     fromNumber: twilioConfig.fromNumber,
+    logger,
   });
   const checkpointRepo = new CheckpointRepo();
   const rehydrationSource: RelayRehydrationSource = {

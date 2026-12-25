@@ -129,7 +129,7 @@ export async function setupServer(options: {
   const deskQueueService = new DeskQueueService({ db: harness.db, clock: harness.clock, queueRepo: deskQueueRepo, dispatcherRepo: deskDispatcherRepo, driverRepo: deskDriverRepo, logger: harness.logger });
   const deskThreadService = new DeskThreadService({ db: harness.db, clock: harness.clock, queueRepo: deskQueueRepo, messageRepo: new DeskMessageRepo(), logger: harness.logger });
   const deskJoinService = new DeskJoinService({ db: harness.db, clock: harness.clock, logger: harness.logger, queueService: deskQueueService, threadService: deskThreadService, queueRepo: deskQueueRepo, dispatcherRepo: deskDispatcherRepo, checkpointRepo: new CheckpointRepo(), actorRegistry: new ActorRegistry(), twilioGateway: harness.twilio });
-  const checkinRoundService = new CheckinRoundService({ db: harness.db, clock: harness.clock, roundRepo: new CheckinRoundRepo(), driverRepo: deskDriverRepo, coordinator: harness.coordinator, goalCompiler, policyGate, fromNumber: '+15550000001' });
+  const checkinRoundService = new CheckinRoundService({ db: harness.db, clock: harness.clock, roundRepo: new CheckinRoundRepo(), driverRepo: deskDriverRepo, coordinator: harness.coordinator, goalCompiler, policyGate, fromNumber: '+15550000001', logger: harness.logger });
 
   const app = await buildApp({
     config,

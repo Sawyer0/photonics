@@ -93,6 +93,10 @@ export class InboundTriageActor {
   public enterNoteTakerMode(binding: { postNote(body: string): Promise<void> }): void {
     this.delegated?.enterNoteTakerMode?.(binding);
   }
+
+  public async stopNoteTaker(): Promise<void> {
+    await this.delegated?.stopNoteTaker?.();
+  }
   public tickTimers(): void {
     if (this.delegated !== undefined) {
       this.delegated.tickTimers();

@@ -97,7 +97,7 @@ describe('TwilioClient', () => {
     expect(participantsCreated[0]?.['to']).toBe('app:AP00000000000000000000000000000000');
 
     await client.setParticipantHold({
-      conferenceSid: 'CF_1',
+      conferenceSid: 'CF00000000000000000000000000000001',
       callSid: 'CA_123',
       hold: true,
     });
@@ -111,7 +111,7 @@ describe('TwilioClient', () => {
     });
     expect(participantsCreated[1]?.['to']).toBe('+15559998888');
 
-    await client.disconnectParticipant({ conferenceSid: 'CF_1', callSid: 'CA_PARTICIPANT' });
+    await client.disconnectParticipant({ conferenceSid: 'CF00000000000000000000000000000001', callSid: 'CA_PARTICIPANT' });
     expect(removedParticipants).toEqual(['CA_PARTICIPANT']);
 
     await client.dialUserHitl({
@@ -219,5 +219,50 @@ describe('TwilioClient', () => {
     });
 
     await expect(client.mintVoiceToken('browser-user')).rejects.toThrow(ConfigError);
+  });
+
+  it('resolves friendly conference names to in-progress Conference SID', async () => {
+    const listCalls: Array<Record<string, unknown>> = [];
+    const completed: string[] = [];
+    const sdkClient: TwilioSdkClient = {
+      calls: Object.assign((_callSid: string) => ({ update: async () => ({}) }), { create: async () => ({ sid: 'CA_1' }) }),
+      conferences: Object.assign(
+        (sid: string) => ({
+          update: async () => { completed.push(sid); return {}; },
+          participants: Object.assign(
+            (_callSid: string) => ({ update: async () => ({}), remove: async () => ({}) }),
+            { create: async () => ({ callSid: 'CA_P' }), list: async () => [] },
+          ),
+        }),
+        { list: async (params: { friendlyName?: string; status?: string; limit?: number }) => { listCalls.push({ ...params }); return [{ sid: 'CF11111111111111111111111111111111' }]; } },
+      ),
+      messages: { create: async () => ({ sid: 'SM_1' }) },
+    };
+
+    const client = new TwilioClient({ accountSid: 'AC00000000000000000000000000000000', authToken: 'auth-token', sdkClient });
+    await client.completeConference('my-friendly-conf');
+
+    expect(listCalls).toEqual([{ friendlyName: 'my-friendly-conf', status: 'in-progress', limit: 1 }]);
+    expect(completed).toEqual(['CF11111111111111111111111111111111']);
+  });
+
+  it('fails loudly when friendly conference name cannot be resolved', async () => {
+    const sdkClient: TwilioSdkClient = {
+      calls: Object.assign((_callSid: string) => ({ update: async () => ({}) }), { create: async () => ({ sid: 'CA_1' }) }),
+      conferences: Object.assign(
+        (_sid: string) => ({
+          update: async () => ({}),
+          participants: Object.assign(
+            (_callSid: string) => ({ update: async () => ({}), remove: async () => ({}) }),
+            { create: async () => ({ callSid: 'CA_P' }), list: async () => [] },
+          ),
+        }),
+        { list: async () => [] },
+      ),
+      messages: { create: async () => ({ sid: 'SM_1' }) },
+    };
+
+    const client = new TwilioClient({ accountSid: 'AC00000000000000000000000000000000', authToken: 'auth-token', sdkClient });
+    await expect(client.completeConference('missing-conf')).rejects.toBeInstanceOf(ExternalGatewayError);
   });
 });

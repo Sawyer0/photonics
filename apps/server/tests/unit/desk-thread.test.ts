@@ -9,7 +9,7 @@ import { DeskMessageRepo } from "../../src/infra/db/repositories/desk-message.re
 import { DeskQueueService } from "../../src/modules/dispatcher-desk/desk-queue.service.js";
 import { DeskThreadService, assertThreadBody } from "../../src/modules/dispatcher-desk/desk-thread.service.js";
 import { createMockLogger } from "../harness/channel-router-test-harness.js";
-import { PolicyViolationError } from "../../src/infra/errors.js";
+import { InvalidTransitionError, PolicyViolationError } from "../../src/infra/errors.js";
 
 const NOW = "2026-12-12T12:00:00.000Z";
 
@@ -23,7 +23,7 @@ async function setup() {
   const queue = new DeskQueueService({ db, clock, queueRepo, dispatcherRepo, driverRepo: new DriverRepo(), logger });
   const thread = new DeskThreadService({ db, clock, queueRepo, messageRepo: new DeskMessageRepo(), logger });
   await queue.admit({ id: "q1", callId: "call_1", loadId: null, driverId: null, reason: "breakdown", summary: null });
-  return { db, thread, queue };
+  return { db, clock, thread, queue, queueRepo };
 }
 
 describe("DeskThreadService", () => {
@@ -34,15 +34,28 @@ describe("DeskThreadService", () => {
   });
 
   it("posts agent and dispatcher notes and lists them", async () => {
-    const { db, thread } = await setup();
+    const { db, clock, thread } = await setup();
     try {
       await thread.postAgentNote("q1", "Driver reports tire issue.");
+      clock.advanceByMs(1000);
       await thread.postDispatcherNote("q1", "Send roadside assistance.");
       const messages = await thread.listThread("q1");
       expect(messages).toHaveLength(2);
       expect(messages[0]?.author).toBe("AGENT");
       expect(messages[1]?.author).toBe("DISPATCHER");
       expect(messages[1]?.body).toBe("Send roadside assistance.");
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("refuses posts to a closed desk item", async () => {
+    const { db, thread, queueRepo } = await setup();
+    try {
+      await db.transaction(async (tx) => {
+        await queueRepo.close(tx, { itemId: "q1", nowIso: NOW, handledSeconds: 10 });
+      });
+      await expect(thread.postDispatcherNote("q1", "Should fail")).rejects.toBeInstanceOf(InvalidTransitionError);
     } finally {
       await db.close();
     }

@@ -109,4 +109,5 @@ export interface RebindableVoiceActor {
   close(): void;
   onAmdHumanDetected(): void;
   enterNoteTakerMode?(binding: { postNote(body: string): Promise<void> }): void;
+  stopNoteTaker?(): Promise<void>;
 }

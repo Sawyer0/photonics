@@ -106,7 +106,8 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 function registerStaticWeb(app: FastifyInstance, distDir: string): void {
-  const indexPath = path.join(distDir, 'index.html');
+  const resolvedDist = path.resolve(distDir);
+  const indexPath = path.join(resolvedDist, 'index.html');
   if (!fs.existsSync(indexPath)) {
     return;
   }
@@ -114,13 +115,16 @@ function registerStaticWeb(app: FastifyInstance, distDir: string): void {
     return reply.type('text/html; charset=utf-8').send(fs.readFileSync(indexPath));
   });
   app.get('/*', async (request, reply) => {
-    const reqPath = (request.params as { '*': string })['*'] ?? '';
+    const params: unknown = request.params;
+    const reqPath =
+      typeof params === 'object' && params !== null && '*' in params && typeof (params as Record<string, unknown>)['*'] === 'string'
+        ? ((params as Record<string, unknown>)['*'] as string)
+        : '';
     if (reqPath.startsWith('v1/') || reqPath.startsWith('twiml/') || reqPath.startsWith('health')) {
       return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
     }
-    const safe = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
-    const filePath = path.join(distDir, safe);
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+    const filePath = path.resolve(resolvedDist, reqPath);
+    if (filePath.startsWith(resolvedDist + path.sep) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
       const ext = path.extname(filePath).toLowerCase();
       return reply
         .type(MIME_BY_EXT[ext] ?? 'application/octet-stream')

@@ -61,8 +61,7 @@ export interface EnqueueParams {
 }
 
 /**
- * The shared escalation queue. The queue row owns the lifecycle; handoff
- * attempts hang off it, so "one ringer per item" is one conditional update.
+ * The shared escalation queue. The queue row owns the lifecycle and claim state.
  */
 export class EscalationQueueRepo {
   public async enqueue(

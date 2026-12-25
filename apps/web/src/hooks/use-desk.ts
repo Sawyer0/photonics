@@ -10,7 +10,7 @@ import type {
   EscalationQueueItem,
 } from '@swarm-voice/contracts';
 import type { SwarmClient } from '@swarm-voice/sdk';
-import { createSwarmClient } from '../lib/swarm-client';
+import { createSwarmClient, getStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
 import type { DriverDraft } from '../components/DriverRosterPanel';
 
@@ -71,7 +71,7 @@ export function useDesk(): DeskController {
     };
   }, []);
 
-  const client = useMemo<SwarmClient>(() => createSwarmClient(''), []);
+  const client = useMemo<SwarmClient>(() => createSwarmClient(getStoredApiKey()), []);
 
   const refresh = useCallback(async () => {
     setLoading(true);

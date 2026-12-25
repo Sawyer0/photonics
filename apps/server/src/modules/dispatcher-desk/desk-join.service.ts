@@ -9,23 +9,9 @@ import type { EscalationQueueRepo } from '../../infra/db/repositories/escalation
 import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
 import type { ActorRegistry } from '../call-actor/actor-registry.js';
 import { presentDispatcher, presentQueueItem } from './desk-presenter.js';
+import { buildDispatcherIdentity, parseDispatcherIdentity } from './desk-join-identity.js';
 import type { DeskQueueService } from './desk-queue.service.js';
 import type { DeskThreadService } from './desk-thread.service.js';
-
-export const DISPATCHER_IDENTITY_PREFIX = 'dispatcher_';
-
-export function buildDispatcherIdentity(dispatcherId: string): string {
-  return `${DISPATCHER_IDENTITY_PREFIX}${dispatcherId}`;
-}
-
-export function parseDispatcherIdentity(from: string): string | null {
-  const raw = from.startsWith('client:') ? from.slice('client:'.length) : from;
-  if (!raw.startsWith(DISPATCHER_IDENTITY_PREFIX)) {
-    return null;
-  }
-  const id = raw.slice(DISPATCHER_IDENTITY_PREFIX.length);
-  return id.length > 0 ? id : null;
-}
 
 export interface DeskJoinServiceDeps {
   readonly db: DbClient;
@@ -39,30 +25,24 @@ export interface DeskJoinServiceDeps {
   readonly actorRegistry: ActorRegistry;
   readonly twilioGateway: TwilioGateway;
 }
-
 export interface DeskJoinResult {
   readonly item: EscalationQueueItem;
   readonly dispatcher: Dispatcher;
   readonly token: string;
   readonly identity: string;
 }
-
 export interface DeskLeaveResult {
   readonly item: EscalationQueueItem;
   readonly dispatcher: Dispatcher;
 }
-
 export type DeskJoinTwimlPlan =
   | { readonly kind: 'JOIN'; readonly conferenceName: string }
   | { readonly kind: 'REFUSED'; readonly spoken: string };
 
-
 export class DeskJoinService {
   private readonly deps: DeskJoinServiceDeps;
 
-  public constructor(deps: DeskJoinServiceDeps) {
-    this.deps = deps;
-  }
+  public constructor(deps: DeskJoinServiceDeps) { this.deps = deps; }
 
   private async getPresentedItem(itemId: string): Promise<EscalationQueueItem> {
     const snapshot = await this.deps.queueService.listQueue();
@@ -90,12 +70,8 @@ export class DeskJoinService {
 
   public async join(input: { itemId: string; dispatcherId: string }): Promise<DeskJoinResult> {
     const row = await this.deps.db.transaction((tx) => this.deps.queueRepo.findById(tx, input.itemId));
-    if (!row) {
-      throw new InvalidTransitionError('Queue item not found', { item_id: input.itemId });
-    }
-    if (row.state === 'CLOSED') {
-      throw new InvalidTransitionError('Cannot join a closed desk item', { item_id: input.itemId });
-    }
+    if (!row) throw new InvalidTransitionError('Queue item not found', { item_id: input.itemId });
+    if (row.state === 'CLOSED') throw new InvalidTransitionError('Cannot join a closed desk item', { item_id: input.itemId });
     if (row.state === 'CLAIMED' && row.claimed_by !== input.dispatcherId) {
       throw new InvalidTransitionError('Queue item is claimed by another dispatcher', {
         item_id: input.itemId,
@@ -113,9 +89,7 @@ export class DeskJoinService {
       const dispatcherRow = await this.deps.db.transaction((tx) =>
         this.deps.dispatcherRepo.findById(tx, input.dispatcherId),
       );
-      if (!dispatcherRow) {
-        throw new InvalidTransitionError('Dispatcher not found', { dispatcher_id: input.dispatcherId });
-      }
+      if (!dispatcherRow) throw new InvalidTransitionError('Dispatcher not found', { dispatcher_id: input.dispatcherId });
       if (dispatcherRow.active_call_id !== null && dispatcherRow.active_call_id !== row.call_id) {
         throw new InvalidTransitionError('Dispatcher already has an active call on another call', {
           dispatcher_id: input.dispatcherId,
@@ -171,10 +145,7 @@ export class DeskJoinService {
   public async leave(input: { itemId: string; dispatcherId: string }): Promise<DeskLeaveResult> {
     const row = await this.deps.db.transaction((tx) => this.deps.queueRepo.findById(tx, input.itemId));
     if (!row || row.state !== 'CLAIMED' || row.claimed_by !== input.dispatcherId) {
-      throw new InvalidTransitionError('Queue item is not claimed by this dispatcher', {
-        item_id: input.itemId,
-        dispatcher_id: input.dispatcherId,
-      });
+      throw new InvalidTransitionError('Queue item is not claimed by this dispatcher', { item_id: input.itemId, dispatcher_id: input.dispatcherId });
     }
     // Flush any buffered notes before posting leave marker / closing.
     const actor = this.deps.actorRegistry.getByCallId(row.call_id);
@@ -185,7 +156,6 @@ export class DeskJoinService {
         this.deps.logger.warn({ err, event: 'desk_note_stop_failed', item_id: input.itemId }, 'Failed to stop note taker');
       }
     }
-    // Post note before closing (thread refuses posts to closed items)
     try {
       await this.deps.threadService.postAgentNote(input.itemId, 'The dispatcher left the call.');
     } catch (err: unknown) {
@@ -248,13 +218,8 @@ export class DeskJoinService {
       return { kind: 'REFUSED', spoken: 'This call has ended.' };
     }
 
-    // Side effects: best-effort, never strand the driver.
     try {
-      await this.deps.twilioGateway.setParticipantHold({
-        conferenceSid: checkpoint.conference_name,
-        callSid: checkpoint.twilio_call_sid,
-        hold: false,
-      });
+      await this.deps.twilioGateway.setParticipantHold({ conferenceSid: checkpoint.conference_name, callSid: checkpoint.twilio_call_sid, hold: false });
     } catch (err: unknown) {
       this.deps.logger.warn({ err, event: 'desk_join_unhold_failed', item_id: input.itemId }, 'Failed to unhold driver');
     }
@@ -262,11 +227,7 @@ export class DeskJoinService {
     const aiParticipant = participants.find((p) => (p.to ?? '').startsWith('app:'));
     if (aiParticipant) {
       try {
-        await this.deps.twilioGateway.setParticipantMuted({
-          conferenceSid: checkpoint.conference_name,
-          callSid: aiParticipant.callSid,
-          muted: true,
-        });
+        await this.deps.twilioGateway.setParticipantMuted({ conferenceSid: checkpoint.conference_name, callSid: aiParticipant.callSid, muted: true });
       } catch (err: unknown) {
         this.deps.logger.warn({ err, event: 'desk_join_mute_failed', item_id: input.itemId }, 'Failed to mute AI participant');
       }
@@ -297,14 +258,11 @@ export class DeskJoinService {
 
     return { kind: 'JOIN', conferenceName: checkpoint.conference_name };
   }
-
   public async handleCallEnded(input: { callId: string }): Promise<void> {
     const item = await this.deps.db.transaction((tx) =>
       this.deps.queueRepo.findLatestOpenByCallId(tx, input.callId),
     );
-    if (!item) {
-      return;
-    }
+    if (!item) return;
     const actor = this.deps.actorRegistry.getByCallId(input.callId);
     if (actor?.stopNoteTaker) {
       try {
@@ -320,16 +278,11 @@ export class DeskJoinService {
     }
     const closed = await this.deps.queueService.closeItem(item.id);
     if (!closed) {
-      // closeItem releases dispatcher active call when it closes; if already closed, ensure release
       const claimedBy = item.claimed_by;
       if (claimedBy !== null) {
         const nowIso = this.deps.clock.now().toISOString();
         await this.deps.db.transaction(async (tx) => {
-          await this.deps.dispatcherRepo.releaseActiveCall(tx, {
-            dispatcherId: claimedBy,
-            callId: item.call_id,
-            nowIso,
-          });
+          await this.deps.dispatcherRepo.releaseActiveCall(tx, { dispatcherId: claimedBy, callId: item.call_id, nowIso });
         });
       }
     }

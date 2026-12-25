@@ -21,5 +21,8 @@ export function bindRelayVoiceActor(
     onAmdHumanDetected: () => actor.onAmdHumanDetected(),
     onMachineDetected: () => actor.onMachineDetected?.(),
     enterNoteTakerMode: (binding) => actor.enterNoteTakerMode?.(binding),
+    stopNoteTaker: async () => {
+      await actor.stopNoteTaker?.();
+    },
   };
 }

@@ -82,6 +82,7 @@ export interface TwilioSdkClient {
   conferences: ((conferenceSidOrName: string) => TwilioSdkConferenceContext) & {
     list(params: {
       readonly friendlyName?: string;
+      readonly status?: string;
       readonly limit?: number;
     }): Promise<readonly { readonly sid: string }[]>;
   };
@@ -113,6 +114,7 @@ export class TwilioClient implements TwilioGateway {
   private readonly apiKeySecret: string | undefined;
   private readonly twimlAppSid: string | undefined;
   private readonly retryPolicy: RetryPolicyOptions;
+  private readonly conferenceSidCache = new Map<string, string>();
 
   public constructor(config: TwilioClientConfig) {
     this.accountSid = config.accountSid;
@@ -188,10 +190,22 @@ export class TwilioClient implements TwilioGateway {
     if (/^CF[0-9a-fA-F]{32}$/u.test(nameOrSid)) {
       return nameOrSid;
     }
-    // Friendly name was stored historically; resolve to CF SID when possible.
-    const found = await this.sdk.conferences.list({ friendlyName: nameOrSid, limit: 1 });
+    const cached = this.conferenceSidCache.get(nameOrSid);
+    if (cached) {
+      return cached;
+    }
+    // Friendly name was stored historically; resolve to in-progress Conference SID.
+    const found = await this.sdk.conferences.list({
+      friendlyName: nameOrSid,
+      status: 'in-progress',
+      limit: 1,
+    });
     const sid = found[0]?.sid;
-    return sid ?? nameOrSid;
+    if (!sid) {
+      throw new Error(`Conference SID not found for friendly name: ${nameOrSid}`);
+    }
+    this.conferenceSidCache.set(nameOrSid, sid);
+    return sid;
   }
 
   public async setParticipantMuted(options: SetParticipantMutedOptions): Promise<void> {
@@ -228,8 +242,9 @@ export class TwilioClient implements TwilioGateway {
 
   public async disconnectParticipant(options: DisconnectParticipantOptions): Promise<void> {
     await this.runWithRetry('twilio.disconnectParticipant', async () => {
+      const conferenceSid = await this.resolveConferenceSid(options.conferenceSid);
       await this.sdk
-        .conferences(options.conferenceSid)
+        .conferences(conferenceSid)
         .participants(options.callSid)
         .remove();
     });

@@ -9,6 +9,7 @@ import type { CheckinRoundRepo } from '../../infra/db/repositories/checkin-round
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
 import type { GoalCompilerService } from '../goal-compiler/goal-compiler.service.js';
 import type { PolicyGateService } from '../policy-gate/policy-gate.service.js';
+import type { Logger } from '../../infra/logger.js';
 
 export const DEFAULT_ROUND_MILESTONE: FreightMilestone = 'in_transit';
 export const ROUND_ETA_HORIZON_MS = 2 * 60 * 60 * 1000;
@@ -30,6 +31,7 @@ export interface CheckinRoundServiceDeps {
   readonly goalCompiler: GoalCompilerService;
   readonly policyGate: PolicyGateService;
   readonly fromNumber: string;
+  readonly logger: Logger;
 }
 
 export interface StartRoundResult {
@@ -140,26 +142,30 @@ export class CheckinRoundService {
       }),
     );
 
-    const spec = await this.deps.goalCompiler.compile({
-      campaign_id: reserved.campaignId,
-      plugin_id: 'freight-swarm',
-      raw_goal: buildRoundGoal(milestone),
-      targets,
-      hitl_policy: { sms_fallback: false },
-    });
-
     try {
+      const spec = await this.deps.goalCompiler.compile({
+        campaign_id: reserved.campaignId,
+        plugin_id: 'freight-swarm',
+        raw_goal: buildRoundGoal(milestone),
+        targets,
+        hitl_policy: { sms_fallback: false },
+      });
       await this.deps.db.transaction(async (tx) => {
         await this.deps.policyGate.validateCampaign(tx, spec);
       });
       await this.deps.coordinator.createCampaign(spec, reserved.roundId);
     } catch (error) {
       // Compensate: remove reserved round row so a future start is not blocked.
-      await this.deps.db
-        .transaction(async (tx) => {
+      try {
+        await this.deps.db.transaction(async (tx) => {
           await tx.execute('DELETE FROM checkin_rounds WHERE id = $1', [reserved.roundId]);
-        })
-        .catch(() => undefined);
+        });
+      } catch (cleanupError: unknown) {
+        this.deps.logger.error(
+          { err: cleanupError, event: 'checkin_round_compensation_failed', round_id: reserved.roundId, campaign_id: reserved.campaignId },
+          'Failed to compensate round reservation after start failure',
+        );
+      }
       throw error;
     }
 

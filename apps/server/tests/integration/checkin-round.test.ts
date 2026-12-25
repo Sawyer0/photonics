@@ -39,6 +39,7 @@ describe('check-in rounds', () => {
       goalCompiler,
       policyGate,
       fromNumber: '+15550000001',
+      logger: server.harness.logger,
     });
 
     const started = await svc.startRound({ milestone: 'in_transit' });

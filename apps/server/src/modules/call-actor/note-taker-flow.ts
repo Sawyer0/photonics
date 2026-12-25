@@ -32,7 +32,7 @@ export class NoteTakerFlow {
   private readonly deps: NoteTakerFlowDeps;
   private readonly utterances: string[] = [];
   private firstBufferedAtMs: number | undefined;
-  private flushInFlight = false;
+  private flushInFlight: Promise<void> | null = null;
   private stopped = false;
 
   public constructor(deps: NoteTakerFlowDeps) {
@@ -70,16 +70,33 @@ export class NoteTakerFlow {
       return;
     }
     this.stopped = true;
-    await this.flush();
+    // Wait for any in-flight flush, then flush remaining buffered utterances.
+    if (this.flushInFlight !== null) {
+      await this.flushInFlight;
+    }
+    if (this.utterances.length > 0) {
+      await this.flush();
+    }
   }
 
   private async flush(): Promise<void> {
-    if (this.flushInFlight || this.utterances.length === 0) {
+    if (this.flushInFlight !== null || this.utterances.length === 0) {
       return;
     }
+    const run = this.doFlush();
+    this.flushInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (this.flushInFlight === run) {
+        this.flushInFlight = null;
+      }
+    }
+  }
+
+  private async doFlush(): Promise<void> {
     const batch = this.utterances.splice(0, this.utterances.length);
     this.firstBufferedAtMs = undefined;
-    this.flushInFlight = true;
     try {
       const result = await this.deps.llm.generateStructuredJson({
         systemPrompt:
@@ -100,9 +117,6 @@ export class NoteTakerFlow {
         );
         return;
       }
-      if (this.stopped && this.utterances.length === 0) {
-        // Final flush on stop is allowed; posting is still best-effort.
-      }
       await this.bindingPost(note);
     } catch (err: unknown) {
       this.deps.logger.warn(
@@ -110,7 +124,6 @@ export class NoteTakerFlow {
         'Failed to generate desk note',
       );
     } finally {
-      this.flushInFlight = false;
       // If utterances accumulated while flushing, honor the delay/count on next tick/add.
       if (!this.stopped && this.utterances.length > 0 && this.firstBufferedAtMs === undefined) {
         this.firstBufferedAtMs = this.deps.clock.nowMs();
