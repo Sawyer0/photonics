@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { SwarmApiError } from '@swarm-voice/sdk';
 import { DeskView } from '../components/DeskView';
 
 const getDeskQueue = vi.fn();
@@ -29,10 +30,8 @@ vi.mock('@twilio/voice-sdk', () => ({
   Device: vi.fn(),
 }));
 
-function coldStartError(status: number): Error & { status: number } {
-  const err = new Error(`HTTP ${status}`) as Error & { status: number };
-  err.status = status;
-  return err;
+function coldStartError(status: number): SwarmApiError {
+  return new SwarmApiError(`HTTP ${status}`, status, 'COLD_START');
 }
 
 describe('DeskView wake-up handling', () => {
