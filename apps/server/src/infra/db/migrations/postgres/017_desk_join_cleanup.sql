@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS checkin_rounds (
   id TEXT PRIMARY KEY,
   campaign_id TEXT NOT NULL UNIQUE,
   milestone TEXT NOT NULL CHECK (milestone IN ('pre_pickup','at_pickup','in_transit','at_delivery')),
-  created_at TIMESTAMP NOT NULL
+  created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_checkin_rounds_created
   ON checkin_rounds (created_at, id);
