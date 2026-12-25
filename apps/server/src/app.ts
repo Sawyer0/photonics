@@ -3,7 +3,7 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ZodError } from 'zod';
+import { ZodError, z } from 'zod';
 import { isMediaStreamsConfigured, type ServerConfig } from './config.js';
 import type { Clock } from './infra/clock.js';
 import type { DbClient } from './infra/db/client.js';
@@ -115,11 +115,8 @@ function registerStaticWeb(app: FastifyInstance, distDir: string): void {
     return reply.type('text/html; charset=utf-8').send(fs.readFileSync(indexPath));
   });
   app.get('/*', async (request, reply) => {
-    const params: unknown = request.params;
-    const reqPath =
-      typeof params === 'object' && params !== null && '*' in params && typeof (params as Record<string, unknown>)['*'] === 'string'
-        ? ((params as Record<string, unknown>)['*'] as string)
-        : '';
+    const parsed = z.object({ '*': z.string().catch('') }).safeParse(request.params);
+    const reqPath = parsed.success ? (parsed.data['*'] ?? '') : '';
     if (reqPath.startsWith('v1/') || reqPath.startsWith('twiml/') || reqPath.startsWith('health')) {
       return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
     }

@@ -1,5 +1,5 @@
 import twilio from 'twilio';
-import { ConfigError } from '../errors.js';
+import { ConfigError, InvalidTransitionError } from '../errors.js';
 import {
   executeWithRetry,
   resolveRetryPolicyOptions,
@@ -202,7 +202,7 @@ export class TwilioClient implements TwilioGateway {
     });
     const sid = found[0]?.sid;
     if (!sid) {
-      throw new Error(`Conference SID not found for friendly name: ${nameOrSid}`);
+      throw new InvalidTransitionError(`Conference SID not found for friendly name: ${nameOrSid}`, { conference_name: nameOrSid });
     }
     this.conferenceSidCache.set(nameOrSid, sid);
     return sid;
@@ -222,6 +222,7 @@ export class TwilioClient implements TwilioGateway {
     await this.runWithRetry('twilio.completeConference', async () => {
       const resolved = await this.resolveConferenceSid(conferenceSid);
       await this.sdk.conferences(resolved).update({ status: 'completed' });
+      this.conferenceSidCache.delete(conferenceSid);
     });
   }
 

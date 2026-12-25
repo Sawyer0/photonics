@@ -50,7 +50,7 @@ const EnvSchema = z.object({
     .transform((value) => value === "true"),
   DESK_API_AUTH_DISABLED: z
     .enum(["true", "false"])
-    .default("false")
+    .default("true")
     .transform((value) => value === "true"),
   STT_PROVIDER: z.enum(["deepgram"]).default("deepgram"),
   TTS_PROVIDER: z.enum(["deepgram"]).default("deepgram"),
