@@ -10,15 +10,18 @@ import type { VoiceSession } from './voice-session.js';
 export const EXCEPTION_TTS_SAFETY_MS = 3000;
 
 const FREIGHT_ESCALATION_CLOSING: Readonly<
-  Record<'DIALING' | 'BUSY_SMS_FALLBACK' | 'PAGED_NO_DISPATCHER', string>
+  Record<
+    'DISPATCHER_AVAILABLE' | 'DISPATCHER_BUSY' | 'NO_DISPATCHER_ON_SHIFT' | 'ESCALATION_FAILED',
+    string
+  >
 > = {
-  DIALING: 'I am transferring you to a dispatcher now. Please hold.',
-  BUSY_SMS_FALLBACK:
-    'Our dispatcher is on another line. I sent them a message and they will ' +
-    'call you back shortly. Goodbye.',
-  PAGED_NO_DISPATCHER:
-    'No dispatcher is on the desk right now. I paged the desk and someone will ' +
-    'call you back as soon as they are free. Goodbye.',
+  DISPATCHER_AVAILABLE: 'A dispatcher is joining now. Please hold.',
+  DISPATCHER_BUSY:
+    'The dispatcher is on another line and will join when free. Please hold.',
+  NO_DISPATCHER_ON_SHIFT:
+    'No dispatcher is on the desk right now. One will join once available. Please hold.',
+  ESCALATION_FAILED:
+    'I could not reach the desk right now. We will follow up shortly. Goodbye.',
 };
 
 export interface FreightCallFlowDeps {
@@ -34,7 +37,7 @@ export interface FreightCallFlowDeps {
 
 /**
  * Owns the deterministic freight exception escalation: latching, RED fact
- * reporting, broker dialing, and the transfer-line playback handshake.
+ * reporting, desk escalation, and the hold-line playback handshake.
  */
 export class FreightCallFlow {
   private readonly deps: FreightCallFlowDeps;
@@ -42,7 +45,12 @@ export class FreightCallFlow {
   private dispatched = false;
   private ttsPending = false;
   private deadlineMs: number | undefined;
-  private outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' | 'PAGED_NO_DISPATCHER' | undefined;
+  private outcome:
+    | 'DISPATCHER_AVAILABLE'
+    | 'DISPATCHER_BUSY'
+    | 'NO_DISPATCHER_ON_SHIFT'
+    | 'ESCALATION_FAILED'
+    | undefined;
 
   public constructor(deps: FreightCallFlowDeps) {
     this.deps = deps;
@@ -107,8 +115,11 @@ export class FreightCallFlow {
       }
     }
 
-    let outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' | 'PAGED_NO_DISPATCHER' =
-      'BUSY_SMS_FALLBACK';
+    let outcome:
+      | 'DISPATCHER_AVAILABLE'
+      | 'DISPATCHER_BUSY'
+      | 'NO_DISPATCHER_ON_SHIFT'
+      | 'ESCALATION_FAILED' = 'ESCALATION_FAILED';
     try {
       outcome = await deps.coordinator.escalateToUser({
         campaignId: deps.campaignId,
@@ -119,7 +130,7 @@ export class FreightCallFlow {
     } catch (err: unknown) {
       deps.logger.warn(
         { ...this.correlation(), err, event: 'freight_escalation_failed' },
-        'Failed to escalate freight exception to the broker',
+        'Failed to escalate freight exception to the desk',
       );
     }
 
@@ -141,8 +152,7 @@ export class FreightCallFlow {
     this.dispatched = true;
     this.ttsPending = false;
     this.deadlineMs = undefined;
-    if (this.outcome !== 'DIALING') {
-      // The driver was never held, so ending the AI leg is safe.
+    if (this.outcome === 'ESCALATION_FAILED') {
       await this.deps.session.end();
       return;
     }
@@ -154,7 +164,7 @@ export class FreightCallFlow {
     } catch (err: unknown) {
       this.deps.logger.warn(
         { ...this.correlation(), err, event: 'transfer_hold_failed' },
-        'Failed to place the driver leg on hold for transfer',
+        'Failed to place the driver leg on hold',
       );
     }
   }

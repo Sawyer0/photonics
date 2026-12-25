@@ -1,0 +1,124 @@
+import { z } from 'zod';
+import type { Clock } from '../../infra/clock.js';
+import type { LlmGateway } from '../../infra/llm/llm-gateway.js';
+import type { Logger } from '../../infra/logger.js';
+
+export const NOTE_FLUSH_MAX_UTTERANCES = 3;
+export const NOTE_FLUSH_DELAY_MS = 8000;
+export const NOTE_MAX_CHARS = 400;
+
+const NoteSchema = z.object({
+  note: z.string().max(NOTE_MAX_CHARS),
+});
+
+export interface NoteTakerBinding {
+  postNote(body: string): Promise<void>;
+}
+
+export interface NoteTakerFlowDeps {
+  readonly llm: LlmGateway;
+  readonly clock: Clock;
+  readonly logger: Logger;
+  readonly campaignId: string;
+  readonly targetCallId: string;
+  readonly binding: NoteTakerBinding;
+}
+
+/**
+ * Buffers recognized speech after a desk join and posts short agent notes.
+ * Notes are summaries only, never a transcript and never secrets.
+ */
+export class NoteTakerFlow {
+  private readonly deps: NoteTakerFlowDeps;
+  private readonly utterances: string[] = [];
+  private firstBufferedAtMs: number | undefined;
+  private flushInFlight = false;
+  private stopped = false;
+
+  public constructor(deps: NoteTakerFlowDeps) {
+    this.deps = deps;
+  }
+
+  public addUtterance(text: string): void {
+    if (this.stopped) {
+      return;
+    }
+    const trimmed = text.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    if (this.utterances.length === 0) {
+      this.firstBufferedAtMs = this.deps.clock.nowMs();
+    }
+    this.utterances.push(trimmed);
+    if (this.utterances.length >= NOTE_FLUSH_MAX_UTTERANCES) {
+      void this.flush();
+    }
+  }
+
+  public flushIfDue(nowMs: number): void {
+    if (this.stopped || this.firstBufferedAtMs === undefined) {
+      return;
+    }
+    if (nowMs - this.firstBufferedAtMs >= NOTE_FLUSH_DELAY_MS) {
+      void this.flush();
+    }
+  }
+
+  public async stop(): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
+    this.stopped = true;
+    await this.flush();
+  }
+
+  private async flush(): Promise<void> {
+    if (this.flushInFlight || this.utterances.length === 0) {
+      return;
+    }
+    const batch = this.utterances.splice(0, this.utterances.length);
+    this.firstBufferedAtMs = undefined;
+    this.flushInFlight = true;
+    try {
+      const result = await this.deps.llm.generateStructuredJson({
+        systemPrompt:
+          'You summarize a live dispatch call for a desk thread. ' +
+          'Write 1 to 2 plain sentences. Name who said what when it matters. ' +
+          'Never produce a verbatim transcript. Never include secrets, ' +
+          'credentials, API keys, or tokens. Return only the note.',
+        userPrompt: `Summarize this exchange:\n${batch.map((line) => `- ${line}`).join('\n')}`,
+        schema: NoteSchema,
+        maxOutputTokens: 200,
+        timeoutMs: 5000,
+      });
+      const note = result.note.trim().slice(0, NOTE_MAX_CHARS);
+      if (note.length === 0) {
+        this.deps.logger.warn(
+          { event: 'desk_note_failed', campaign_id: this.deps.campaignId, target_call_id: this.deps.targetCallId, reason: 'empty_note' },
+          'Desk note was empty',
+        );
+        return;
+      }
+      if (this.stopped && this.utterances.length === 0) {
+        // Final flush on stop is allowed; posting is still best-effort.
+      }
+      await this.bindingPost(note);
+    } catch (err: unknown) {
+      this.deps.logger.warn(
+        { event: 'desk_note_failed', campaign_id: this.deps.campaignId, target_call_id: this.deps.targetCallId, err },
+        'Failed to generate desk note',
+      );
+    } finally {
+      this.flushInFlight = false;
+      // If utterances accumulated while flushing, honor the delay/count on next tick/add.
+      if (!this.stopped && this.utterances.length > 0 && this.firstBufferedAtMs === undefined) {
+        this.firstBufferedAtMs = this.deps.clock.nowMs();
+      }
+    }
+  }
+
+  private async bindingPost(note: string): Promise<void> {
+    await this.deps.binding.postNote(note);
+  }
+}

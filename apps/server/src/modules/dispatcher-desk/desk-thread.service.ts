@@ -9,29 +9,12 @@ import type {
 import type { EscalationQueueRepo } from "../../infra/db/repositories/escalation-queue.repo.js";
 import type { Logger } from "../../infra/logger.js";
 
-export type DeskRelayOutcome =
-  | "DELIVERED"
-  | "FAILED"
-  | "NO_DRIVER"
-  | "NOT_CONFIGURED";
-
-/** How a dispatcher ruling reaches the driver. The agent owns the relay. */
-export interface DeskReplyRelay {
-  relay(input: {
-    readonly queueItemId: string;
-    readonly callId: string;
-    readonly driverId: string | null;
-    readonly body: string;
-  }): Promise<DeskRelayOutcome>;
-}
-
 export interface DeskThreadServiceDeps {
   readonly db: DbClient;
   readonly clock: Clock;
   readonly queueRepo: EscalationQueueRepo;
   readonly messageRepo: DeskMessageRepo;
   readonly logger: Logger;
-  readonly relay?: DeskReplyRelay;
 }
 
 const CREDENTIAL_PATTERN =
@@ -75,59 +58,18 @@ export class DeskThreadService {
     });
   }
 
-  public async postAgentContext(
+  public async postAgentNote(
     itemId: string,
     body: string,
   ): Promise<DeskMessageRecord> {
     return this.append(itemId, "AGENT", body);
   }
 
-  /** Appends the ruling, relays it to the driver, records the outcome. */
-  public async postDispatcherReply(
+  public async postDispatcherNote(
     itemId: string,
     body: string,
   ): Promise<DeskMessageRecord> {
-    const message = await this.append(itemId, "DISPATCHER", body);
-    const item = await this.deps.db.transaction((tx) =>
-      this.deps.queueRepo.findById(tx, itemId),
-    );
-    const outcome = await this.relay(itemId, item, message.body);
-    await this.deps.db.transaction((tx) =>
-      this.deps.messageRepo.setRelayOutcome(tx, {
-        messageId: message.id,
-        outcome,
-      }),
-    );
-    this.deps.logger.info(
-      { event: "desk_reply_relayed", item_id: itemId, outcome },
-      "Relayed a dispatcher ruling to the driver",
-    );
-    return { ...message, relay_outcome: outcome };
-  }
-
-  private async relay(
-    itemId: string,
-    item: { readonly call_id: string; readonly driver_id: string | null } | null,
-    body: string,
-  ): Promise<DeskRelayOutcome> {
-    const relay = this.deps.relay;
-    if (relay === undefined || item === null) {
-      return "NOT_CONFIGURED";
-    }
-    try {
-      return await relay.relay({
-        queueItemId: itemId,
-        callId: item.call_id,
-        driverId: item.driver_id,
-        body,
-      });
-    } catch (err: unknown) {
-      this.deps.logger.warn(
-        { event: "desk_reply_relay_failed", item_id: itemId, err },
-        "Dispatcher ruling could not be relayed",
-      );
-      return "FAILED";
-    }
+    return this.append(itemId, "DISPATCHER", body);
   }
 
   private async append(

@@ -1,188 +1,99 @@
-import { ApiKeyForm } from './ApiKeyForm';
-import { DeskActiveCallCard } from './DeskActiveCallCard';
-import { DeskLiveCall, EMPTY_LIVE_FIELDS, type LiveExtractedFields } from './DeskLiveCall';
+import { UI_STRINGS } from '../strings';
+import { useDesk } from '../hooks/use-desk';
 import { DeskQueue } from './DeskQueue';
 import { DeskThreadPanel } from './DeskThreadPanel';
 import { DriverRosterPanel } from './DriverRosterPanel';
-import { PresenterModeToggle } from './PresenterModeToggle';
-import { ShiftToggle } from './ShiftToggle';
-import { useDesk } from '../hooks/use-desk';
-import { usePresenterMode } from '../hooks/use-presenter-mode';
-import { hasConfiguredApiKey } from '../lib/swarm-client';
-import { UI_STRINGS } from '../strings';
 
 export function DeskView() {
   const desk = useDesk();
-  const presenter = usePresenterMode();
-  const onShift = desk.queue?.on_shift ?? [];
-  const firstOnShift = onShift[0];
-  const selected = desk.selectedItem;
-  const reassignTarget =
-    onShift.find((entry) => entry.id !== selected?.claimed_by) ?? firstOnShift;
-  const activeDispatcherName =
-    onShift.find((entry) => entry.active_call_id !== null)?.display_name ?? null;
-  const warmTransfer =
-    selected !== null && selected.severity === 'RED' && selected.claimed_by !== null;
-  const fields: LiveExtractedFields = {
-    ...EMPTY_LIVE_FIELDS,
-    issue: warmTransfer && selected !== null
-      ? (selected.summary ?? selected.reason)
-      : null,
-  };
 
   return (
-    <div
-      data-presenter={presenter.presenter ? 'true' : 'false'}
-      className="flex min-h-[calc(100vh-3.25rem)] flex-col"
-    >
-      <header className="flex flex-wrap items-center gap-3 border-b border-line bg-panel px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-ink">{UI_STRINGS.deskTitle}</h2>
-          <p className="truncate text-xs text-ink-muted">{UI_STRINGS.deskSubtitle}</p>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <PresenterModeToggle
-            enabled={presenter.presenter}
-            onChange={presenter.setPresenter}
-          />
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-slate-100">{UI_STRINGS.deskTitle}</h2>
+        <p className="text-sm text-slate-400">{UI_STRINGS.deskSubtitle}</p>
+      </div>
+
+      {desk.error && <p className="rounded border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-200">{desk.error}</p>}
+
+      <section className="rounded border border-slate-800 bg-slate-900/40 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">{UI_STRINGS.deskRoundTitle}</h3>
+            <p className="text-xs text-slate-400">
+              {desk.activeRound ? `${UI_STRINGS.deskRoundActive} (${desk.activeRound.targets.length} drivers)` : UI_STRINGS.deskRoundNone}
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => void desk.refresh()}
-            disabled={desk.loading || !desk.apiKeyReady}
-            className="rounded-sm border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-ink outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => { void desk.startRound(); }}
+            disabled={desk.busy}
+            className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
           >
-            {desk.loading ? UI_STRINGS.deskRefreshing : UI_STRINGS.deskRefresh}
+            {desk.busy ? UI_STRINGS.deskRoundStarting : UI_STRINGS.deskRoundStart}
           </button>
         </div>
-      </header>
+        {desk.activeRound && (
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {desk.activeRound.targets.map((t) => (
+              <li key={t.driver_id} className="rounded border border-slate-700 p-2 text-xs text-slate-300">
+                <div className="font-medium text-slate-100">{t.driver_name}</div>
+                <div>{t.call_status}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-      {hasConfiguredApiKey() ? null : (
-        <div className="border-b border-line bg-panel px-4 py-2">
-          <ApiKeyForm
-            apiKeyDraft={desk.apiKeyDraft}
-            apiKeyReady={desk.apiKeyReady}
-            onDraftChange={desk.onApiKeyDraftChange}
-            onSubmit={desk.onApiKeySubmit}
-          />
+      <section className="rounded border border-slate-800 bg-slate-900/40 p-4">
+        <h3 className="text-sm font-semibold text-slate-100">{UI_STRINGS.deskOnShiftTitle}</h3>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {desk.dispatchers.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              disabled={desk.busy}
+              onClick={() => { void desk.toggleShift(d.id, d.shift_state === 'ON_SHIFT' ? 'OFF_SHIFT' : 'ON_SHIFT'); }}
+              className={`rounded px-3 py-1.5 text-xs font-semibold ${d.shift_state === 'ON_SHIFT' ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-200'}`}
+            >
+              {d.display_name} ({d.shift_state ?? 'OFF'})
+            </button>
+          ))}
         </div>
-      )}
+        {!desk.onShiftDispatcher && <p className="mt-2 text-xs text-amber-300">{UI_STRINGS.deskNoDispatcher}</p>}
+      </section>
 
-      {desk.error !== null ? (
-        <p
-          role="status"
-          aria-live="assertive"
-          className="border-b border-danger/40 bg-danger/10 px-4 py-2 text-xs text-danger"
-        >
-          {desk.error}
-        </p>
-      ) : null}
-
-      {desk.apiKeyReady && desk.queue === null && !desk.loading ? (
-        <p
-          role="status"
-          aria-live="polite"
-          className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-xs text-warning"
-        >
-          {UI_STRINGS.deskOutage}
-        </p>
-      ) : null}
-
-      <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)_minmax(300px,360px)]">
-        <aside
-          aria-label={UI_STRINGS.deskSectionTitle}
-          className="flex flex-col border-line lg:overflow-y-auto lg:border-r"
-        >
-          <section className="border-b border-line p-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
-                {UI_STRINGS.deskSectionTitle}
-              </h3>
-              <ul
-                className="flex flex-wrap justify-end gap-1"
-                aria-label={UI_STRINGS.deskOnShiftTitle}
-              >
-                {onShift.map((dispatcher) => (
-                  <li
-                    key={dispatcher.id}
-                    className="rounded-xs border border-line px-1.5 py-0.5 text-2xs uppercase tracking-[0.05em] text-ink-muted"
-                  >
-                    {dispatcher.display_name}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="mt-2">
-              <DeskQueue
-                items={desk.queue?.items ?? []}
-                selectedId={desk.selectedItemId}
-                onSelect={desk.selectItem}
-              />
-            </div>
-          </section>
-          <section className="p-3">
-            <ShiftToggle
-              dispatchers={desk.dispatchers}
-              busy={desk.busy}
-              onToggle={desk.toggleShift}
-            />
-          </section>
-        </aside>
-
-        <main className="flex min-w-0 flex-col lg:overflow-y-auto">
-          <div className="p-3">
-            <DeskLiveCall
-              item={selected}
-              messages={desk.thread}
-              fields={fields}
-              warmTransfer={warmTransfer}
-            />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded border border-slate-800 bg-slate-900/40 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-100">{UI_STRINGS.deskSectionTitle}</h3>
+            {desk.loading && <span className="text-xs text-slate-400">Loading...</span>}
           </div>
-          <div className="border-t border-line p-3">
-            <DeskActiveCallCard
-              item={selected}
-              dispatcherName={activeDispatcherName}
-              busy={desk.busy}
-              error={desk.error}
-              onTakeOver={() => {
-                if (selected !== null && firstOnShift !== undefined) {
-                  void desk.takeItem(selected.id, firstOnShift.id);
-                }
-              }}
-              onReassign={() => {
-                if (selected !== null && reassignTarget !== undefined) {
-                  void desk.reassignItem(selected.id, reassignTarget.id);
-                }
-              }}
-              onCallback={() => {
-                if (selected !== null) {
-                  void desk.callbackItem(selected.id);
-                }
-              }}
-            />
-          </div>
-          <div className="flex-1 border-t border-line p-3">
-            <DeskThreadPanel
-              itemId={desk.selectedItemId}
-              messages={desk.thread}
-              onReply={desk.reply}
-              replying={desk.busy}
-              error={null}
-            />
-          </div>
-        </main>
+          <DeskQueue items={desk.queue?.items ?? []} selectedItemId={desk.selectedItemId} onSelect={desk.selectItem} />
+        </section>
 
-        <aside className="border-line lg:overflow-y-auto lg:border-l">
-          <div className="p-3">
-            <DriverRosterPanel
-              drivers={desk.drivers}
-              busy={desk.busy}
-              error={null}
-              onAdd={desk.addDriver}
-              onRemove={desk.removeDriver}
-            />
-          </div>
-        </aside>
+        <section className="rounded border border-slate-800 bg-slate-900/40 p-4">
+          <DeskThreadPanel
+            item={desk.selectedItem}
+            messages={desk.thread}
+            canJoin={desk.canJoinSelected}
+            canLeave={desk.canLeaveSelected}
+            joined={desk.joinedItemId === desk.selectedItem?.id}
+            busy={desk.busy || desk.joinBusy}
+            onJoin={() => { void desk.joinSelected(); }}
+            onLeave={() => { void desk.leaveSelected(); }}
+            onPostNote={desk.reply}
+          />
+        </section>
       </div>
+
+      <DriverRosterPanel
+        drivers={desk.drivers}
+        busy={desk.busy}
+        error={null}
+        onAdd={desk.addDriver}
+        onRemove={desk.removeDriver}
+      />
     </div>
   );
 }

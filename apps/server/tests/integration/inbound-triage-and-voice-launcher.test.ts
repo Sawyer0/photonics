@@ -8,11 +8,11 @@ import { CallCheckpointSchema } from '@swarm-voice/contracts';
 import { CheckpointRepo } from '../../src/infra/db/repositories/checkpoint.repo.js';
 import { CommandInboxRepo } from '../../src/infra/db/repositories/command-inbox.repo.js';
 import { CampaignRepo } from '../../src/infra/db/repositories/campaign.repo.js';
+import { UserEndpointRepo } from '../../src/infra/db/repositories/user-endpoint.repo.js';
 import { HitlRepo } from '../../src/infra/db/repositories/hitl.repo.js';
 import { HitlDialRepo } from '../../src/infra/db/repositories/hitl-dial.repo.js';
 import { OutboxRepo } from '../../src/infra/db/repositories/outbox.repo.js';
 import { RoutingRepo } from '../../src/infra/db/repositories/routing.repo.js';
-import { UserEndpointRepo } from '../../src/infra/db/repositories/user-endpoint.repo.js';
 import { SuppressionRepo } from '../../src/infra/db/repositories/suppression.repo.js';
 import { TimerRepo } from '../../src/infra/db/repositories/timer.repo.js';
 import type {
@@ -182,7 +182,7 @@ function makeCoordinatorPort(blackboard: SharedBlackboard): {
     releaseCommitLock: async () => ({ released: false, blackboard }),
     enterRemoteHold: async () => ({ blackboard }),
     resumeRemoteHold: async () => ({ blackboard }),
-    escalateToUser: async () => 'DIALING',
+    escalateToUser: async () => 'DISPATCHER_AVAILABLE',
     scheduleCallback: async () => {},
     endCall: async () => {},
   };

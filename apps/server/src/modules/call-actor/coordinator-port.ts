@@ -54,7 +54,12 @@ export interface CoordinatorPort {
     readonly targetCallId: string;
     readonly missingFactKeys: readonly string[];
     readonly reason: string;
-  }): Promise<'DIALING' | 'BUSY_SMS_FALLBACK' | 'PAGED_NO_DISPATCHER'>;
+  }): Promise<
+    | 'DISPATCHER_AVAILABLE'
+    | 'DISPATCHER_BUSY'
+    | 'NO_DISPATCHER_ON_SHIFT'
+    | 'ESCALATION_FAILED'
+  >;
   /** Holds the driver leg after the AI transfer announcement completes. */
   holdForTransfer?(input: {
     readonly campaignId: string;

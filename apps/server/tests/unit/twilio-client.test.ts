@@ -32,29 +32,33 @@ describe('TwilioClient', () => {
 
     const sdkClient: TwilioSdkClient = {
       calls: callsFn,
-      conferences: (_sidOrName: string) => ({
-        participants: Object.assign(
-          (callSid: string) => ({
-            update: async (params: Record<string, unknown>): Promise<unknown> => {
-              participantUpdates.push({ callSid, ...params });
-              return {};
+      conferences: Object.assign(
+        (_sidOrName: string) => ({
+          update: async (_params: { readonly status: 'completed' }): Promise<unknown> => ({}),
+          participants: Object.assign(
+            (callSid: string) => ({
+              update: async (params: Record<string, unknown>): Promise<unknown> => {
+                participantUpdates.push({ callSid, ...params });
+                return {};
+              },
+              remove: async (): Promise<unknown> => {
+                removedParticipants.push(callSid);
+                return {};
+              },
+            }),
+            {
+              create: async (
+                params: Record<string, unknown>,
+              ): Promise<{ readonly callSid: string }> => {
+                participantsCreated.push(params);
+                return { callSid: 'CA_PARTICIPANT' };
+              },
+              list: async () => [],
             },
-            remove: async (): Promise<unknown> => {
-              removedParticipants.push(callSid);
-              return {};
-            },
-          }),
-          {
-            create: async (
-              params: Record<string, unknown>,
-            ): Promise<{ readonly callSid: string }> => {
-              participantsCreated.push(params);
-              return { callSid: 'CA_PARTICIPANT' };
-            },
-            list: async () => [],
-          },
-        ),
-      }),
+          ),
+        }),
+        { list: async () => [] },
+      ),
       messages: {
         create: async (params: Record<string, unknown>): Promise<{ readonly sid: string }> => {
           smsSent.push(params);
@@ -145,12 +149,16 @@ describe('TwilioClient', () => {
           create: async () => ({ sid: 'CA_1' }),
         },
       ),
-      conferences: () => ({
-        participants: Object.assign(
-          () => ({ update: async () => ({}), remove: async () => ({}) }),
-          { create: async () => ({ callSid: 'CA_1' }), list: async () => [] },
-        ),
-      }),
+      conferences: Object.assign(
+        () => ({
+          update: async () => ({}),
+          participants: Object.assign(
+            () => ({ update: async () => ({}), remove: async () => ({}) }),
+            { create: async () => ({ callSid: 'CA_1' }), list: async () => [] },
+          ),
+        }),
+        { list: async () => [] },
+      ),
       messages: {
         create: async () => {
           attempts += 1;

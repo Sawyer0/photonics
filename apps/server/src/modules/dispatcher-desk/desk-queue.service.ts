@@ -129,7 +129,6 @@ export class DeskQueueService {
           arrived_at: row.arrived_at,
           claimed_by: row.claimed_by,
           claimed_at: row.claimed_at,
-          timeout_count: row.timeout_count,
           wait_seconds: Math.max(
             0,
             Math.floor((nowMs - arrivalMs(row.arrived_at)) / 1000),
@@ -152,7 +151,7 @@ export class DeskQueueService {
     return releaseQueueTake(this.deps, itemId);
   }
 
-  /** The open item for a driver call, used when a handoff is answered. */
+  /** The open item for a driver call. */
   public async findOpenByCallId(callId: string): Promise<QueueRecord | null> {
     return this.deps.db.transaction((tx) =>
       this.deps.queueRepo.findLatestOpenByCallId(tx, callId),

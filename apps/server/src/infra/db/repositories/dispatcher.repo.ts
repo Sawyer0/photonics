@@ -15,8 +15,6 @@ export interface UpsertDispatcherParams {
   readonly userKey: string;
   readonly displayName: string;
   readonly laneSet: readonly string[];
-  readonly deskEndpointId: string;
-  readonly cellEndpointId: string | null;
   readonly nowIso: string;
 }
 
@@ -27,23 +25,18 @@ export class DispatcherRepo {
   ): Promise<void> {
     await tx.execute(
       `INSERT INTO dispatchers (
-         id, user_key, display_name, lane_set, desk_endpoint_id,
-         cell_endpoint_id, active_call_id, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $7)
+         id, user_key, display_name, lane_set, active_call_id, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, NULL, $5, $5)
        ON CONFLICT (id) DO UPDATE SET
          user_key = excluded.user_key,
          display_name = excluded.display_name,
          lane_set = excluded.lane_set,
-         desk_endpoint_id = excluded.desk_endpoint_id,
-         cell_endpoint_id = excluded.cell_endpoint_id,
          updated_at = excluded.updated_at`,
       [
         params.id,
         params.userKey,
         params.displayName,
         JSON.stringify(params.laneSet),
-        params.deskEndpointId,
-        params.cellEndpointId,
         params.nowIso,
       ],
     );

@@ -7,7 +7,6 @@ const DeskMessageRowSchema = z.object({
   queue_item_id: z.string(),
   author: DeskMessageAuthorSchema,
   body: z.string(),
-  relay_outcome: z.string().nullable(),
   created_at: z.string(),
 });
 
@@ -16,7 +15,6 @@ export interface DeskMessageRecord {
   readonly queue_item_id: string;
   readonly author: "AGENT" | "DISPATCHER";
   readonly body: string;
-  readonly relay_outcome: string | null;
   readonly created_at: string;
 }
 
@@ -38,8 +36,8 @@ export class DeskMessageRepo {
   ): Promise<void> {
     await tx.execute(
       `INSERT INTO desk_messages (
-         id, queue_item_id, author, body, relay_outcome, created_at
-       ) VALUES ($1, $2, $3, $4, NULL, $5)`,
+         id, queue_item_id, author, body, created_at
+       ) VALUES ($1, $2, $3, $4, $5)`,
       [
         params.id,
         params.queueItemId,
@@ -61,18 +59,5 @@ export class DeskMessageRepo {
       [queueItemId],
     );
     return rows.map(toMessage);
-  }
-
-  /** Records what happened when a dispatcher ruling was relayed to the driver. */
-  public async setRelayOutcome(
-    tx: DbTransaction,
-    params: { readonly messageId: string; readonly outcome: string },
-  ): Promise<boolean> {
-    const result = await tx.execute(
-      `UPDATE desk_messages SET relay_outcome = $1
-       WHERE id = $2 AND relay_outcome IS NULL`,
-      [params.outcome, params.messageId],
-    );
-    return result.rowCount === 1;
   }
 }

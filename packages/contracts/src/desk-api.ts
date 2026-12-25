@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  CheckinRoundSchema,
   DeskMessageAuthorSchema,
   DeskMessageSchema,
   DispatcherSchema,
@@ -7,6 +8,7 @@ import {
   DriverSchema,
   EscalationQueueItemSchema,
 } from "./desk.js";
+import { FreightMilestoneSchema } from "./freight.js";
 
 export const ActiveDeskCallSchema = z.object({
   dispatcher_id: z.string().min(1),
@@ -21,38 +23,29 @@ export const DeskQueueResponseSchema = z.object({
 });
 export type DeskQueueResponse = z.infer<typeof DeskQueueResponseSchema>;
 
-export const TakeQueueItemRequestSchema = z.object({
+export const JoinQueueItemRequestSchema = z.object({
   dispatcher_id: z.string().min(1),
 });
-export type TakeQueueItemRequest = z.infer<typeof TakeQueueItemRequestSchema>;
+export type JoinQueueItemRequest = z.infer<typeof JoinQueueItemRequestSchema>;
 
-export const TakeQueueItemResponseSchema = z.object({
+export const JoinQueueItemResponseSchema = z.object({
+  item: EscalationQueueItemSchema,
+  dispatcher: DispatcherSchema,
+  token: z.string().min(1),
+  identity: z.string().min(1),
+});
+export type JoinQueueItemResponse = z.infer<typeof JoinQueueItemResponseSchema>;
+
+export const LeaveQueueItemRequestSchema = z.object({
+  dispatcher_id: z.string().min(1),
+});
+export type LeaveQueueItemRequest = z.infer<typeof LeaveQueueItemRequestSchema>;
+
+export const LeaveQueueItemResponseSchema = z.object({
   item: EscalationQueueItemSchema,
   dispatcher: DispatcherSchema,
 });
-export type TakeQueueItemResponse = z.infer<typeof TakeQueueItemResponseSchema>;
-
-export const ReassignQueueItemRequestSchema = z.object({
-  dispatcher_id: z.string().min(1).optional(),
-  lane: z.string().min(1).optional(),
-});
-export type ReassignQueueItemRequest = z.infer<typeof ReassignQueueItemRequestSchema>;
-
-export const ReassignQueueItemResponseSchema = z.object({
-  item: EscalationQueueItemSchema,
-  dispatcher: DispatcherSchema.nullable(),
-});
-export type ReassignQueueItemResponse = z.infer<typeof ReassignQueueItemResponseSchema>;
-
-export const CallbackQueueItemRequestSchema = z.object({
-  fire_at: z.string().datetime({ offset: true }).optional(),
-});
-export type CallbackQueueItemRequest = z.infer<typeof CallbackQueueItemRequestSchema>;
-
-export const CallbackQueueItemResponseSchema = z.object({
-  item: EscalationQueueItemSchema,
-});
-export type CallbackQueueItemResponse = z.infer<typeof CallbackQueueItemResponseSchema>;
+export type LeaveQueueItemResponse = z.infer<typeof LeaveQueueItemResponseSchema>;
 
 export const PostDeskMessageRequestSchema = z.object({
   author: DeskMessageAuthorSchema,
@@ -92,6 +85,21 @@ export type ShiftToggleRequest = z.infer<typeof ShiftToggleRequestSchema>;
 
 export const ShiftToggleResponseSchema = z.object({
   dispatcher: DispatcherSchema,
-  retargeted_items: z.number().int().nonnegative(),
 });
 export type ShiftToggleResponse = z.infer<typeof ShiftToggleResponseSchema>;
+
+export const ActiveCheckinRoundResponseSchema = z.object({
+  round: CheckinRoundSchema.nullable(),
+});
+export type ActiveCheckinRoundResponse = z.infer<typeof ActiveCheckinRoundResponseSchema>;
+
+export const StartCheckinRoundRequestSchema = z.object({
+  milestone: FreightMilestoneSchema.default("in_transit"),
+});
+export type StartCheckinRoundRequest = z.infer<typeof StartCheckinRoundRequestSchema>;
+
+export const StartCheckinRoundResponseSchema = z.object({
+  round: CheckinRoundSchema,
+  already_active: z.boolean(),
+});
+export type StartCheckinRoundResponse = z.infer<typeof StartCheckinRoundResponseSchema>;

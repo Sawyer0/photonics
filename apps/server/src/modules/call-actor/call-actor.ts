@@ -5,6 +5,7 @@ import {
 import { AssistantTurnRunner } from './assistant-turn-runner.js';
 import { CallToolFlow } from './call-tool-flow.js';
 import { FreightCallFlow } from './freight-call-flow.js';
+import { NoteTakerFlow, type NoteTakerBinding } from './note-taker-flow.js';
 import { classifyOpener, type OpenerCategory } from './opener-classifier.js';
 import {
   assemblePrompt, buildRollingContext, type LocalTurn,
@@ -40,6 +41,7 @@ export class CallActor {
   private blackboard: SharedBlackboard;
   private openerCategory: OpenerCategory | undefined;
   private resumeSummary: string | undefined;
+  private noteTaker: NoteTakerFlow | undefined;
   private closed = false;
 
   public constructor(options: CallActorOptions) {
@@ -122,6 +124,27 @@ export class CallActor {
   public seedResumeSummary(summary: string): void { this.resumeSummary = summary; }
   public isOnRemoteHold(): boolean { return this.remoteHold.isOnRemoteHold(); }
   public getHoldUtterances(): readonly string[] { return this.remoteHold.getHoldUtterances(); }
+  public isNoteTaker(): boolean { return this.noteTaker !== undefined; }
+
+  public async stopNoteTaker(): Promise<void> {
+    await this.noteTaker?.stop();
+  }
+
+  public enterNoteTakerMode(binding: NoteTakerBinding): void {
+    if (this.noteTaker !== undefined) {
+      return;
+    }
+    this.assistantTurn.abort();
+    this.watchdog.cancel();
+    this.noteTaker = new NoteTakerFlow({
+      llm: this.options.llm,
+      clock: this.options.clock,
+      logger: this.options.logger,
+      campaignId: this.options.campaignId,
+      targetCallId: this.options.targetCallId,
+      binding,
+    });
+  }
 
   public onAmdHumanDetected(): void { this.sessionFlow.onAmdHumanDetected(); }
 
@@ -133,6 +156,11 @@ export class CallActor {
     this.toolFlow.tick();
     this.freightFlow?.tick(this.options.clock.nowMs());
     this.sessionFlow.tickDisclosure(this.options.clock.nowMs());
+    if (this.noteTaker !== undefined || this.freightFlow?.isLatched()) {
+      this.watchdog.cancel();
+      this.noteTaker?.flushIfDue(this.options.clock.nowMs());
+      return;
+    }
     const action = this.watchdog.tick();
     if (action === 'PROMPT_CHECK_IN') {
       void this.options.session.speak({
@@ -157,6 +185,9 @@ export class CallActor {
     session.onInterrupt((heard) => { this.handleInterrupt(heard); });
     session.onDtmf(() => { this.watchdog.cancel(); });
     session.onSpeakerEvent((event) => {
+      if (this.noteTaker !== undefined || this.freightFlow?.isLatched()) {
+        return;
+      }
       this.sessionFlow.handleSpeakerEvent(event.event, event.speaker, event.status);
     });
     session.onTokensPlayed(() => { this.freightFlow?.handleTokensPlayed(); });
@@ -186,6 +217,10 @@ export class CallActor {
   }
 
   private async handlePrompt(voicePrompt: string): Promise<void> {
+    if (this.noteTaker !== undefined) {
+      this.noteTaker.addUtterance(voicePrompt);
+      return;
+    }
     const holdPhrase = isRemoteHoldPhrase(voicePrompt);
     if (this.remoteHold.isOnRemoteHold() || holdPhrase) {
       await this.remoteHold.handlePrompt(voicePrompt, holdPhrase);
@@ -218,6 +253,9 @@ export class CallActor {
   }
 
   private handleInterrupt(utteranceUntilInterrupt: string): void {
+    if (this.noteTaker !== undefined) {
+      return;
+    }
     this.watchdog.cancel();
     this.assistantTurn.truncate(utteranceUntilInterrupt);
   }

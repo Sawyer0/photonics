@@ -39,7 +39,7 @@ function makeLlm(chunks: readonly string[]): LlmGateway {
   };
 }
 
-function makeCoordinator(outcome: 'DIALING' | 'BUSY_SMS_FALLBACK'): CoordinatorPort {
+function makeCoordinator(outcome: 'DISPATCHER_AVAILABLE' | 'DISPATCHER_BUSY'): CoordinatorPort {
   return {
     async reportFact() { return { blackboard: makeBlackboard() }; },
     async requestCommitLock() { return { granted: false, blackboard: makeBlackboard() }; },
@@ -72,7 +72,7 @@ function makeActor(
     clock,
     llm: makeLlm(options.chunks ?? []),
     logger: createLogger('silent'),
-    coordinator: makeCoordinator('BUSY_SMS_FALLBACK'),
+    coordinator: makeCoordinator('DISPATCHER_BUSY'),
     session,
     silenceTimeoutMs: 5000,
     ...(options.freight === true ? { enableFreightExceptionGate: true } : {}),
@@ -156,7 +156,14 @@ describe('VoiceSession contract', () => {
 
     await session.emitUtterance('I have a breakdown');
     session.emitTokensPlayed();
-    expect(session.frames[session.frames.length - 1]).toEqual({ type: 'end' });
+    expect(session.frames).toContainEqual({
+      type: 'text',
+      token: 'The dispatcher is on another line and will join when free. Please hold.',
+      last: true,
+      interruptible: false,
+      preemptible: false,
+    });
+    expect(session.frames.some((f) => f.type === 'end')).toBe(false);
 
     const frameCount = session.frames.length;
     session.emitSpeakerEvent({ event: 'agentSpeechEnd' });

@@ -18,8 +18,6 @@ const QueueRowSchema = z.object({
   arrived_at: z.string(),
   claimed_by: z.string().nullable(),
   claimed_at: z.string().nullable(),
-  target_dispatcher_id: z.string().nullable(),
-  timeout_count: z.coerce.number().int().nonnegative(),
   closed_at: z.string().nullable(),
   handled_seconds: z.coerce.number().int().nonnegative().nullable(),
   created_at: z.string(),
@@ -39,8 +37,6 @@ export interface QueueRecord {
   readonly arrived_at: string;
   readonly claimed_by: string | null;
   readonly claimed_at: string | null;
-  readonly target_dispatcher_id: string | null;
-  readonly timeout_count: number;
   readonly closed_at: string | null;
   readonly handled_seconds: number | null;
   readonly created_at: string;
@@ -76,11 +72,10 @@ export class EscalationQueueRepo {
     const result = await tx.execute(
       `INSERT INTO escalation_queue (
          id, call_id, load_id, driver_id, reason, summary, severity, state,
-         arrived_at, claimed_by, claimed_at, timeout_count, closed_at,
-         handled_seconds, created_at, updated_at, campaign_id,
-         target_dispatcher_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'QUEUED', $8, NULL, NULL, 0, NULL,
-         NULL, $9, $9, $10, NULL)
+         arrived_at, claimed_by, claimed_at, closed_at,
+         handled_seconds, created_at, updated_at, campaign_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'QUEUED', $8, NULL, NULL, NULL,
+         NULL, $9, $9, $10)
        ON CONFLICT (id) DO NOTHING`,
       [
         params.id,
@@ -139,20 +134,6 @@ export class EscalationQueueRepo {
     return row === undefined ? null : toQueueRecord(row);
   }
 
-  /** A dial that never reached a dispatcher still earns a timeout mark. */
-  public async markQueuedTimeout(
-    tx: DbTransaction,
-    params: { readonly itemId: string; readonly nowIso: string },
-  ): Promise<boolean> {
-    const result = await tx.execute(
-      `UPDATE escalation_queue
-       SET timeout_count = timeout_count + 1, updated_at = $1
-       WHERE id = $2 AND state = 'QUEUED'`,
-      [params.nowIso, params.itemId],
-    );
-    return result.rowCount === 1;
-  }
-
   /** Exactly one claimer wins; a claimed item is no longer claimable. */
   public async claim(
     tx: DbTransaction,
@@ -164,15 +145,14 @@ export class EscalationQueueRepo {
   ): Promise<boolean> {
     const result = await tx.execute(
       `UPDATE escalation_queue
-       SET state = 'CLAIMED', claimed_by = $1, claimed_at = $2,
-           target_dispatcher_id = $1, updated_at = $2
+       SET state = 'CLAIMED', claimed_by = $1, claimed_at = $2, updated_at = $2
        WHERE id = $3 AND state = 'QUEUED'`,
       [params.dispatcherId, params.nowIso, params.itemId],
     );
     return result.rowCount === 1;
   }
 
-  /** Puts a claim back without touching its arrival time or timeout mark. */
+  /** Puts a claim back without touching its arrival time. */
   public async release(
     tx: DbTransaction,
     params: {
@@ -183,26 +163,9 @@ export class EscalationQueueRepo {
   ): Promise<boolean> {
     const result = await tx.execute(
       `UPDATE escalation_queue
-       SET state = 'QUEUED', claimed_by = NULL, claimed_at = NULL,
-           target_dispatcher_id = NULL, updated_at = $1
+       SET state = 'QUEUED', claimed_by = NULL, claimed_at = NULL, updated_at = $1
        WHERE id = $2 AND state = 'CLAIMED' AND claimed_by = $3`,
       [params.nowIso, params.itemId, params.dispatcherId],
-    );
-    return result.rowCount === 1;
-  }
-
-  /** An unanswered dial returns to QUEUED, keeps arrived_at, marks the timeout. */
-  public async timeoutRequeue(
-    tx: DbTransaction,
-    params: { readonly itemId: string; readonly nowIso: string },
-  ): Promise<boolean> {
-    const result = await tx.execute(
-      `UPDATE escalation_queue
-       SET state = 'QUEUED', claimed_by = NULL, claimed_at = NULL,
-           target_dispatcher_id = NULL,
-           timeout_count = timeout_count + 1, updated_at = $1
-       WHERE id = $2 AND state = 'CLAIMED'`,
-      [params.nowIso, params.itemId],
     );
     return result.rowCount === 1;
   }
@@ -245,28 +208,9 @@ export class EscalationQueueRepo {
   ): Promise<number> {
     const result = await tx.execute(
       `UPDATE escalation_queue
-       SET state = 'QUEUED', claimed_by = NULL, claimed_at = NULL,
-           target_dispatcher_id = NULL, updated_at = $1
+       SET state = 'QUEUED', claimed_by = NULL, claimed_at = NULL, updated_at = $1
        WHERE state = 'CLAIMED' AND claimed_at <= $2`,
       [params.nowIso, params.claimedBeforeIso],
-    );
-    return result.rowCount;
-  }
-
-  /**
-   * Aims every open item at a dispatcher and returns the number that actually
-   * changed. Selective re-targeting later would still report the true count.
-   */
-  public async retargetOpenItems(
-    tx: DbTransaction,
-    params: { readonly dispatcherId: string; readonly nowIso: string },
-  ): Promise<number> {
-    const result = await tx.execute(
-      `UPDATE escalation_queue
-       SET target_dispatcher_id = $1, updated_at = $2
-       WHERE state <> 'CLOSED'
-         AND (target_dispatcher_id IS NULL OR target_dispatcher_id <> $1)`,
-      [params.dispatcherId, params.nowIso],
     );
     return result.rowCount;
   }

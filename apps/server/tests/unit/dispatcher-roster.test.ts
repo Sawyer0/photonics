@@ -23,18 +23,19 @@ async function seedEndpoint(db: SqliteClient, id: string): Promise<void> {
 }
 
 describe("dispatcher roster migrations", () => {
-  it("rejects a dispatcher that references a missing endpoint", async () => {
+  it("stores a dispatcher without endpoint fields", async () => {
     const db = await setup();
+    const repo = new DispatcherRepo();
     try {
-      await expect(
-        db.execute(
-          `INSERT INTO dispatchers (
-             id, user_key, display_name, lane_set, desk_endpoint_id,
-             cell_endpoint_id, active_call_id, created_at, updated_at
-           ) VALUES ('dsp_1', 'u1', 'Dana', '[]', 'ue_missing', NULL, NULL, $1, $1)`,
-          [NOW],
-        ),
-      ).rejects.toThrow();
+      await repo.upsert(db, {
+        id: "dsp_1",
+        userKey: "u1",
+        displayName: "Dana Reed",
+        laneSet: ["Northeast"],
+        nowIso: NOW,
+      });
+      const row = await repo.findById(db, "dsp_1");
+      expect(row?.display_name).toBe("Dana Reed");
     } finally {
       await db.close();
     }
@@ -80,9 +81,7 @@ describe("dispatcher roster migrations", () => {
         userKey: "u1",
         displayName: "Dana Reed",
         laneSet: ["Northeast"],
-        deskEndpointId: "ue_1",
-        cellEndpointId: null,
-        nowIso: NOW,
+          nowIso: NOW,
       });
       await repo.setShiftState(db, {
         dispatcherId: "dsp_1",
@@ -112,9 +111,8 @@ describe("dispatcher roster migrations", () => {
       await seedEndpoint(db, "ue_1");
       await db.execute(
         `INSERT INTO dispatchers (
-           id, user_key, display_name, lane_set, desk_endpoint_id,
-           cell_endpoint_id, active_call_id, created_at, updated_at
-         ) VALUES ('dsp_bad', 'u1', 'Bad', 'not-json', 'ue_1', NULL, NULL, $1, $1)`,
+           id, user_key, display_name, lane_set, active_call_id, created_at, updated_at
+         ) VALUES ('dsp_bad', 'u1', 'Bad', 'not-json', NULL, $1, $1)`,
         [NOW],
       );
       await expect(repo.findById(db, "dsp_bad")).rejects.toThrow();

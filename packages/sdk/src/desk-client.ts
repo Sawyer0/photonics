@@ -1,6 +1,5 @@
 import {
-  CallbackQueueItemRequestSchema,
-  CallbackQueueItemResponseSchema,
+  ActiveCheckinRoundResponseSchema,
   CreateDriverRequestSchema,
   DeskMessageSchema,
   DeskQueueResponseSchema,
@@ -8,15 +7,16 @@ import {
   DispatcherListResponseSchema,
   DriverRosterResponseSchema,
   DriverSchema,
+  JoinQueueItemRequestSchema,
+  JoinQueueItemResponseSchema,
+  LeaveQueueItemRequestSchema,
+  LeaveQueueItemResponseSchema,
   PostDeskMessageRequestSchema,
-  ReassignQueueItemRequestSchema,
-  ReassignQueueItemResponseSchema,
   ShiftToggleRequestSchema,
   ShiftToggleResponseSchema,
-  TakeQueueItemRequestSchema,
-  TakeQueueItemResponseSchema,
-  type CallbackQueueItemRequest,
-  type CallbackQueueItemResponse,
+  StartCheckinRoundRequestSchema,
+  StartCheckinRoundResponseSchema,
+  type ActiveCheckinRoundResponse,
   type CreateDriverRequest,
   type DeskMessage,
   type DeskQueueResponse,
@@ -24,51 +24,43 @@ import {
   type DispatcherListResponse,
   type Driver,
   type DriverRosterResponse,
+  type JoinQueueItemRequest,
+  type JoinQueueItemResponse,
+  type LeaveQueueItemRequest,
+  type LeaveQueueItemResponse,
   type PostDeskMessageRequest,
-  type ReassignQueueItemRequest,
-  type ReassignQueueItemResponse,
   type ShiftToggleRequest,
   type ShiftToggleResponse,
-  type TakeQueueItemRequest,
-  type TakeQueueItemResponse,
+  type StartCheckinRoundRequest,
+  type StartCheckinRoundResponse,
 } from '@swarm-voice/contracts';
 import { HttpClient } from './http-client.js';
 
-/** Desk, roster, thread, and shift calls. Composed into `SwarmClient`. */
+/** Desk, roster, thread, shift, and round calls. Composed into `SwarmClient`. */
 export class DeskClient extends HttpClient {
   async getDeskQueue(): Promise<DeskQueueResponse> {
     const data = await this.requestJson('GET', '/v1/desk/queue');
     return DeskQueueResponseSchema.parse(data);
   }
 
-  async takeDeskItem(
+  async joinDeskItem(
     itemId: string,
-    input: TakeQueueItemRequest,
-  ): Promise<TakeQueueItemResponse> {
-    const validated = TakeQueueItemRequestSchema.parse(input);
-    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/take`;
+    input: JoinQueueItemRequest,
+  ): Promise<JoinQueueItemResponse> {
+    const validated = JoinQueueItemRequestSchema.parse(input);
+    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/join`;
     const data = await this.requestJson('POST', path, validated);
-    return TakeQueueItemResponseSchema.parse(data);
+    return JoinQueueItemResponseSchema.parse(data);
   }
 
-  async reassignDeskItem(
+  async leaveDeskItem(
     itemId: string,
-    input: ReassignQueueItemRequest,
-  ): Promise<ReassignQueueItemResponse> {
-    const validated = ReassignQueueItemRequestSchema.parse(input);
-    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/reassign`;
+    input: LeaveQueueItemRequest,
+  ): Promise<LeaveQueueItemResponse> {
+    const validated = LeaveQueueItemRequestSchema.parse(input);
+    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/leave`;
     const data = await this.requestJson('POST', path, validated);
-    return ReassignQueueItemResponseSchema.parse(data);
-  }
-
-  async callbackDeskItem(
-    itemId: string,
-    input: CallbackQueueItemRequest,
-  ): Promise<CallbackQueueItemResponse> {
-    const validated = CallbackQueueItemRequestSchema.parse(input);
-    const path = `/v1/desk/queue/${encodeURIComponent(itemId)}/callback`;
-    const data = await this.requestJson('POST', path, validated);
-    return CallbackQueueItemResponseSchema.parse(data);
+    return LeaveQueueItemResponseSchema.parse(data);
   }
 
   async listDeskThread(itemId: string): Promise<DeskThreadResponse> {
@@ -116,5 +108,16 @@ export class DeskClient extends HttpClient {
     const path = `/v1/desk/dispatchers/${encodeURIComponent(dispatcherId)}/shift`;
     const data = await this.requestJson('POST', path, validated);
     return ShiftToggleResponseSchema.parse(data);
+  }
+
+  async getActiveRound(): Promise<ActiveCheckinRoundResponse> {
+    const data = await this.requestJson('GET', '/v1/desk/rounds/active');
+    return ActiveCheckinRoundResponseSchema.parse(data);
+  }
+
+  async startRound(input: StartCheckinRoundRequest = { milestone: 'in_transit' }): Promise<StartCheckinRoundResponse> {
+    const validated = StartCheckinRoundRequestSchema.parse(input);
+    const data = await this.requestJson('POST', '/v1/desk/rounds', validated);
+    return StartCheckinRoundResponseSchema.parse(data);
   }
 }

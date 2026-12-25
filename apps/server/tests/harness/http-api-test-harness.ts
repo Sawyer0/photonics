@@ -50,6 +50,7 @@ export async function setupServer(options: {
     TWILIO_AUTH_TOKEN: 'test-twilio-auth-token',
     TWILIO_FROM_NUMBER: '+15550000001',
     LLM_PROVIDER: 'mock',
+    DESK_API_AUTH_DISABLED: 'true',
     ...(options.env ?? {}),
   });
 
@@ -58,6 +59,14 @@ export async function setupServer(options: {
     id: 'appointment_booking',
     name: 'Appointment Booking',
     description: 'Book an appointment.',
+    compileGoal: () => ({ hard_constraints: [], ranking_rules: [] }),
+    evaluateCandidate: () => ({ eligible: true, score: 1, summary: '', failed_constraints: [] }),
+    selectBestCandidate: (_spec, candidates) => candidates[0] ?? null,
+  });
+  pluginRegistry.register({
+    id: 'freight-swarm',
+    name: 'Freight Swarm',
+    description: 'Freight check-in.',
     compileGoal: () => ({ hard_constraints: [], ranking_rules: [] }),
     evaluateCandidate: () => ({ eligible: true, score: 1, summary: '', failed_constraints: [] }),
     selectBestCandidate: (_spec, candidates) => candidates[0] ?? null,
@@ -80,7 +89,6 @@ export async function setupServer(options: {
     db: harness.db,
     clock: harness.clock,
     routingRepo: new RoutingRepo(),
-    userEndpointRepo: new UserEndpointRepo(),
     driverRepo: new DriverRepo(),
     coordinator: harness.coordinator,
     webhookIngestor,
@@ -105,6 +113,24 @@ export async function setupServer(options: {
       })
     : undefined;
 
+  const { DeskQueueService } = await import('../../src/modules/dispatcher-desk/desk-queue.service.js');
+  const { DeskThreadService } = await import('../../src/modules/dispatcher-desk/desk-thread.service.js');
+  const { DeskJoinService } = await import('../../src/modules/dispatcher-desk/desk-join.service.js');
+  const { CheckinRoundService } = await import('../../src/modules/dispatcher-desk/checkin-round.service.js');
+  const { DispatcherRepo: DeskDispatcherRepoCtor } = await import('../../src/infra/db/repositories/dispatcher.repo.js');
+  const { EscalationQueueRepo } = await import('../../src/infra/db/repositories/escalation-queue.repo.js');
+  const { DeskMessageRepo } = await import('../../src/infra/db/repositories/desk-message.repo.js');
+  const { CheckinRoundRepo } = await import('../../src/infra/db/repositories/checkin-round.repo.js');
+  const { CheckpointRepo } = await import('../../src/infra/db/repositories/checkpoint.repo.js');
+  const { ActorRegistry } = await import('../../src/modules/call-actor/actor-registry.js');
+  const deskDispatcherRepo = new DeskDispatcherRepoCtor();
+  const deskDriverRepo = new DriverRepo();
+  const deskQueueRepo = new EscalationQueueRepo();
+  const deskQueueService = new DeskQueueService({ db: harness.db, clock: harness.clock, queueRepo: deskQueueRepo, dispatcherRepo: deskDispatcherRepo, driverRepo: deskDriverRepo, logger: harness.logger });
+  const deskThreadService = new DeskThreadService({ db: harness.db, clock: harness.clock, queueRepo: deskQueueRepo, messageRepo: new DeskMessageRepo(), logger: harness.logger });
+  const deskJoinService = new DeskJoinService({ db: harness.db, clock: harness.clock, logger: harness.logger, queueService: deskQueueService, threadService: deskThreadService, queueRepo: deskQueueRepo, dispatcherRepo: deskDispatcherRepo, checkpointRepo: new CheckpointRepo(), actorRegistry: new ActorRegistry(), twilioGateway: harness.twilio });
+  const checkinRoundService = new CheckinRoundService({ db: harness.db, clock: harness.clock, roundRepo: new CheckinRoundRepo(), driverRepo: deskDriverRepo, coordinator: harness.coordinator, goalCompiler, policyGate, fromNumber: '+15550000001' });
+
   const app = await buildApp({
     config,
     clock: harness.clock,
@@ -118,6 +144,8 @@ export async function setupServer(options: {
     twilioGateway: harness.twilio,
     signatureVerifier,
     eventBus: harness.eventBus,
+    deskJoinService,
+    checkinRoundService,
     ...(options.voiceLaunchService !== undefined
       ? { voiceLaunchService: options.voiceLaunchService }
       : {}),

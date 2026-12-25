@@ -65,7 +65,7 @@ function makeMockCoordinator(initialVersion = 1): CoordinatorPort {
       return { confirmed: true, blackboard: makeBlackboard(version) };
     },
     async escalateToUser() {
-      return 'DIALING';
+      return 'DISPATCHER_AVAILABLE';
     },
     async scheduleCallback() {},
     async endCall() {},

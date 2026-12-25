@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { CallStatusSchema } from "./checkpoint.js";
+import { FreightMilestoneSchema } from "./freight.js";
 
 /** A phone number that has already been normalized to E.164. */
 export const E164PhoneSchema = z
@@ -25,8 +27,6 @@ export const DispatcherSchema = z.object({
   user_key: z.string().min(1),
   display_name: z.string().min(1),
   lane_set: z.array(z.string().min(1)),
-  desk_endpoint_id: z.string().min(1),
-  cell_endpoint_id: z.string().min(1).nullable(),
   active_call_id: z.string().min(1).nullable(),
   shift_state: DispatcherShiftStateSchema.nullable(),
 });
@@ -55,7 +55,6 @@ export const EscalationQueueItemSchema = z.object({
   arrived_at: z.string().datetime({ offset: true }),
   claimed_by: z.string().min(1).nullable(),
   claimed_at: z.string().datetime({ offset: true }).nullable(),
-  timeout_count: z.number().int().nonnegative(),
   wait_seconds: z.number().int().nonnegative(),
   position: z.number().int().positive().nullable(),
 });
@@ -66,7 +65,24 @@ export const DeskMessageSchema = z.object({
   queue_item_id: z.string().min(1),
   author: DeskMessageAuthorSchema,
   body: z.string().min(1).max(2000),
-  relay_outcome: z.string().min(1).nullable(),
   created_at: z.string().datetime({ offset: true }),
 });
 export type DeskMessage = z.infer<typeof DeskMessageSchema>;
+
+export const CheckinRoundTargetSchema = z.object({
+  driver_id: z.string().min(1),
+  driver_name: z.string().min(1),
+  phone_e164: E164PhoneSchema,
+  target_call_id: z.string().min(1),
+  call_status: CallStatusSchema,
+});
+export type CheckinRoundTarget = z.infer<typeof CheckinRoundTargetSchema>;
+
+export const CheckinRoundSchema = z.object({
+  id: z.string().min(1),
+  campaign_id: z.string().min(1),
+  milestone: FreightMilestoneSchema,
+  created_at: z.string().datetime({ offset: true }),
+  targets: z.array(CheckinRoundTargetSchema),
+});
+export type CheckinRound = z.infer<typeof CheckinRoundSchema>;

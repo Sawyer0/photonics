@@ -27,12 +27,13 @@ const DispatcherParamsSchema = z.object({ dispatcherId: z.string().min(1) });
 const DriverParamsSchema = z.object({ driverId: z.string().min(1) });
 
 export interface DeskRosterRoutesOptions {
-  readonly swarmApiKey: string;
   readonly db: DbClient;
   readonly clock: Clock;
   readonly dispatcherRepo: DispatcherRepo;
   readonly driverRepo: DriverRepo;
   readonly shiftService: DeskShiftService;
+  readonly swarmApiKey: string;
+  readonly deskAuthDisabled: boolean;
 }
 
 /** Driver roster and dispatcher shift surface for the desk. */
@@ -41,9 +42,13 @@ export function registerDeskRosterRoutes(
   options: DeskRosterRoutesOptions,
 ): void {
   const nowIso = (): string => options.clock.now().toISOString();
+  const requireDeskAuth = (authorizationHeader: string | undefined): void => {
+    if (options.deskAuthDisabled) return;
+    requireApiKeyAuth(authorizationHeader, options.swarmApiKey);
+  };
 
   app.get('/v1/desk/drivers', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    requireDeskAuth(request.headers.authorization);
     const drivers = await options.db.transaction((tx) =>
       options.driverRepo.listAll(tx),
     );
@@ -51,7 +56,7 @@ export function registerDeskRosterRoutes(
   });
 
   app.post('/v1/desk/drivers', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    requireDeskAuth(request.headers.authorization);
     const body = CreateDriverRequestSchema.parse(request.body);
     const normalized = normalizeEndpointAddress(body.phone);
     if (normalized === null || normalized.kind !== 'phone') {
@@ -84,7 +89,7 @@ export function registerDeskRosterRoutes(
   });
 
   app.delete('/v1/desk/drivers/:driverId', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    requireDeskAuth(request.headers.authorization);
     const { driverId } = DriverParamsSchema.parse(request.params);
     const removed = await options.db.transaction((tx) =>
       options.driverRepo.deleteById(tx, driverId),
@@ -96,7 +101,7 @@ export function registerDeskRosterRoutes(
   });
 
   app.get('/v1/desk/dispatchers', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    requireDeskAuth(request.headers.authorization);
     const current = nowIso();
     const dispatchers = await options.db.transaction(async (tx) => {
       const rows = await options.dispatcherRepo.listAll(tx);
@@ -115,13 +120,10 @@ export function registerDeskRosterRoutes(
   });
 
   app.post('/v1/desk/dispatchers/:dispatcherId/shift', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    requireDeskAuth(request.headers.authorization);
     const { dispatcherId } = DispatcherParamsSchema.parse(request.params);
     const body = ShiftToggleRequestSchema.parse(request.body);
-    const result = await options.shiftService.setShiftState(
-      dispatcherId,
-      body.state,
-    );
+    await options.shiftService.setShiftState(dispatcherId, body.state);
     const current = nowIso();
     const dispatcher = await options.db.transaction(async (tx) => {
       const row = await options.dispatcherRepo.findById(tx, dispatcherId);
@@ -140,9 +142,6 @@ export function registerDeskRosterRoutes(
         dispatcher_id: dispatcherId,
       });
     }
-    return reply.status(200).send({
-      dispatcher,
-      retargeted_items: result.retargetedItems,
-    });
+    return reply.status(200).send({ dispatcher });
   });
 }

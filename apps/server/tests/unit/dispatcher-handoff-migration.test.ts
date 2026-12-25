@@ -1,58 +1,37 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { runMigrations } from '../../src/infra/db/migrator.js';
 import { SqliteClient } from '../../src/infra/db/sqlite-client.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const migrationsDir = join(here, '../../src/infra/db/migrations');
-
-const INSERT_HANDOFF =
-  `INSERT INTO dispatcher_handoffs
-    (handoff_id, campaign_id, target_call_id, business_call_sid,
-     escalation_reason, mode, status, payload_json, attempt_count,
-     created_at, updated_at)
-   VALUES ('ho_1', 'cmp_1', 'cmp_1:t1', 'CA_1', 'breakdown', 'studio',
-           'PENDING', '{}', 1, '2026-12-12T12:00:00Z', '2026-12-12T12:00:00Z')`;
-
-describe('010_dispatcher_handoffs migration', () => {
-  it('creates the handoff attempt table on SQLite', async () => {
+describe('017_desk_join_cleanup migration', () => {
+  it('drops dispatcher handoff/endpoint columns and creates checkin_rounds on SQLite', async () => {
     const db = new SqliteClient(':memory:');
     await runMigrations(db);
     try {
-      const columns = await db.query<{ name: string; pk: number }>(
-        'PRAGMA table_info(dispatcher_handoffs)',
+      const handoff = await db.query<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='dispatcher_handoffs'",
       );
-      expect(columns.map((row) => row.name)).toEqual([
-        'handoff_id',
-        'campaign_id',
-        'target_call_id',
-        'business_call_sid',
-        'escalation_reason',
-        'mode',
-        'status',
-        'payload_json',
-        'attempt_count',
-        'created_at',
-        'updated_at',
-      ]);
-      expect(columns.find((row) => row.name === 'handoff_id')?.pk).toBe(1);
+      expect(handoff).toHaveLength(0);
 
-      await db.execute(INSERT_HANDOFF);
-      await expect(db.execute(INSERT_HANDOFF)).rejects.toThrow();
+      const dispatcherCols = await db.query<{ name: string }>('PRAGMA table_info(dispatchers)');
+      const names = dispatcherCols.map((r) => r.name);
+      expect(names).not.toContain('desk_endpoint_id');
+      expect(names).not.toContain('cell_endpoint_id');
+
+      const queueCols = await db.query<{ name: string }>('PRAGMA table_info(escalation_queue)');
+      const qNames = queueCols.map((r) => r.name);
+      expect(qNames.length).toBeGreaterThan(0);
+      expect(qNames).not.toContain('timeout_count');
+      expect(qNames).not.toContain('target_dispatcher_id');
+
+      const msgCols = await db.query<{ name: string }>('PRAGMA table_info(desk_messages)');
+      expect(msgCols.map((r) => r.name)).not.toContain('relay_outcome');
+
+      const rounds = await db.query<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='checkin_rounds'",
+      );
+      expect(rounds).toHaveLength(1);
     } finally {
       await db.close();
     }
-  });
-
-  it('has a matching PostgreSQL migration', () => {
-    const pgSql = readFileSync(
-      join(migrationsDir, 'postgres/010_dispatcher_handoffs.sql'),
-      'utf8',
-    );
-    expect(pgSql).toContain('dispatcher_handoffs');
-    expect(pgSql).toContain('handoff_id TEXT PRIMARY KEY');
-    expect(pgSql).toContain('status TEXT NOT NULL');
   });
 });

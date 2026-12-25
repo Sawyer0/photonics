@@ -146,7 +146,7 @@ describe("caller identity resolution", () => {
       const unknown = await findCallerVoiceRoutes({
         db,
         routingRepo: new RoutingRepo(),
-        userEndpointRepo: new UserEndpointRepo(),
+        userEndpointRepo: undefined,
         fromNumber: "sip:stranger@pbx.example.com",
         toNumber: TWILIO_NUMBER,
         nowIso: NOW_ISO,

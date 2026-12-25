@@ -47,7 +47,7 @@ function makeCoordinator(blackboard: SharedBlackboard): {
     async releaseCommitLock() { return { released: false, blackboard }; },
     async enterRemoteHold() { return { blackboard }; },
     async resumeRemoteHold() { return { blackboard }; },
-    async escalateToUser() { return 'DIALING'; },
+    async escalateToUser() { return 'DISPATCHER_AVAILABLE'; },
     async scheduleCallback() {},
     async endCall() {},
   };

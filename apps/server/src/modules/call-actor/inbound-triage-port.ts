@@ -108,4 +108,5 @@ export interface RebindableVoiceActor {
   tickTimers(): void;
   close(): void;
   onAmdHumanDetected(): void;
+  enterNoteTakerMode?(binding: { postNote(body: string): Promise<void> }): void;
 }

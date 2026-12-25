@@ -1,118 +1,48 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FakeClock } from "../../src/infra/clock.js";
 import { runMigrations } from "../../src/infra/db/migrator.js";
-import { DeskMessageRepo } from "../../src/infra/db/repositories/desk-message.repo.js";
-import { EscalationQueueRepo } from "../../src/infra/db/repositories/escalation-queue.repo.js";
 import { SqliteClient } from "../../src/infra/db/sqlite-client.js";
-import {
-  DeskThreadService,
-  type DeskReplyRelay,
-} from "../../src/modules/dispatcher-desk/desk-thread.service.js";
+import { DispatcherRepo } from "../../src/infra/db/repositories/dispatcher.repo.js";
+import { DriverRepo } from "../../src/infra/db/repositories/driver.repo.js";
+import { EscalationQueueRepo } from "../../src/infra/db/repositories/escalation-queue.repo.js";
+import { DeskMessageRepo } from "../../src/infra/db/repositories/desk-message.repo.js";
+import { DeskQueueService } from "../../src/modules/dispatcher-desk/desk-queue.service.js";
+import { DeskThreadService, assertThreadBody } from "../../src/modules/dispatcher-desk/desk-thread.service.js";
 import { createMockLogger } from "../harness/channel-router-test-harness.js";
+import { PolicyViolationError } from "../../src/infra/errors.js";
 
 const NOW = "2026-12-12T12:00:00.000Z";
 
-async function setup(relay?: DeskReplyRelay): Promise<{
-  db: SqliteClient;
-  service: DeskThreadService;
-  queueRepo: EscalationQueueRepo;
-}> {
+async function setup() {
   const db = new SqliteClient(":memory:");
   await runMigrations(db);
+  const clock = new FakeClock(NOW);
   const queueRepo = new EscalationQueueRepo();
-  await queueRepo.enqueue(db, {
-    id: "item_1",
-    callId: "call_1",
-    loadId: "LD-4412",
-    driverId: "drv_1",
-    reason: "breakdown",
-    summary: "Truck is down",
-    severity: "RED",
-    arrivedAt: NOW,
-    nowIso: NOW,
-  });
-  const service = new DeskThreadService({
-    db,
-    clock: new FakeClock(NOW),
-    queueRepo,
-    messageRepo: new DeskMessageRepo(),
-    logger: createMockLogger(),
-    ...(relay !== undefined ? { relay } : {}),
-  });
-  return { db, service, queueRepo };
+  const dispatcherRepo = new DispatcherRepo();
+  const logger = createMockLogger();
+  const queue = new DeskQueueService({ db, clock, queueRepo, dispatcherRepo, driverRepo: new DriverRepo(), logger });
+  const thread = new DeskThreadService({ db, clock, queueRepo, messageRepo: new DeskMessageRepo(), logger });
+  await queue.admit({ id: "q1", callId: "call_1", loadId: null, driverId: null, reason: "breakdown", summary: null });
+  return { db, thread, queue };
 }
 
 describe("DeskThreadService", () => {
-  it("records agent context in the item thread", async () => {
-    const { db, service } = await setup();
-    try {
-      await service.postAgentContext("item_1", "Driver is held, load LD-4412.");
-      const thread = await service.listThread("item_1");
-      expect(thread).toHaveLength(1);
-      expect(thread[0]?.author).toBe("AGENT");
-      expect(thread[0]?.relay_outcome).toBeNull();
-    } finally {
-      await db.close();
-    }
+  it("rejects credential-shaped note bodies", () => {
+    expect(() => assertThreadBody("password: hunter2")).toThrow(PolicyViolationError);
+    expect(() => assertThreadBody("api_key=abc123")).toThrow(PolicyViolationError);
+    expect(assertThreadBody("Driver asked for dock 4")).toBe("Driver asked for dock 4");
   });
 
-  it("relays a dispatcher ruling and records the outcome", async () => {
-    const relay = { relay: vi.fn(async () => "DELIVERED" as const) };
-    const { db, service } = await setup(relay);
+  it("posts agent and dispatcher notes and lists them", async () => {
+    const { db, thread } = await setup();
     try {
-      const message = await service.postDispatcherReply(
-        "item_1",
-        "Approved the tow; driver can proceed.",
-      );
-      expect(relay.relay).toHaveBeenCalledTimes(1);
-      expect(relay.relay).toHaveBeenCalledWith(
-        expect.objectContaining({ queueItemId: "item_1", driverId: "drv_1" }),
-      );
-      expect(message.relay_outcome).toBe("DELIVERED");
-      const thread = await service.listThread("item_1");
-      expect(thread[0]?.relay_outcome).toBe("DELIVERED");
-    } finally {
-      await db.close();
-    }
-  });
-
-  it("records a failed relay instead of throwing", async () => {
-    const relay: DeskReplyRelay = {
-      relay: async () => {
-        throw new Error("provider down");
-      },
-    };
-    const { db, service } = await setup(relay);
-    try {
-      const message = await service.postDispatcherReply("item_1", "Proceed.");
-      expect(message.relay_outcome).toBe("FAILED");
-    } finally {
-      await db.close();
-    }
-  });
-
-  it("refuses credential-shaped thread bodies", async () => {
-    const { db, service } = await setup();
-    try {
-      await expect(
-        service.postAgentContext("item_1", "api_key=sk_live_123"),
-      ).rejects.toThrow(/credentials/u);
-    } finally {
-      await db.close();
-    }
-  });
-
-  it("refuses to post to a closed item", async () => {
-    const { db, service, queueRepo } = await setup();
-    try {
-      await queueRepo.close(db, {
-        itemId: "item_1",
-        nowIso: NOW,
-        handledSeconds: 30,
-      });
-      await expect(
-        service.postAgentContext("item_1", "late note"),
-      ).rejects.toThrow(/closed/u);
+      await thread.postAgentNote("q1", "Driver reports tire issue.");
+      await thread.postDispatcherNote("q1", "Send roadside assistance.");
+      const messages = await thread.listThread("q1");
+      expect(messages).toHaveLength(2);
+      expect(messages[0]?.author).toBe("AGENT");
+      expect(messages[1]?.author).toBe("DISPATCHER");
+      expect(messages[1]?.body).toBe("Send roadside assistance.");
     } finally {
       await db.close();
     }

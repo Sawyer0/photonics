@@ -25,8 +25,6 @@ async function addDispatcher(
     userKey: id,
     displayName: id,
     laneSet: [],
-    deskEndpointId: `ue_${id}`,
-    cellEndpointId: null,
     nowIso: NOW,
   });
   await repo.setShiftState(db, {

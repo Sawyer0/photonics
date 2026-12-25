@@ -1,84 +1,39 @@
 import type { EscalationQueueItem } from '@swarm-voice/contracts';
-import { ListBox, ListBoxItem } from 'react-aria-components';
-import { formatDurationSeconds } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
-import { LoadStatusBadge, loadStatusFromSeverity } from './LoadStatusBadge';
 
-export interface DeskQueueProps {
+interface DeskQueueProps {
   readonly items: readonly EscalationQueueItem[];
-  readonly selectedId: string | null;
+  readonly selectedItemId: string | null;
   readonly onSelect: (itemId: string) => void;
 }
 
-function itemLabel(item: EscalationQueueItem): string {
-  return `${item.driver_name ?? item.call_id} ${item.severity}`;
+function severityClass(severity: EscalationQueueItem['severity']): string {
+  return severity === 'RED' ? 'border-red-500/60 bg-red-500/10' : 'border-amber-500/60 bg-amber-500/10';
 }
 
-/** Ranked queue as a single-select list, so keyboard and screen readers work. */
-export function DeskQueue({ items, selectedId, onSelect }: DeskQueueProps) {
+export function DeskQueue({ items, selectedItemId, onSelect }: DeskQueueProps) {
   if (items.length === 0) {
-    return (
-      <p className="py-2 text-sm text-ink-muted">
-        {UI_STRINGS.deskEmptyQueue}
-      </p>
-    );
+    return <p className="text-sm text-slate-400">{UI_STRINGS.deskEmptyQueue}</p>;
   }
   return (
-    <ListBox
-      aria-label={UI_STRINGS.deskSectionTitle}
-      selectionMode="single"
-      selectedKeys={selectedId === null ? [] : [selectedId]}
-      onSelectionChange={(keys) => {
-        for (const key of keys) {
-          if (typeof key === 'string') {
-            onSelect(key);
-            break;
-          }
-        }
-      }}
-      className="flex flex-col gap-2 outline-none"
-    >
+    <ul className="space-y-2">
       {items.map((item) => (
-        <ListBoxItem
-          key={item.id}
-          id={item.id}
-          textValue={itemLabel(item)}
-          className={({ isSelected, isFocusVisible }) =>
-            `group min-h-[var(--desk-row-min-h)] cursor-pointer rounded-sm border px-[var(--desk-row-px)] py-[var(--desk-row-py)] outline-none transition-colors duration-[120ms] ${
-              isSelected
-                ? 'border-accent bg-raised'
-                : 'border-line bg-panel hover:bg-raised'
-            } ${isFocusVisible ? 'ring-2 ring-accent ring-offset-2 ring-offset-canvas' : ''}`
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <LoadStatusBadge status={loadStatusFromSeverity(item.severity)} />
-            {item.position !== null ? (
-              <span className="text-2xs tabular-nums text-ink-muted">
-                {UI_STRINGS.deskPositionLabel(item.position)}
-              </span>
-            ) : null}
-            <span className="text-sm font-semibold text-ink">
-              {item.driver_name ?? item.call_id}
-            </span>
-            {item.load_id !== null ? (
-              <span className="text-xs text-ink-muted">{item.load_id}</span>
-            ) : null}
-            {item.timeout_count > 0 ? (
-              <span className="rounded-xs border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-[0.05em] text-warning">
-                {UI_STRINGS.deskTimeoutMark(item.timeout_count)}
-              </span>
-            ) : null}
-            <span className="ml-auto text-xs tabular-nums text-ink-muted">
-              {UI_STRINGS.deskWaitLabel}{' '}
-              {formatDurationSeconds(item.wait_seconds)}
-            </span>
-          </div>
-          <p className="mt-1 line-clamp-2 text-xs text-ink-muted">
-            {item.summary ?? item.reason}
-          </p>
-        </ListBoxItem>
+        <li key={item.id}>
+          <button
+            type="button"
+            onClick={() => onSelect(item.id)}
+            className={`w-full rounded border p-3 text-left ${severityClass(item.severity)} ${selectedItemId === item.id ? 'ring-1 ring-sky-400' : ''}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-200">{item.severity}</span>
+              <span className="text-xs text-slate-400">{item.state}</span>
+            </div>
+            <div className="mt-1 text-sm text-slate-100">{item.driver_name ?? item.load_id ?? item.call_id}</div>
+            <div className="mt-1 text-xs text-slate-300">{item.reason}</div>
+            <div className="mt-2 text-xs text-slate-400">{UI_STRINGS.deskWaitLabel}: {item.wait_seconds}s</div>
+          </button>
+        </li>
       ))}
-    </ListBox>
+    </ul>
   );
 }

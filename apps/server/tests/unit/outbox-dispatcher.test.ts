@@ -12,6 +12,8 @@ function createMockTwilioGateway(): TwilioGateway {
     attachAiParticipant: vi.fn().mockResolvedValue({ callSid: "CA_ai_1" }),
     dialUserHitl: vi.fn().mockResolvedValue({ callSid: "CA_hitl_1" }),
     setParticipantHold: vi.fn().mockResolvedValue(undefined),
+    setParticipantMuted: vi.fn().mockResolvedValue(undefined),
+    completeConference: vi.fn().mockResolvedValue(undefined),
     bridgeUserTakeover: vi.fn().mockResolvedValue({ participantCallSid: "CA_takeover_1" }),
     disconnectParticipant: vi.fn().mockResolvedValue(undefined),
     sendSms: vi.fn().mockResolvedValue(undefined),

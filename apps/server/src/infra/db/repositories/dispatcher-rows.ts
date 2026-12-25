@@ -9,8 +9,6 @@ const DispatcherRowSchema = z.object({
   user_key: z.string(),
   display_name: z.string(),
   lane_set: z.string(),
-  desk_endpoint_id: z.string(),
-  cell_endpoint_id: z.string().nullable(),
   active_call_id: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -23,8 +21,6 @@ export interface DispatcherRecord {
   readonly user_key: string;
   readonly display_name: string;
   readonly lane_set: readonly string[];
-  readonly desk_endpoint_id: string;
-  readonly cell_endpoint_id: string | null;
   readonly active_call_id: string | null;
   readonly created_at: string;
   readonly updated_at: string;

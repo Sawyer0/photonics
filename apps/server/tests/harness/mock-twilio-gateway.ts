@@ -13,6 +13,7 @@ import type {
   SendSmsOptions,
   SendSmsResult,
   SetParticipantHoldOptions,
+  SetParticipantMutedOptions,
   TwilioGateway,
 } from "../../src/infra/twilio/twilio-gateway.js";
 
@@ -36,6 +37,12 @@ export interface RecordedHoldChange {
   readonly hold: boolean;
 }
 
+export interface RecordedMuteChange {
+  readonly conferenceSid: string;
+  readonly callSid: string;
+  readonly muted: boolean;
+}
+
 export interface RecordedRedirect {
   readonly callSid: string;
   readonly twiml: string;
@@ -45,6 +52,8 @@ export class MockTwilioGateway implements TwilioGateway {
   public readonly outboundCalls: RecordedOutboundCall[] = [];
   public readonly sentSms: RecordedSms[] = [];
   public readonly holdChanges: RecordedHoldChange[] = [];
+  public readonly muteChanges: RecordedMuteChange[] = [];
+  public readonly completedConferences: string[] = [];
   public readonly cancelledCalls: string[] = [];
   public readonly redirectedCalls: RecordedRedirect[] = [];
   public readonly conferenceParticipants: ConferenceParticipant[] = [];
@@ -89,6 +98,18 @@ export class MockTwilioGateway implements TwilioGateway {
       callSid: options.callSid,
       hold: options.hold,
     });
+  }
+
+  public async setParticipantMuted(options: SetParticipantMutedOptions): Promise<void> {
+    this.muteChanges.push({
+      conferenceSid: options.conferenceSid,
+      callSid: options.callSid,
+      muted: options.muted,
+    });
+  }
+
+  public async completeConference(conferenceSid: string): Promise<void> {
+    this.completedConferences.push(conferenceSid);
   }
 
   public async bridgeUserTakeover(

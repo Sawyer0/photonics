@@ -84,7 +84,7 @@ function makeMockCoordinator(spies: Spies): CoordinatorPort {
       return { blackboard: makeBlackboard() };
     },
     async escalateToUser() {
-      return 'DIALING';
+      return 'DISPATCHER_AVAILABLE';
     },
     async scheduleCallback() {},
     async endCall() {},

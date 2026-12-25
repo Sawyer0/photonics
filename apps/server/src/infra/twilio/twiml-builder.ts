@@ -107,3 +107,16 @@ export function buildMediaStreamsTwiml(options: MediaStreamsTwimlOptions): strin
     '<Pause length="3600"/></Response>'
   );
 }
+
+export function buildDeskJoinConferenceTwiml(conferenceName: string): string {
+  const escapedName = escapeXml(conferenceName);
+  return (
+    '<Response><Dial>' +
+    `<Conference beep="false" endConferenceOnExit="true">${escapedName}</Conference>` +
+    '</Dial></Response>'
+  );
+}
+
+export function buildSayTwiml(text: string): string {
+  return `<Response><Say>${escapeXml(text)}</Say></Response>`;
+}

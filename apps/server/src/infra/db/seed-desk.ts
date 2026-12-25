@@ -1,11 +1,9 @@
-import type { EndpointKind } from "@swarm-voice/contracts";
 import { toUtcIso, type Clock } from "../clock.js";
-import type { DbClient, DbTransaction } from "./client.js";
+import type { DbClient } from "./client.js";
 import { DeskMessageRepo } from "./repositories/desk-message.repo.js";
 import { DispatcherRepo } from "./repositories/dispatcher.repo.js";
 import { DriverRepo } from "./repositories/driver.repo.js";
 import { EscalationQueueRepo } from "./repositories/escalation-queue.repo.js";
-import { UserEndpointRepo } from "./repositories/user-endpoint.repo.js";
 
 export interface SeedDeskResult {
   readonly dispatchers: number;
@@ -60,30 +58,6 @@ const SEED_HISTORY: readonly { readonly id: string; readonly handledSeconds: num
   { id: "q_hist_3", handledSeconds: 210 },
 ];
 
-async function ensureEndpoint(
-  tx: DbTransaction,
-  repo: UserEndpointRepo,
-  params: {
-    readonly id: string;
-    readonly userKey: string;
-    readonly kind: EndpointKind;
-    readonly address: string;
-    readonly nowIso: string;
-  },
-): Promise<string> {
-  const existing = await repo.findByAddress(tx, params.address);
-  if (existing !== null) {
-    return existing.id;
-  }
-  await repo.upsert(tx, {
-    id: params.id,
-    userKey: params.userKey,
-    kind: params.kind,
-    address: params.address,
-    createdAt: params.nowIso,
-  });
-  return params.id;
-}
 
 /**
  * Idempotent demo roster: endpoints first, then dispatchers that reference
@@ -97,35 +71,15 @@ export async function seedDesk(
   const dispatcherRepo = new DispatcherRepo();
   const driverRepo = new DriverRepo();
   const queueRepo = new EscalationQueueRepo();
-  const endpointRepo = new UserEndpointRepo();
   const messageRepo = new DeskMessageRepo();
 
   return db.transaction(async (tx) => {
     for (const dispatcher of SEED_DISPATCHERS) {
-      const deskEndpointId = await ensureEndpoint(tx, endpointRepo, {
-        id: dispatcher.desk.id,
-        userKey: dispatcher.userKey,
-        kind: dispatcher.desk.address.startsWith("sip:") ? "sip" : "phone",
-        address: dispatcher.desk.address,
-        nowIso,
-      });
-      const cellEndpointId =
-        dispatcher.cell === null
-          ? null
-          : await ensureEndpoint(tx, endpointRepo, {
-              id: dispatcher.cell.id,
-              userKey: dispatcher.userKey,
-              kind: "phone",
-              address: dispatcher.cell.address,
-              nowIso,
-            });
       await dispatcherRepo.upsert(tx, {
         id: dispatcher.id,
         userKey: dispatcher.userKey,
         displayName: dispatcher.displayName,
         laneSet: dispatcher.lanes,
-        deskEndpointId,
-        cellEndpointId,
         nowIso,
       });
       const current = await dispatcherRepo.findCurrentShift(

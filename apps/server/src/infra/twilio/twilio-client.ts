@@ -21,12 +21,17 @@ import type {
   SendSmsOptions,
   SendSmsResult,
   SetParticipantHoldOptions,
+  SetParticipantMutedOptions,
   TwilioGateway,
 } from './twilio-gateway.js';
 import { resolveUserDialTarget } from './user-dial-target.js';
 
 export interface TwilioSdkParticipantContext {
-  update(params: { readonly hold?: boolean; readonly holdUrl?: string }): Promise<unknown>;
+  update(params: {
+    readonly hold?: boolean;
+    readonly holdUrl?: string;
+    readonly muted?: boolean;
+  }): Promise<unknown>;
   remove(): Promise<unknown>;
 }
 
@@ -36,6 +41,7 @@ export interface TwilioSdkParticipantInstance {
 }
 
 export interface TwilioSdkConferenceContext {
+  update(params: { readonly status: 'completed' }): Promise<unknown>;
   participants: ((callSid: string) => TwilioSdkParticipantContext) & {
     create(params: {
       readonly from: string;
@@ -73,7 +79,12 @@ export interface TwilioSdkClient {
       readonly timeout?: number;
     }): Promise<{ readonly sid: string }>;
   };
-  conferences(conferenceSidOrName: string): TwilioSdkConferenceContext;
+  conferences: ((conferenceSidOrName: string) => TwilioSdkConferenceContext) & {
+    list(params: {
+      readonly friendlyName?: string;
+      readonly limit?: number;
+    }): Promise<readonly { readonly sid: string }[]>;
+  };
   messages: {
     create(params: {
       readonly to: string;
@@ -162,13 +173,41 @@ export class TwilioClient implements TwilioGateway {
 
   public async setParticipantHold(options: SetParticipantHoldOptions): Promise<void> {
     await this.runWithRetry('twilio.setParticipantHold', async () => {
+      const conferenceSid = await this.resolveConferenceSid(options.conferenceSid);
       await this.sdk
-        .conferences(options.conferenceSid)
+        .conferences(conferenceSid)
         .participants(options.callSid)
         .update({
           hold: options.hold,
           ...(options.holdUrl !== undefined ? { holdUrl: options.holdUrl } : {}),
         });
+    });
+  }
+
+  private async resolveConferenceSid(nameOrSid: string): Promise<string> {
+    if (/^CF[0-9a-fA-F]{32}$/u.test(nameOrSid)) {
+      return nameOrSid;
+    }
+    // Friendly name was stored historically; resolve to CF SID when possible.
+    const found = await this.sdk.conferences.list({ friendlyName: nameOrSid, limit: 1 });
+    const sid = found[0]?.sid;
+    return sid ?? nameOrSid;
+  }
+
+  public async setParticipantMuted(options: SetParticipantMutedOptions): Promise<void> {
+    await this.runWithRetry('twilio.setParticipantMuted', async () => {
+      const conferenceSid = await this.resolveConferenceSid(options.conferenceSid);
+      await this.sdk
+        .conferences(conferenceSid)
+        .participants(options.callSid)
+        .update({ muted: options.muted });
+    });
+  }
+
+  public async completeConference(conferenceSid: string): Promise<void> {
+    await this.runWithRetry('twilio.completeConference', async () => {
+      const resolved = await this.resolveConferenceSid(conferenceSid);
+      await this.sdk.conferences(resolved).update({ status: 'completed' });
     });
   }
 
@@ -251,8 +290,9 @@ export class TwilioClient implements TwilioGateway {
     options: ListParticipantsOptions,
   ): Promise<readonly ConferenceParticipant[]> {
     return this.runWithRetry('twilio.listConferenceParticipants', async () => {
+      const conferenceSid = await this.resolveConferenceSid(options.conferenceSid);
       const participants = await this.sdk
-        .conferences(options.conferenceSid)
+        .conferences(conferenceSid)
         .participants.list();
       return participants.map((participant) => ({
         callSid: participant.callSid,

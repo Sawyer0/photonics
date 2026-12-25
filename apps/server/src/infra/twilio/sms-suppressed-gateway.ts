@@ -15,6 +15,7 @@ import type {
   SendSmsOptions,
   SendSmsResult,
   SetParticipantHoldOptions,
+  SetParticipantMutedOptions,
   TwilioGateway,
 } from './twilio-gateway.js';
 
@@ -88,10 +89,18 @@ export class SmsSuppressedTwilioGateway implements TwilioGateway {
     return this.inner.mintVoiceToken(identity);
   }
 
+  public setParticipantMuted(options: SetParticipantMutedOptions): Promise<void> {
+    return this.inner.setParticipantMuted(options);
+  }
+
+  public completeConference(conferenceSid: string): Promise<void> {
+    return this.inner.completeConference(conferenceSid);
+  }
+
   public fetchCall(callSid: string): Promise<CallSnapshot> {
     if (this.inner.fetchCall === undefined) {
       throw new ConfigError(
-        'The configured Twilio gateway cannot reconcile calls before releasing a handoff claim',
+        'The configured Twilio gateway cannot reconcile calls before cleanup',
       );
     }
     return this.inner.fetchCall(callSid);

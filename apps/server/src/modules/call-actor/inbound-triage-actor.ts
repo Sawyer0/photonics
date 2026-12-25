@@ -89,6 +89,10 @@ export class InboundTriageActor {
   public onAmdHumanDetected(): void {
     this.delegated?.onAmdHumanDetected();
   }
+
+  public enterNoteTakerMode(binding: { postNote(body: string): Promise<void> }): void {
+    this.delegated?.enterNoteTakerMode?.(binding);
+  }
   public tickTimers(): void {
     if (this.delegated !== undefined) {
       this.delegated.tickTimers();

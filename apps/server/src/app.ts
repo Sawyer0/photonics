@@ -1,6 +1,8 @@
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
+import fs from 'node:fs';
+import path from 'node:path';
 import { ZodError } from 'zod';
 import { isMediaStreamsConfigured, type ServerConfig } from './config.js';
 import type { Clock } from './infra/clock.js';
@@ -19,7 +21,6 @@ import type { WebhookIngestor } from './modules/channel-router/webhook-ingestor.
 import type { EventBus } from './modules/coordinator/event-bus.js';
 import type { SwarmCoordinator } from './modules/coordinator/swarm-coordinator.js';
 import type { GoalCompilerService } from './modules/goal-compiler/goal-compiler.service.js';
-import type { DispatcherHandoff } from './modules/hitl-escalator/dispatcher-handoff.js';
 import type { HitlEscalatorService } from './modules/hitl-escalator/hitl-escalator.service.js';
 import type { PolicyGateService } from './modules/policy-gate/policy-gate.service.js';
 import { WsTicketStore } from './api/auth.js';
@@ -32,9 +33,11 @@ import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
 import { registerUserEndpointRoutes } from './api/http/user-endpoint.routes.js';
 import { registerDeskRoutes } from './api/http/desk.routes.js';
 import { registerDeskRosterRoutes } from './api/http/desk-roster.routes.js';
+import { registerDeskRoundsRoutes } from './api/http/desk-rounds.routes.js';
+import { registerTwimlDeskJoinRoutes } from './api/http/twiml-desk-join.routes.js';
 import { DeskMessageRepo } from './infra/db/repositories/desk-message.repo.js';
 import { EscalationQueueRepo } from './infra/db/repositories/escalation-queue.repo.js';
-import { DeskThreadService, type DeskReplyRelay } from './modules/dispatcher-desk/desk-thread.service.js';
+import { DeskThreadService } from './modules/dispatcher-desk/desk-thread.service.js';
 import { DeskQueueService } from './modules/dispatcher-desk/desk-queue.service.js';
 import { DeskShiftService } from './modules/dispatcher-desk/desk-shift.service.js';
 import { DispatcherRepo } from './infra/db/repositories/dispatcher.repo.js';
@@ -52,6 +55,8 @@ import type {
   InboundTriagePort,
 } from './modules/call-actor/inbound-triage-port.js';
 import type { VoiceLaunchService } from './modules/coordinator/voice-launch.js';
+import type { DeskJoinService } from './modules/dispatcher-desk/desk-join.service.js';
+import type { CheckinRoundService } from './modules/dispatcher-desk/checkin-round.service.js';
 
 export interface BuildAppOptions {
   readonly config: ServerConfig;
@@ -71,8 +76,6 @@ export interface BuildAppOptions {
   readonly rehydrationSource?: RelayRehydrationSource;
   readonly llm?: LlmGateway;
   readonly hitlEscalator?: HitlEscalatorService;
-  readonly dispatcherHandoff?: DispatcherHandoff;
-  readonly deskThreadRelay?: DeskReplyRelay;
   readonly disclosureText?: string;
   readonly createInboundTriagePort?: (params: {
     readonly callerNumber: string;
@@ -85,6 +88,46 @@ export interface BuildAppOptions {
   readonly ttsGateway?: TtsGateway;
   readonly vadMinSpeechMs?: number;
   readonly vadEndSilenceMs?: number;
+  readonly deskJoinService?: DeskJoinService;
+  readonly checkinRoundService?: CheckinRoundService;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.map': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
+
+function registerStaticWeb(app: FastifyInstance, distDir: string): void {
+  const indexPath = path.join(distDir, 'index.html');
+  if (!fs.existsSync(indexPath)) {
+    return;
+  }
+  app.get('/', async (_req, reply) => {
+    return reply.type('text/html; charset=utf-8').send(fs.readFileSync(indexPath));
+  });
+  app.get('/*', async (request, reply) => {
+    const reqPath = (request.params as { '*': string })['*'] ?? '';
+    if (reqPath.startsWith('v1/') || reqPath.startsWith('twiml/') || reqPath.startsWith('health')) {
+      return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+    }
+    const safe = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
+    const filePath = path.join(distDir, safe);
+    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      const ext = path.extname(filePath).toLowerCase();
+      return reply
+        .type(MIME_BY_EXT[ext] ?? 'application/octet-stream')
+        .send(fs.readFileSync(filePath));
+    }
+    return reply.type('text/html; charset=utf-8').send(fs.readFileSync(indexPath));
+  });
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -150,51 +193,41 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     clock: options.clock,
     userEndpointRepo: new UserEndpointRepo(),
   });
+
   const deskQueueRepo = new EscalationQueueRepo();
   const deskDispatcherRepo = new DispatcherRepo();
   const deskDriverRepo = new DriverRepo();
-  registerDeskRoutes(app, {
-    swarmApiKey: options.config.SWARM_API_KEY,
+  const deskQueueService = new DeskQueueService({
     db: options.db,
     clock: options.clock,
-    threadService: new DeskThreadService({
-      db: options.db,
-      clock: options.clock,
-      queueRepo: deskQueueRepo,
-      messageRepo: new DeskMessageRepo(),
-      logger: options.logger,
-      ...(options.deskThreadRelay !== undefined
-        ? { relay: options.deskThreadRelay }
-        : {}),
-    }),
-    queueService: new DeskQueueService({
-      db: options.db,
-      clock: options.clock,
-      queueRepo: deskQueueRepo,
-      dispatcherRepo: deskDispatcherRepo,
-      driverRepo: deskDriverRepo,
-      logger: options.logger,
-    }),
-    dispatcherRepo: deskDispatcherRepo,
     queueRepo: deskQueueRepo,
-    scheduleCallback: {
-      schedule: async (input) => {
-        await options.coordinator.scheduleCallback({
-          campaignId: input.campaignId,
-          targetCallId: input.targetCallId,
-          fireAtIso: input.fireAtIso,
-          resumeAnchor: {
-            turn_index: 0,
-            summary: input.reason,
-            captured_at: options.clock.now().toISOString(),
-          },
-          reason: input.reason,
-        });
-      },
-    },
+    dispatcherRepo: deskDispatcherRepo,
+    driverRepo: deskDriverRepo,
+    logger: options.logger,
   });
+  const deskThreadService = new DeskThreadService({
+    db: options.db,
+    clock: options.clock,
+    queueRepo: deskQueueRepo,
+    messageRepo: new DeskMessageRepo(),
+    logger: options.logger,
+  });
+
+  if (options.deskJoinService) {
+    registerDeskRoutes(app, {
+      db: options.db,
+      clock: options.clock,
+      threadService: deskThreadService,
+      queueService: deskQueueService,
+      dispatcherRepo: deskDispatcherRepo,
+      queueRepo: deskQueueRepo,
+      deskJoinService: options.deskJoinService,
+      swarmApiKey: options.config.SWARM_API_KEY,
+      deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,
+    });
+  }
+
   registerDeskRosterRoutes(app, {
-    swarmApiKey: options.config.SWARM_API_KEY,
     db: options.db,
     clock: options.clock,
     dispatcherRepo: deskDispatcherRepo,
@@ -204,10 +237,28 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       clock: options.clock,
       dispatcherRepo: deskDispatcherRepo,
       queueRepo: deskQueueRepo,
-      userEndpointRepo: new UserEndpointRepo(),
       logger: options.logger,
     }),
+    swarmApiKey: options.config.SWARM_API_KEY,
+    deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,
   });
+
+  if (options.checkinRoundService) {
+    registerDeskRoundsRoutes(app, {
+      roundService: options.checkinRoundService,
+      swarmApiKey: options.config.SWARM_API_KEY,
+      deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,
+    });
+  }
+
+  if (options.deskJoinService) {
+    registerTwimlDeskJoinRoutes(app, {
+      publicBaseUrl: options.config.PUBLIC_BASE_URL,
+      signatureVerifier: options.signatureVerifier,
+      deskJoinService: options.deskJoinService,
+    });
+  }
+
   registerSwarmsRoutes(app, {
     swarmApiKey: options.config.SWARM_API_KEY,
     db: options.db,
@@ -233,9 +284,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       `${options.config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/media-streams`,
     ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
     ...(options.hitlEscalator !== undefined ? { hitlEscalator: options.hitlEscalator } : {}),
-    ...(options.dispatcherHandoff !== undefined
-      ? { dispatcherHandoff: options.dispatcherHandoff }
-      : {}),
     coordinator: options.coordinator,
     logger: options.logger,
     ...(options.config.CONFERENCE_HOLD_MUSIC_URL !== undefined
@@ -375,6 +423,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       app.websocketServer.emit('connection', socket, req.raw);
     });
+  }
+
+  if (options.config.WEB_DIST_DIR) {
+    registerStaticWeb(app, options.config.WEB_DIST_DIR);
   }
 
   return app;

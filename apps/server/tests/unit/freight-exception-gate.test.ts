@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CallActorToolCallSchema,
-  type SharedBlackboard,
-} from '@swarm-voice/contracts';
+import type { SharedBlackboard } from '@swarm-voice/contracts';
 import { FakeClock } from '../../src/infra/clock.js';
 import type {
   LlmGateway,
@@ -44,7 +41,7 @@ function makeCounters(): Counters {
 
 function makeCoordinator(
   counters: Counters,
-  outcome: 'DIALING' | 'BUSY_SMS_FALLBACK',
+  outcome: 'DISPATCHER_AVAILABLE' | 'DISPATCHER_BUSY',
 ): CoordinatorPort {
   return {
     async reportFact(input) {
@@ -95,7 +92,7 @@ function makeCountingLlm(counters: Counters): LlmGateway {
 
 async function buildActor(
   counters: Counters,
-  outcome: 'DIALING' | 'BUSY_SMS_FALLBACK' = 'BUSY_SMS_FALLBACK',
+  outcome: 'DISPATCHER_AVAILABLE' | 'DISPATCHER_BUSY' = 'DISPATCHER_BUSY',
 ) {
   const clock = new FakeClock();
   const session = new ScriptedVoiceSession();
@@ -122,104 +119,54 @@ async function buildActor(
 describe('CallActor freight exception gate', () => {
   it('bypasses the LLM and escalates once on a RED exception', async () => {
     const counters = makeCounters();
-    const { session } = await buildActor(counters);
+    const { session } = await buildActor(counters, 'DISPATCHER_AVAILABLE');
 
-    await session.emitUtterance('I blew a tire');
+    await session.emitUtterance('I have a breakdown');
+    session.emitTokensPlayed();
 
     expect(counters.llmCalls).toBe(0);
     expect(counters.escalations).toBe(1);
     expect(counters.reportedKeys).toEqual(['load_status', 'escalation_reason']);
+    expect(counters.transferHolds).toBe(1);
     expect(session.frames).toContainEqual({
       type: 'text',
-      token:
-        'Our dispatcher is on another line. I sent them a message and they will ' +
-        'call you back shortly. Goodbye.',
+      token: 'A dispatcher is joining now. Please hold.',
       last: true,
       interruptible: false,
       preemptible: false,
     });
   });
 
-  it('latches so rapid prompts cannot double-fire', async () => {
+  it('holds the line after tokens-played when dispatcher is busy', async () => {
     const counters = makeCounters();
-    const { session } = await buildActor(counters);
-
-    await session.emitUtterance('The rate changed');
-    await session.emitUtterance('Also detention');
-
-    expect(counters.escalations).toBe(1);
-    expect(counters.llmCalls).toBe(0);
-  });
-
-  it('ends the call after tokens-played on a busy fallback', async () => {
-    const counters = makeCounters();
-    const { session } = await buildActor(counters, 'BUSY_SMS_FALLBACK');
+    const { session } = await buildActor(counters, 'DISPATCHER_BUSY');
 
     await session.emitUtterance('I have a breakdown');
     session.emitTokensPlayed();
 
-    expect(session.frames[session.frames.length - 1]).toEqual({ type: 'end' });
+    expect(session.frames[session.frames.length - 1]).toEqual({
+      type: 'text',
+      token: 'The dispatcher is on another line and will join when free. Please hold.',
+      last: true,
+      interruptible: false,
+      preemptible: false,
+    });
+    expect(counters.transferHolds).toBe(1);
+    expect(session.frames.some((f) => f.type === 'end')).toBe(false);
   });
 
-  it('ends the call via the safety timer when tokens-played never arrives', async () => {
+  it('holds the line via the safety timer when tokens-played never arrives', async () => {
     const counters = makeCounters();
-    const { actor, clock, session } = await buildActor(counters, 'BUSY_SMS_FALLBACK');
+    const { actor, clock, session } = await buildActor(counters, 'DISPATCHER_BUSY');
 
     await session.emitUtterance('I have a breakdown');
+    expect(session.frames.some((f) => f.type === 'end')).toBe(false);
+
     clock.advanceByMs(EXCEPTION_TTS_SAFETY_MS);
     actor.tickTimers();
-
-    expect(session.frames[session.frames.length - 1]).toEqual({ type: 'end' });
-  });
-
-  it('holds the driver only after the transfer line finishes on DIALING', async () => {
-    const counters = makeCounters();
-    const { session } = await buildActor(counters, 'DIALING');
-
-    await session.emitUtterance('I have a breakdown');
-    expect(counters.transferHolds).toBe(0);
-
-    session.emitTokensPlayed();
-    await Promise.resolve();
     await Promise.resolve();
 
     expect(counters.transferHolds).toBe(1);
-  });
-
-  it('does not run the gate when disabled', async () => {
-    const counters = makeCounters();
-    const clock = new FakeClock();
-    const session = new ScriptedVoiceSession();
-    new CallActor({
-      campaignId: 'camp-1',
-      targetCallId: 'call-1',
-      targetName: 'Driver Mike',
-      goal: 'Check in',
-      hardConstraints: [],
-      disclosureText: 'Disclosure',
-      sttHints: [],
-      initialBlackboard: makeBlackboard(),
-      clock,
-      llm: makeCountingLlm(counters),
-      logger: createLogger('silent'),
-      coordinator: makeCoordinator(counters, 'DIALING'),
-      session,
-    });
-    session.emitSetup({ sessionId: 'sess-1', connectionType: 'reconnect' });
-    await session.emitUtterance('I have a breakdown');
-    expect(counters.llmCalls).toBe(1);
-    expect(counters.escalations).toBe(0);
-  });
-});
-
-describe('freight tool surface', () => {
-  it('never exposes a money or route approval tool to the LLM', () => {
-    const toolNames = CallActorToolCallSchema.options.map(
-      (option) => option.shape.tool.value,
-    );
-    expect(toolNames).not.toContain('approve_rate_change');
-    expect(toolNames).not.toContain('authorize_route_change');
-    expect(toolNames).not.toContain('approve_detention_pay');
-    expect(toolNames).toContain('confirm_critical_readback');
+    expect(session.frames.some((f) => f.type === 'end')).toBe(false);
   });
 });

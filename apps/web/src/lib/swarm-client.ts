@@ -2,12 +2,10 @@ import { SwarmClient } from '@swarm-voice/sdk';
 
 const SESSION_STORAGE_KEY = 'swarm_voice_api_key';
 
-/** True when the dev proxy attaches the server's key for us. */
 export function isDemoAuthEnabled(): boolean {
   return import.meta.env.VITE_DEMO_AUTH === 'true';
 }
 
-/** True when a key is already configured, so the form can stay hidden. */
 export function hasConfiguredApiKey(): boolean {
   const envKey = import.meta.env.VITE_SWARM_API_KEY;
   return (
@@ -38,9 +36,6 @@ export function saveStoredApiKey(apiKey: string): void {
   }
 }
 
-export function createSwarmClient(apiKey: string, baseUrl = ''): SwarmClient {
-  return new SwarmClient({
-    baseUrl,
-    apiKey,
-  });
+export function createSwarmClient(apiKey = '', baseUrl = ''): SwarmClient {
+  return new SwarmClient({ baseUrl, apiKey });
 }

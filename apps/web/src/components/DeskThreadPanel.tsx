@@ -1,114 +1,90 @@
 import { useState, type FormEvent } from 'react';
-import type { DeskMessage } from '@swarm-voice/contracts';
-import { Button, Label, TextArea, TextField } from 'react-aria-components';
-import { formatTimeShort } from '../lib/formatters';
+import type { DeskMessage, EscalationQueueItem } from '@swarm-voice/contracts';
 import { UI_STRINGS } from '../strings';
 
-export interface DeskThreadPanelProps {
-  readonly itemId: string | null;
+interface DeskThreadPanelProps {
+  readonly item: EscalationQueueItem | null;
   readonly messages: readonly DeskMessage[];
-  readonly onReply: (body: string) => Promise<void>;
-  readonly replying: boolean;
-  readonly error: string | null;
+  readonly canJoin: boolean;
+  readonly canLeave: boolean;
+  readonly joined: boolean;
+  readonly busy: boolean;
+  readonly onJoin: () => void;
+  readonly onLeave: () => void;
+  readonly onPostNote: (body: string) => Promise<void>;
 }
 
 export function DeskThreadPanel({
-  itemId,
+  item,
   messages,
-  onReply,
-  replying,
-  error,
+  canJoin,
+  canLeave,
+  joined,
+  busy,
+  onJoin,
+  onLeave,
+  onPostNote,
 }: DeskThreadPanelProps) {
   const [draft, setDraft] = useState('');
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  if (!item) {
+    return <p className="text-sm text-slate-400">Select a queue item.</p>;
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const body = draft.trim();
-    if (body.length === 0) {
-      return;
-    }
-    void onReply(body).then(() => setDraft(''));
+    if (!body) return;
+    await onPostNote(body);
+    setDraft('');
   };
 
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-2xs font-semibold uppercase tracking-[0.05em] text-ink-muted">
-        {UI_STRINGS.deskThreadTitle}
-      </h3>
-      {itemId === null ? (
-        <p className="mt-2 text-sm text-ink-muted">
-          {UI_STRINGS.deskSelectItem}
-        </p>
-      ) : (
-        <>
-          <ol className="mt-3 flex max-h-64 flex-col gap-2 overflow-y-auto overscroll-contain">
-            {messages.length === 0 ? (
-              <li className="text-sm text-ink-muted">
-                {UI_STRINGS.deskThreadEmpty}
-              </li>
-            ) : (
-              messages.map((message) => (
-                <li
-                  key={message.id}
-                  className="rounded-sm border border-line bg-raised p-2"
-                >
-                  <div className="flex items-center gap-2 text-2xs uppercase tracking-[0.05em] text-ink-muted">
-                    <span className="font-semibold">
-                      {message.author === 'AGENT'
-                        ? UI_STRINGS.deskThreadAgent
-                        : UI_STRINGS.deskThreadDispatcher}
-                    </span>
-                    <span className="tabular-nums">
-                      {formatTimeShort(message.created_at)}
-                    </span>
-                    {message.relay_outcome !== null ? (
-                      <span className="rounded-xs border border-accent/30 bg-accent-quiet px-1.5 py-0.5 font-semibold text-accent">
-                        {UI_STRINGS.deskThreadRelayPrefix} {message.relay_outcome}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-ink">
-                    {message.body}
-                  </p>
-                </li>
-              ))
-            )}
-          </ol>
-          <form onSubmit={handleSubmit} className="mt-3 flex flex-col gap-2">
-            <TextField
-              value={draft}
-              onChange={setDraft}
-              isDisabled={replying}
-              className="flex flex-col gap-1"
-            >
-              <Label className="sr-only">{UI_STRINGS.deskThreadTitle}</Label>
-              <TextArea
-                rows={2}
-                placeholder={UI_STRINGS.deskThreadPlaceholder}
-                className="rounded-sm border border-control bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              />
-            </TextField>
-            <Button
-              type="submit"
-              isDisabled={replying || draft.trim().length === 0}
-              className="self-start rounded-sm bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent outline-none transition-colors duration-[120ms] hover:bg-accent-strong focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
-            >
-              {replying
-                ? UI_STRINGS.deskThreadSending
-                : UI_STRINGS.deskThreadReply}
-            </Button>
-          </form>
-          {error !== null ? (
-            <p
-              role="status"
-              aria-live="assertive"
-              className="mt-2 text-xs text-danger"
-            >
-              {error}
-            </p>
-          ) : null}
-        </>
-      )}
-    </section>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-medium text-slate-100">{item.driver_name ?? item.call_id}</div>
+          <div className="text-xs text-slate-400">{item.reason}</div>
+        </div>
+        <div className="flex gap-2">
+          {canJoin && (
+            <button type="button" disabled={busy} onClick={onJoin} className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+              {busy ? UI_STRINGS.deskJoining : UI_STRINGS.deskJoin}
+            </button>
+          )}
+          {canLeave && (
+            <button type="button" disabled={busy} onClick={onLeave} className="rounded bg-slate-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+              {busy ? UI_STRINGS.deskLeaving : UI_STRINGS.deskLeave}
+            </button>
+          )}
+        </div>
+      </div>
+      {joined && <p className="text-xs text-emerald-300">{UI_STRINGS.deskJoined}</p>}
+
+      <ul className="space-y-2 max-h-72 overflow-auto">
+        {messages.map((msg) => (
+          <li key={msg.id} className="rounded border border-slate-700 bg-slate-900/40 p-2">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span>{msg.author}</span>
+              <span>{new Date(msg.created_at).toLocaleTimeString()}</span>
+            </div>
+            <p className="mt-1 text-sm text-slate-200 whitespace-pre-wrap">{msg.body}</p>
+          </li>
+        ))}
+      </ul>
+
+      <form onSubmit={(e) => { void submit(e); }} className="space-y-2">
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder={UI_STRINGS.deskNotePlaceholder}
+          className="w-full rounded border border-slate-700 bg-slate-950 p-2 text-sm text-slate-100"
+          rows={3}
+        />
+        <button type="submit" disabled={busy || draft.trim().length === 0} className="rounded bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+          {UI_STRINGS.deskPostNote}
+        </button>
+      </form>
+    </div>
   );
 }

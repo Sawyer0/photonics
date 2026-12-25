@@ -84,7 +84,7 @@ function makeService(
     callerNumber,
     twilioNumber: TWILIO_NUMBER,
     routingRepo: new RoutingRepo(),
-    userEndpointRepo: new UserEndpointRepo(),
+      userEndpointRepo: new UserEndpointRepo(),
     campaignRepo: new CampaignRepo(),
     hitlRepo: new HitlRepo(),
     callbackRecovery: new CallbackRecovery({

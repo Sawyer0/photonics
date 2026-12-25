@@ -55,6 +55,8 @@ export function createMockTwilio(): TwilioGateway & {
         hold: options.hold,
       });
     },
+    setParticipantMuted: async () => {},
+    completeConference: async () => {},
     bridgeUserTakeover: async () => ({ callSid: 'CA_BRIDGE' }),
     disconnectParticipant: async () => {},
     dialUserHitl: async () => {

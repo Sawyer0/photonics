@@ -23,6 +23,12 @@ export interface SetParticipantHoldOptions {
   readonly holdUrl?: string;
 }
 
+export interface SetParticipantMutedOptions {
+  readonly conferenceSid: string;
+  readonly callSid: string;
+  readonly muted: boolean;
+}
+
 export interface BridgeUserTakeoverOptions {
   readonly conferenceName: string;
   readonly userEndpoint: string;
@@ -96,6 +102,8 @@ export interface TwilioGateway {
   ): Promise<readonly ConferenceParticipant[]>;
   sendSms(options: SendSmsOptions): Promise<SendSmsResult>;
   mintVoiceToken(identity: string): Promise<string>;
+  setParticipantMuted(options: SetParticipantMutedOptions): Promise<void>;
+  completeConference(conferenceSid: string): Promise<void>;
   /**
    * Reads the provider's current view of a call so an ambiguous redirect
    * failure can be reconciled before its idempotency claim is released.

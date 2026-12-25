@@ -18,8 +18,6 @@ export function presentDispatcher(
     user_key: record.user_key,
     display_name: record.display_name,
     lane_set: [...record.lane_set],
-    desk_endpoint_id: record.desk_endpoint_id,
-    cell_endpoint_id: record.cell_endpoint_id,
     active_call_id: record.active_call_id,
     shift_state: shiftState,
   };
@@ -55,7 +53,6 @@ export function presentQueueItem(
     arrived_at: row.arrived_at,
     claimed_by: row.claimed_by,
     claimed_at: row.claimed_at,
-    timeout_count: row.timeout_count,
     wait_seconds: extras.waitSeconds,
     position: extras.position,
   };

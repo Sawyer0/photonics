@@ -46,5 +46,6 @@ export function bindMediaStreamsVoiceActor(
     },
     onAmdHumanDetected: () => actor.onAmdHumanDetected(),
     onMachineDetected: () => actor.onMachineDetected?.(),
+    enterNoteTakerMode: (binding) => actor.enterNoteTakerMode?.(binding),
   };
 }

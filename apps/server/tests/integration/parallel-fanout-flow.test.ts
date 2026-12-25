@@ -45,6 +45,8 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
       dialConferenceTarget,
       attachAiParticipant,
       setParticipantHold: vi.fn(async () => undefined),
+    setParticipantMuted: vi.fn(async () => undefined),
+    completeConference: vi.fn(async () => undefined),
       bridgeUserTakeover: vi.fn(async () => ({ callSid: "CA_USER" })),
       disconnectParticipant: vi.fn(async () => undefined),
       dialUserHitl: vi.fn(async () => ({ callSid: "CA_HITL" })),
@@ -142,7 +144,7 @@ describe("Parallel fan-out integration flow (3-call race)", () => {
             });
             return { confirmed: blackboard.status === "BOOKED", blackboard };
           },
-          escalateToUser: async () => 'DIALING',
+          escalateToUser: async () => 'DISPATCHER_AVAILABLE',
           scheduleCallback: async (params) => {
             await coordinator.scheduleCallback({
               campaignId: params.campaignId,
