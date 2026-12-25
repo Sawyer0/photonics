@@ -108,13 +108,10 @@ export function useDesk(): DeskController {
   }, [client]);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
     try {
       await loadOnce();
     } catch (err: unknown) {
       if (mounted.current && !wakingUpRef.current) setError(describeError(err));
-    } finally {
-      if (mounted.current) setLoading(false);
     }
   }, [loadOnce]);
 
