@@ -60,42 +60,11 @@ export function DeskRoundPanel({
   const hasActiveRound = activeRound !== null && activeRound.targets.length > 0;
 
   if (hasActiveRound) {
-    const liveCount = activeRound.targets.filter(
-      (t) =>
-        t.call_status === 'IN_PROGRESS' ||
-        t.call_status === 'DIALING' ||
-        t.call_status === 'RINGING',
-    ).length;
-    const completedCount = activeRound.targets.filter((t) => t.call_status === 'COMPLETED').length;
-    const attentionCount = activeRound.targets.filter(
-      (t) =>
-        t.call_status === 'FAILED' ||
-        t.call_status === 'DECLINED' ||
-        t.call_status === 'AWAITING_USER_INFO' ||
-        t.call_status === 'ON_HOLD',
-    ).length;
-
     return (
       <section className="flex flex-1 flex-col gap-5 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-base font-semibold tracking-tight text-ink">
-            {UI_STRINGS.deskRoundTitle}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ok-soft px-2.5 py-1 font-medium text-ok">
-              <span aria-hidden="true" className="desk-live-dot h-1.5 w-1.5 rounded-full bg-ok" />
-              {liveCount} active
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-raised px-2.5 py-1 font-medium text-ink-2">
-              {completedCount} completed
-            </span>
-            {attentionCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-1 font-medium text-warning">
-                {attentionCount} needs attention
-              </span>
-            ) : null}
-          </div>
-        </div>
+        <h2 className="text-base font-semibold tracking-tight text-ink">
+          {UI_STRINGS.deskRoundTitle}
+        </h2>
 
         <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
           {activeRound.targets.map((target) => (

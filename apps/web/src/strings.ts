@@ -127,6 +127,8 @@ export const UI_STRINGS = {
   deskRoundStartCount: (count: number) => `Start round (${count})`,
   deskRoundStarting: 'Starting...',
   deskRoundActive: 'Round active',
+  deskRoundActiveCount: (count: number) =>
+    `Round active · ${count} ${count === 1 ? 'call' : 'calls'}`,
   deskRoundIdle: 'Idle',
   deskRoundNone: 'No active round.',
   deskRoundSummary: (count: number) => `Dialing ${count} ${count === 1 ? 'driver' : 'drivers'} in parallel.`,

@@ -59,7 +59,7 @@ export function DeskHeader({
               />
               <span className="truncate tabular-nums">
                 {activeRound !== null
-                  ? `${UI_STRINGS.deskRoundActive} · ${activeRound.targets.length}`
+                  ? UI_STRINGS.deskRoundActiveCount(activeRound.targets.length)
                   : UI_STRINGS.deskRoundIdle}
               </span>
             </p>
