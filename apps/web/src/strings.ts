@@ -125,7 +125,7 @@ export const UI_STRINGS = {
   deskTourStepLabel: (step: number, total: number) => `Step ${step} of ${total}`,
   deskTourDriversText: 'Add drivers with a real phone number or a virtual browser line.',
   deskTourDispatchersText:
-    'Enter your name and click Clock in to go on shift as the active dispatcher.',
+    'You are clocked in as the active dispatcher. Click Clock out when your shift ends.',
   deskClockIn: 'Clock in',
   deskClockOut: 'Clock out',
   deskEmployeeNamePlaceholder: 'Employee name',
