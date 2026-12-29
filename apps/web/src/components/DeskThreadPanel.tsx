@@ -1,6 +1,10 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ChevronLeft, ChevronRight, Phone, PhoneOff, Send } from 'lucide-react';
-import type { DeskMessage, EscalationQueueItem } from '@swarm-voice/contracts';
+import type {
+  DeskMessage,
+  DeskMessageDelivery,
+  EscalationQueueItem,
+} from '@swarm-voice/contracts';
 import { formatDurationSeconds, formatTimeShort } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -13,7 +17,7 @@ export interface DeskThreadPanelProps {
   readonly busy: boolean;
   readonly onJoin: () => void;
   readonly onLeave: () => void;
-  readonly onPostNote: (body: string) => Promise<void>;
+  readonly onPostNote: (body: string) => Promise<DeskMessageDelivery | void>;
   readonly onBack?: () => void;
   readonly sidebarCollapsed?: boolean;
 }
@@ -47,6 +51,7 @@ export function DeskThreadPanel({
 }: DeskThreadPanelProps) {
   const [draft, setDraft] = useState('');
   const [noteError, setNoteError] = useState<string | null>(null);
+  const [deliveryNotice, setDeliveryNotice] = useState<string | null>(null);
   const noteInputId = useId();
 
   if (!item) {
@@ -64,9 +69,17 @@ export function DeskThreadPanel({
     const body = draft.trim();
     if (!body) return;
     setNoteError(null);
+    setDeliveryNotice(null);
     try {
-      await onPostNote(body);
+      const deliveredVia = await onPostNote(body);
       setDraft('');
+      if (deliveredVia === 'voice') {
+        setDeliveryNotice(UI_STRINGS.deskDeliveredVoice);
+      } else if (deliveredVia === 'sms') {
+        setDeliveryNotice(UI_STRINGS.deskDeliveredSms);
+      } else if (deliveredVia === 'note_only') {
+        setDeliveryNotice(UI_STRINGS.deskDeliveredNote);
+      }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : UI_STRINGS.deskActionFailed;
       setNoteError(message);
@@ -215,6 +228,11 @@ export function DeskThreadPanel({
             {UI_STRINGS.deskPostNote}
           </button>
         </div>
+        {deliveryNotice && (
+          <p role="status" aria-live="polite" className="mt-2 text-xs text-ink-muted">
+            {deliveryNotice}
+          </p>
+        )}
         {noteError && (
           <p role="alert" className="mt-2 text-xs text-danger">
             {noteError}

@@ -32,11 +32,14 @@ import { registerTwilioWebhookRoutes } from './api/http/twilio-webhooks.routes.j
 import { registerVoiceLaunchRoutes } from './api/http/voice-launch.routes.js';
 import { registerUserEndpointRoutes } from './api/http/user-endpoint.routes.js';
 import { registerDeskRoutes } from './api/http/desk.routes.js';
+import { registerDeskFollowupsRoutes } from './api/http/desk-followups.routes.js';
 import { registerDeskRosterRoutes } from './api/http/desk-roster.routes.js';
 import { registerDeskRoundsRoutes } from './api/http/desk-rounds.routes.js';
 import { registerTwimlDeskJoinRoutes } from './api/http/twiml-desk-join.routes.js';
+import { CheckpointRepo } from './infra/db/repositories/checkpoint.repo.js';
 import { DeskMessageRepo } from './infra/db/repositories/desk-message.repo.js';
 import { EscalationQueueRepo } from './infra/db/repositories/escalation-queue.repo.js';
+import { DeskFollowupsService } from './modules/dispatcher-desk/desk-followups.service.js';
 import { DeskThreadService } from './modules/dispatcher-desk/desk-thread.service.js';
 import { DeskQueueService } from './modules/dispatcher-desk/desk-queue.service.js';
 import { DeskShiftService } from './modules/dispatcher-desk/desk-shift.service.js';
@@ -198,6 +201,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const deskQueueRepo = new EscalationQueueRepo();
   const deskDispatcherRepo = new DispatcherRepo();
   const deskDriverRepo = new DriverRepo();
+  const deskCheckpointRepo = new CheckpointRepo();
   const deskQueueService = new DeskQueueService({
     db: options.db,
     clock: options.clock,
@@ -222,11 +226,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       queueService: deskQueueService,
       dispatcherRepo: deskDispatcherRepo,
       queueRepo: deskQueueRepo,
+      driverRepo: deskDriverRepo,
+      checkpointRepo: deskCheckpointRepo,
+      ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
+      ...(options.twilioGateway !== undefined ? { twilioGateway: options.twilioGateway } : {}),
+      ...(options.config.TWILIO_FROM_NUMBER !== undefined
+        ? { twilioFromNumber: options.config.TWILIO_FROM_NUMBER }
+        : {}),
+      outboundSmsEnabled: options.config.OUTBOUND_SMS_ENABLED,
       deskJoinService: options.deskJoinService,
       swarmApiKey: options.config.SWARM_API_KEY,
       deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,
     });
   }
+
+  registerDeskFollowupsRoutes(app, {
+    followupsService: new DeskFollowupsService({ db: options.db }),
+    swarmApiKey: options.config.SWARM_API_KEY,
+    deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,
+  });
 
   registerDeskRosterRoutes(app, {
     db: options.db,
@@ -247,6 +265,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   if (options.checkinRoundService) {
     registerDeskRoundsRoutes(app, {
       roundService: options.checkinRoundService,
+      db: options.db,
+      checkpointRepo: deskCheckpointRepo,
+      coordinator: options.coordinator,
+      ...(options.twilioGateway !== undefined ? { twilioGateway: options.twilioGateway } : {}),
       ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
       swarmApiKey: options.config.SWARM_API_KEY,
       deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,

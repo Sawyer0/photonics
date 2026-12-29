@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   CheckinRoundSchema,
+  DeskFollowupItemSchema,
   DeskMessageAuthorSchema,
   DeskMessageSchema,
   DispatcherSchema,
@@ -8,6 +9,7 @@ import {
   DriverSchema,
   EscalationQueueItemSchema,
 } from "./desk.js";
+import { CallStatusSchema } from "./checkpoint.js";
 import { FreightMilestoneSchema } from "./freight.js";
 
 export const ActiveDeskCallSchema = z.object({
@@ -123,3 +125,22 @@ export const RelayToCallsResponseSchema = z.object({
   skipped_call_ids: z.array(z.string().min(1)),
 });
 export type RelayToCallsResponse = z.infer<typeof RelayToCallsResponseSchema>;
+
+export const EndRoundCallResponseSchema = z.object({
+  target_call_id: z.string().min(1),
+  ended: z.boolean(),
+  status: CallStatusSchema,
+});
+export type EndRoundCallResponse = z.infer<typeof EndRoundCallResponseSchema>;
+
+export const DeskFollowupsResponseSchema = z.object({
+  callbacks: z.array(DeskFollowupItemSchema),
+  voicemails: z.array(DeskFollowupItemSchema),
+});
+export type DeskFollowupsResponse = z.infer<typeof DeskFollowupsResponseSchema>;
+
+export const CancelFollowupResponseSchema = z.object({
+  id: z.string().min(1),
+  cancelled: z.boolean(),
+});
+export type CancelFollowupResponse = z.infer<typeof CancelFollowupResponseSchema>;

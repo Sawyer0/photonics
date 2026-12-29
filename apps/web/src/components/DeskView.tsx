@@ -7,7 +7,9 @@ import { useDevPreviewDesk, usePreviewBrowserLines } from '../lib/dev-preview';
 import { getStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
 import { BrowserLinePanel } from './BrowserLinePanel';
+import { DeskActiveCallsStrip, TERMINAL_CALL_STATUSES } from './DeskActiveCallsStrip';
 import { DeskClockInScreen } from './DeskClockInScreen';
+import { DeskFollowupsPanel } from './DeskFollowupsPanel';
 import { DeskHeader, type DeskTab } from './DeskHeader';
 import { DeskQueue } from './DeskQueue';
 import { DeskRoundPanel } from './DeskRoundPanel';
@@ -138,8 +140,22 @@ function DeskLayout({
   };
 
   const handleStartRound = () => {
-    void desk.startRound(desk.drivers.length > 0 ? selectedDriverIds : undefined);
+    void desk.startRound(desk.drivers.length > 0 ? selectedDriverIds : undefined).then((ok) => {
+      if (ok) {
+        setSelectedTab('queue');
+      }
+    });
   };
+
+  const liveCallCount =
+    desk.activeRound !== null
+      ? desk.activeRound.targets.filter(
+          (target) => !TERMINAL_CALL_STATUSES.has(target.call_status),
+        ).length
+      : 0;
+  const pendingFollowupsCount = desk.followups.callbacks.filter(
+    (item) => item.status === 'PENDING',
+  ).length;
 
   if (!walkthroughActive && desk.restoringDispatcher) {
     return (
@@ -173,8 +189,9 @@ function DeskLayout({
           <DeskHeader
             activeTab={activeTab}
             onTabChange={handleTabChange}
-            queueCount={items.length}
+            queueCount={items.length + liveCallCount}
             linesCount={browserLines.lines.length}
+            followupsCount={pendingFollowupsCount}
             activeRound={desk.activeRound}
             dispatchers={desk.dispatchers}
             activeDispatcher={desk.activeDispatcher}
@@ -244,7 +261,18 @@ function DeskLayout({
                 onToggleDriver={handleToggleDriver}
                 onToggleAllDrivers={handleToggleAllDrivers}
                 onStartRound={handleStartRound}
-                onRelayToCalls={desk.relayToCalls}
+                onEndCall={(targetCallId) => {
+                  void desk.endRoundCall(targetCallId);
+                }}
+                onOpenQueue={() => setSelectedTab('queue')}
+              />
+            ) : activeTab === 'followups' ? (
+              <DeskFollowupsPanel
+                followups={desk.followups}
+                busy={desk.busy}
+                onCancelCallback={(timerId) => {
+                  void desk.cancelFollowupCallback(timerId);
+                }}
               />
             ) : activeTab === 'lines' ? (
               <BrowserLinePanel
@@ -269,60 +297,87 @@ function DeskLayout({
                   onRemove={desk.removeDriver}
                 />
               </div>
-            ) : items.length === 0 ? (
-              <DeskQueue
-                items={items}
-                selectedItemId={desk.selectedItemId}
-                onSelect={handleSelectItem}
-                onStartRound={handleStartRound}
-                busy={desk.busy}
-              />
             ) : (
-              <div
-                className={
-                  queueSidebarOpen
-                    ? 'grid flex-1 lg:grid-cols-[minmax(280px,340px)_1fr]'
-                    : 'grid flex-1 lg:grid-cols-1'
-                }
-              >
-                <div
-                  className={`${mobileDetailOpen ? 'hidden' : 'block'} ${queueSidebarOpen ? 'lg:block' : 'lg:hidden'} border-line lg:border-r`}
-                >
-                  <DeskQueue
-                    items={items}
-                    selectedItemId={desk.selectedItemId}
-                    onSelect={handleSelectItem}
-                    onStartRound={handleStartRound}
+              <div className="flex flex-1 flex-col">
+                {desk.activeRound !== null && liveCallCount > 0 ? (
+                  <DeskActiveCallsStrip
+                    key={desk.activeRound.id}
+                    activeRound={desk.activeRound}
                     busy={desk.busy}
+                    onEndCall={(targetCallId) => {
+                      void desk.endRoundCall(targetCallId);
+                    }}
+                    onRelayToCalls={desk.relayToCalls}
                   />
-                </div>
-                <div
-                  className={`${mobileDetailOpen ? 'block' : 'hidden lg:block'} min-w-0`}
-                >
-                  <DeskThreadPanel
-                    item={desk.selectedItem}
-                    messages={desk.thread}
-                    canJoin={desk.canJoinSelected}
-                    canLeave={desk.canLeaveSelected}
-                    joined={desk.joinedItemId === desk.selectedItem?.id}
-                    busy={desk.busy || desk.joinBusy}
-                    onJoin={() => {
-                      void desk.joinSelected();
-                    }}
-                    onLeave={() => {
-                      void desk.leaveSelected();
-                    }}
-                    onPostNote={desk.reply}
-                    sidebarCollapsed={!queueSidebarOpen}
-                    onBack={() => {
-                      if (mobileDetailOpen && !window.matchMedia('(min-width: 1024px)').matches) {
-                        setMobileDetailOpen(false);
-                      } else {
-                        setQueueSidebarOpen((prev) => !prev);
-                      }
-                    }}
-                  />
-                </div>
+                ) : null}
+
+                {items.length === 0 ? (
+                  liveCallCount > 0 ? (
+                    <div className="flex flex-1 items-center justify-center px-6 py-8 text-center">
+                      <p className="text-xs text-ink-muted">
+                        {UI_STRINGS.deskEmptyQueueBody}
+                      </p>
+                    </div>
+                  ) : (
+                    <DeskQueue
+                      items={items}
+                      selectedItemId={desk.selectedItemId}
+                      onSelect={handleSelectItem}
+                      onStartRound={handleStartRound}
+                      busy={desk.busy}
+                    />
+                  )
+                ) : (
+                  <div
+                    className={
+                      queueSidebarOpen
+                        ? 'grid flex-1 lg:grid-cols-[minmax(280px,340px)_1fr]'
+                        : 'grid flex-1 lg:grid-cols-1'
+                    }
+                  >
+                    <div
+                      className={`${mobileDetailOpen ? 'hidden' : 'block'} ${queueSidebarOpen ? 'lg:block' : 'lg:hidden'} border-line lg:border-r`}
+                    >
+                      <DeskQueue
+                        items={items}
+                        selectedItemId={desk.selectedItemId}
+                        onSelect={handleSelectItem}
+                        onStartRound={handleStartRound}
+                        busy={desk.busy}
+                      />
+                    </div>
+                    <div
+                      className={`${mobileDetailOpen ? 'block' : 'hidden lg:block'} min-w-0`}
+                    >
+                      <DeskThreadPanel
+                        item={desk.selectedItem}
+                        messages={desk.thread}
+                        canJoin={desk.canJoinSelected}
+                        canLeave={desk.canLeaveSelected}
+                        joined={desk.joinedItemId === desk.selectedItem?.id}
+                        busy={desk.busy || desk.joinBusy}
+                        onJoin={() => {
+                          void desk.joinSelected();
+                        }}
+                        onLeave={() => {
+                          void desk.leaveSelected();
+                        }}
+                        onPostNote={desk.reply}
+                        sidebarCollapsed={!queueSidebarOpen}
+                        onBack={() => {
+                          if (
+                            mobileDetailOpen &&
+                            !window.matchMedia('(min-width: 1024px)').matches
+                          ) {
+                            setMobileDetailOpen(false);
+                          } else {
+                            setQueueSidebarOpen((prev) => !prev);
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </main>

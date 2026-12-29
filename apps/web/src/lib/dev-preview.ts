@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import type {
   CheckinRound,
+  DeskFollowupsResponse,
   DeskMessage,
+  DeskMessageDelivery,
   Dispatcher,
   DispatcherShiftState,
   Driver,
@@ -247,13 +249,70 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     return true;
   }, []);
 
-  const startRound = useCallback(async (driverIds?: readonly string[]) => {
+  const [followups, setFollowups] = useState<DeskFollowupsResponse>({
+    callbacks: [
+      {
+        id: 'cb_preview_1',
+        kind: 'callback',
+        driver_id: 'drv_devon',
+        driver_name: 'Devon Brooks',
+        phone_e164: '+12145550175',
+        load_id: 'LD-4819',
+        campaign_id: 'cmp_preview_1',
+        target_call_id: 'cmp_preview_1:target_drv_devon',
+        status: 'PENDING',
+        scheduled_at: '2026-12-29T18:30:00.000Z',
+        occurred_at: '2026-12-29T18:10:00.000Z',
+        summary: 'Driver asked for a callback in 20 minutes after merging onto I-80.',
+      },
+    ],
+    voicemails: [
+      {
+        id: 'vm_preview_1',
+        kind: 'voicemail',
+        driver_id: 'drv_priya',
+        driver_name: 'Priya Nair',
+        phone_e164: '+16025550133',
+        load_id: 'LD-4840',
+        campaign_id: 'cmp_preview_1',
+        target_call_id: 'cmp_preview_1:target_drv_priya',
+        status: 'COMPLETED',
+        scheduled_at: null,
+        occurred_at: '2026-12-29T18:05:00.000Z',
+        summary: 'Voicemail reached on check-in; sent follow-up SMS requesting ETA.',
+      },
+    ],
+  });
+
+  const startRound = useCallback(async (driverIds?: readonly string[]): Promise<boolean> => {
     const selected =
       driverIds !== undefined && driverIds.length > 0
         ? drivers.filter((driver) => driverIds.includes(driver.id))
         : drivers;
     setActiveRound(buildActiveRound(selected));
+    return true;
   }, [drivers]);
+
+  const endRoundCall = useCallback(async (targetCallId: string) => {
+    setActiveRound((prev) => {
+      if (prev === null) return null;
+      const nextTargets = prev.targets.map((target) =>
+        target.target_call_id === targetCallId
+          ? { ...target, call_status: 'ABORTED' as const }
+          : target,
+      );
+      return { ...prev, targets: nextTargets };
+    });
+  }, []);
+
+  const cancelFollowupCallback = useCallback(async (timerId: string) => {
+    setFollowups((prev) => ({
+      ...prev,
+      callbacks: prev.callbacks.map((item) =>
+        item.id === timerId ? { ...item, status: 'CANCELLED' } : item,
+      ),
+    }));
+  }, []);
 
   const relayToCalls = useCallback(
     async (targetCallIds: readonly string[], message: string): Promise<number> => {
@@ -272,19 +331,21 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
   }, []);
 
   const reply = useCallback(
-    async (body: string) => {
-      if (selectedItemId === null) return;
+    async (body: string): Promise<DeskMessageDelivery> => {
+      if (selectedItemId === null) return 'note_only';
       const next: DeskMessage = {
         id: `msg_${Date.now()}`,
         queue_item_id: selectedItemId,
         author: 'DISPATCHER',
         body,
         created_at: new Date().toISOString(),
+        delivered_via: 'voice',
       };
       setThreads((prev) => ({
         ...prev,
         [selectedItemId]: [...(prev[selectedItemId] ?? []), next],
       }));
+      return 'voice';
     },
     [selectedItemId],
   );
@@ -327,6 +388,7 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     dispatchers,
     drivers,
     activeRound,
+    followups,
     selectedItemId,
     selectedItem,
     thread: selectedItemId !== null ? (threads[selectedItemId] ?? []) : [],
@@ -346,6 +408,8 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     refresh: async () => undefined,
     selectItem: setSelectedItemId,
     startRound,
+    endRoundCall,
+    cancelFollowupCallback,
     relayToCalls,
     joinSelected,
     leaveSelected,

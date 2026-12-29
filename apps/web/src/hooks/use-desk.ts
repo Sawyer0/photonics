@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CheckinRound,
+  DeskFollowupsResponse,
   DeskMessage,
+  DeskMessageDelivery,
   DeskQueueResponse,
   Dispatcher,
   DispatcherShiftState,
@@ -19,6 +21,7 @@ export interface DeskController {
   readonly dispatchers: readonly Dispatcher[];
   readonly drivers: readonly Driver[];
   readonly activeRound: CheckinRound | null;
+  readonly followups: DeskFollowupsResponse;
   readonly selectedItemId: string | null;
   readonly selectedItem: EscalationQueueItem | null;
   readonly thread: readonly DeskMessage[];
@@ -37,11 +40,13 @@ export interface DeskController {
   readonly createDispatcher: (displayName: string) => Promise<boolean>;
   readonly refresh: () => Promise<void>;
   readonly selectItem: (itemId: string) => void;
-  readonly startRound: (driverIds?: readonly string[]) => Promise<void>;
+  readonly startRound: (driverIds?: readonly string[]) => Promise<boolean>;
+  readonly endRoundCall: (targetCallId: string) => Promise<void>;
+  readonly cancelFollowupCallback: (timerId: string) => Promise<void>;
   readonly relayToCalls: (targetCallIds: readonly string[], message: string) => Promise<number>;
   readonly joinSelected: () => Promise<void>;
   readonly leaveSelected: () => Promise<void>;
-  readonly reply: (body: string) => Promise<void>;
+  readonly reply: (body: string) => Promise<DeskMessageDelivery>;
   readonly addDriver: (draft: DriverDraft) => Promise<boolean>;
   readonly removeDriver: (driverId: string) => Promise<void>;
   readonly toggleShift: (dispatcherId: string, state: DispatcherShiftState) => Promise<void>;
@@ -88,6 +93,10 @@ export function useDesk(): DeskController {
   );
   const [drivers, setDrivers] = useState<readonly Driver[]>([]);
   const [activeRound, setActiveRound] = useState<CheckinRound | null>(null);
+  const [followups, setFollowups] = useState<DeskFollowupsResponse>({
+    callbacks: [],
+    voicemails: [],
+  });
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const selectedItemIdRef = useRef<string | null>(null);
   const [thread, setThread] = useState<readonly DeskMessage[]>([]);
@@ -113,11 +122,14 @@ export function useDesk(): DeskController {
   const client = useMemo<SwarmClient>(() => createSwarmClient(getStoredApiKey()), []);
 
   const loadOnce = useCallback(async () => {
-    const [nextQueue, nextDispatchers, nextDrivers, roundResp] = await Promise.all([
+    const [nextQueue, nextDispatchers, nextDrivers, roundResp, followupsResp] = await Promise.all([
       client.getDeskQueue(),
       client.listDispatchers(),
       client.listDrivers(),
       client.getActiveRound(),
+      typeof client.getFollowups === 'function'
+        ? client.getFollowups().catch((): DeskFollowupsResponse => ({ callbacks: [], voicemails: [] }))
+        : Promise.resolve<DeskFollowupsResponse>({ callbacks: [], voicemails: [] }),
     ]);
     if (!mounted.current) return;
     setQueue(nextQueue);
@@ -139,6 +151,7 @@ export function useDesk(): DeskController {
     });
     setDrivers(nextDrivers.drivers);
     setActiveRound(roundResp.round);
+    setFollowups(followupsResp);
     setError(null);
   }, [client]);
 
@@ -278,14 +291,39 @@ export function useDesk(): DeskController {
     describeError,
   });
 
-  const startRound = useCallback(async (driverIds?: readonly string[]) => {
-    await run(async (active) => {
-      await active.startRound({
+  const startRound = useCallback(async (driverIds?: readonly string[]): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await client.startRound({
         milestone: 'in_transit',
         ...(driverIds !== undefined && driverIds.length > 0 ? { driver_ids: [...driverIds] } : {}),
       });
-    });
-  }, [run]);
+      await refresh();
+      return true;
+    } catch (err: unknown) {
+      if (mounted.current) setError(describeError(err));
+      return false;
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }, [client, refresh]);
+
+  const endRoundCall = useCallback(
+    (targetCallId: string) =>
+      run(async (active) => {
+        await active.endRoundCall(targetCallId);
+      }),
+    [run],
+  );
+
+  const cancelFollowupCallback = useCallback(
+    (timerId: string) =>
+      run(async (active) => {
+        await active.cancelFollowupCallback(timerId);
+      }),
+    [run],
+  );
 
   const relayToCalls = useCallback(
     async (targetCallIds: readonly string[], message: string): Promise<number> => {
@@ -309,16 +347,17 @@ export function useDesk(): DeskController {
     [client],
   );
 
-  const reply = useCallback(async (body: string) => {
+  const reply = useCallback(async (body: string): Promise<DeskMessageDelivery> => {
     const itemId = selectedItemId;
-    if (!itemId) return;
+    if (!itemId) return 'note_only';
     setBusy(true);
     setError(null);
     try {
-      await client.postDeskMessage(itemId, { author: 'DISPATCHER', body });
+      const created = await client.postDeskMessage(itemId, { author: 'DISPATCHER', body });
       const response = await client.listDeskThread(itemId);
       if (mounted.current && selectedItemIdRef.current === itemId) setThread(response.messages);
       await refresh();
+      return created.delivered_via ?? 'note_only';
     } catch (err: unknown) {
       if (mounted.current) setError(describeError(err));
       throw err;
@@ -381,6 +420,7 @@ export function useDesk(): DeskController {
     dispatchers,
     drivers,
     activeRound,
+    followups,
     selectedItemId,
     selectedItem,
     thread,
@@ -400,6 +440,8 @@ export function useDesk(): DeskController {
     refresh,
     selectItem,
     startRound,
+    endRoundCall,
+    cancelFollowupCallback,
     relayToCalls,
     joinSelected: voice.joinSelected,
     leaveSelected: voice.leaveSelected,

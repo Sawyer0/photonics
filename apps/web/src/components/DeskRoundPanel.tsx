@@ -1,6 +1,6 @@
-import { useId, useState, type FormEvent } from 'react';
 import type { CallStatus, CheckinRound, Driver } from '@swarm-voice/contracts';
-import { Play, Radio, Send } from 'lucide-react';
+import { ArrowRight, PhoneOff, Play, Radio } from 'lucide-react';
+import { TERMINAL_CALL_STATUSES } from './DeskActiveCallsStrip';
 import { UI_STRINGS } from '../strings';
 
 export interface DeskRoundPanelProps {
@@ -11,7 +11,8 @@ export interface DeskRoundPanelProps {
   readonly onToggleDriver: (driverId: string) => void;
   readonly onToggleAllDrivers: () => void;
   readonly onStartRound: () => void;
-  readonly onRelayToCalls: (targetCallIds: readonly string[], message: string) => Promise<number>;
+  readonly onEndCall?: (targetCallId: string) => void;
+  readonly onOpenQueue?: () => void;
 }
 
 const CALL_STATUS_DOT_CLASS: Readonly<Record<CallStatus, string>> = {
@@ -46,143 +47,8 @@ const CALL_STATUS_BADGE_CLASS: Readonly<Record<CallStatus, string>> = {
   ABORTED: 'bg-danger-soft text-danger',
 };
 
-const TERMINAL_CALL_STATUSES: ReadonlySet<CallStatus> = new Set([
-  'COMPLETED',
-  'DECLINED',
-  'FAILED',
-  'ABORTED',
-]);
-
 function formatCallStatus(status: CallStatus): string {
   return status.replaceAll('_', ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
-}
-
-interface ActiveRoundListProps {
-  readonly activeRound: CheckinRound;
-  readonly busy: boolean;
-  readonly onRelayToCalls: (targetCallIds: readonly string[], message: string) => Promise<number>;
-}
-
-function ActiveRoundList({ activeRound, busy, onRelayToCalls }: ActiveRoundListProps) {
-  const [relayDraft, setRelayDraft] = useState('');
-  const [relayFeedback, setRelayFeedback] = useState<string | null>(null);
-  const [deselectedCallIds, setDeselectedCallIds] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
-  );
-  const relayInputId = useId();
-
-  const targetCallIds = activeRound.targets
-    .filter((t) => !TERMINAL_CALL_STATUSES.has(t.call_status))
-    .map((t) => t.target_call_id)
-    .filter((id) => !deselectedCallIds.has(id));
-
-  const toggleCall = (callId: string) => {
-    setDeselectedCallIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(callId)) {
-        next.delete(callId);
-      } else {
-        next.add(callId);
-      }
-      return next;
-    });
-  };
-
-  const handleRelaySubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const message = relayDraft.trim();
-    if (message.length === 0 || targetCallIds.length === 0) return;
-    setRelayFeedback(null);
-    void onRelayToCalls(targetCallIds, message)
-      .then((relayedCount) => {
-        setRelayDraft('');
-        setRelayFeedback(
-          relayedCount > 0
-            ? UI_STRINGS.deskRelaySent(relayedCount)
-            : UI_STRINGS.deskRelayNoneLive,
-        );
-      })
-      .catch(() => {
-        setRelayFeedback(UI_STRINGS.deskActionFailed);
-      });
-  };
-
-  return (
-    <section className="flex flex-1 flex-col gap-5 p-5 sm:p-6">
-      <h2 className="text-base font-semibold tracking-tight text-ink">
-        {UI_STRINGS.deskRoundTitle}
-      </h2>
-
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-        {activeRound.targets.map((target) => {
-          const isTerminal = TERMINAL_CALL_STATUSES.has(target.call_status);
-          const checked = !isTerminal && !deselectedCallIds.has(target.target_call_id);
-          return (
-            <li key={target.driver_id}>
-              <label
-                className={
-                  isTerminal
-                    ? 'flex min-h-[var(--desk-row-min-h)] cursor-not-allowed items-center justify-between gap-3 px-4 py-3 opacity-60'
-                    : 'flex min-h-[var(--desk-row-min-h)] cursor-pointer items-center justify-between gap-3 px-4 py-3 hover:bg-raised/50'
-                }
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={isTerminal}
-                    onChange={() => toggleCall(target.target_call_id)}
-                    className="h-4 w-4 rounded border-line accent-accent disabled:cursor-not-allowed"
-                  />
-                  <span className="truncate text-sm font-medium text-ink">
-                    {target.driver_name}
-                  </span>
-                </div>
-                <span
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${CALL_STATUS_BADGE_CLASS[target.call_status]}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${CALL_STATUS_DOT_CLASS[target.call_status]}`}
-                  />
-                  <span>{formatCallStatus(target.call_status)}</span>
-                </span>
-              </label>
-            </li>
-          );
-        })}
-      </ul>
-
-      <form onSubmit={handleRelaySubmit} className="mt-auto flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <label htmlFor={relayInputId} className="sr-only">
-            {UI_STRINGS.deskRelayPlaceholder}
-          </label>
-          <input
-            id={relayInputId}
-            type="text"
-            value={relayDraft}
-            onChange={(event) => setRelayDraft(event.target.value)}
-            placeholder={UI_STRINGS.deskRelayPlaceholder}
-            className="desk-input h-9 min-w-0 flex-1 rounded-sm border border-line bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted"
-          />
-          <button
-            type="submit"
-            disabled={busy || relayDraft.trim().length === 0 || targetCallIds.length === 0}
-            className="desk-btn inline-flex h-9 shrink-0 items-center gap-1.5 rounded-sm bg-accent px-3.5 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Send aria-hidden="true" size={13} strokeWidth={1.75} />
-            <span>{busy ? UI_STRINGS.deskRelaySending : UI_STRINGS.deskRelayButton}</span>
-          </button>
-        </div>
-        {relayFeedback !== null ? (
-          <p role="status" aria-live="polite" className="text-xs text-ink-muted">
-            {relayFeedback}
-          </p>
-        ) : null}
-      </form>
-    </section>
-  );
 }
 
 export function DeskRoundPanel({
@@ -193,16 +59,67 @@ export function DeskRoundPanel({
   onToggleDriver,
   onToggleAllDrivers,
   onStartRound,
-  onRelayToCalls,
+  onEndCall,
+  onOpenQueue,
 }: DeskRoundPanelProps) {
   if (activeRound !== null && activeRound.targets.length > 0) {
     return (
-      <ActiveRoundList
-        key={activeRound.id}
-        activeRound={activeRound}
-        busy={busy}
-        onRelayToCalls={onRelayToCalls}
-      />
+      <section className="flex flex-1 flex-col gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold tracking-tight text-ink">
+            {UI_STRINGS.deskRoundTitle}
+          </h2>
+          {onOpenQueue ? (
+            <button
+              type="button"
+              onClick={onOpenQueue}
+              className="desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm border border-line bg-panel px-3 text-xs font-medium text-ink hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <span>{UI_STRINGS.deskOpenQueue}</span>
+              <ArrowRight aria-hidden="true" size={13} strokeWidth={1.75} />
+            </button>
+          ) : null}
+        </div>
+
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+          {activeRound.targets.map((target) => {
+            const isTerminal = TERMINAL_CALL_STATUSES.has(target.call_status);
+            return (
+              <li
+                key={target.target_call_id}
+                className="flex min-h-[var(--desk-row-min-h)] flex-wrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <span className="truncate text-sm font-medium text-ink">
+                  {target.driver_name}
+                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${CALL_STATUS_BADGE_CLASS[target.call_status]}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${CALL_STATUS_DOT_CLASS[target.call_status]}`}
+                    />
+                    <span>{formatCallStatus(target.call_status)}</span>
+                  </span>
+                  {!isTerminal && onEndCall ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onEndCall(target.target_call_id)}
+                      aria-label={UI_STRINGS.deskEndCallLabel(target.driver_name)}
+                      className="desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-danger-soft px-2.5 text-xs font-medium text-danger hover:bg-danger hover:text-on-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger disabled:opacity-50"
+                    >
+                      <PhoneOff aria-hidden="true" size={13} strokeWidth={1.75} />
+                      <span>{UI_STRINGS.deskEndCall}</span>
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     );
   }
 

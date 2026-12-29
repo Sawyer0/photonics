@@ -4,13 +4,18 @@ import {
   JoinQueueItemRequestSchema,
   LeaveQueueItemRequestSchema,
   PostDeskMessageRequestSchema,
+  type DeskMessageDelivery,
   type EscalationQueueItem,
 } from '@swarm-voice/contracts';
 import type { Clock } from '../../infra/clock.js';
 import type { DbClient } from '../../infra/db/client.js';
+import type { CheckpointRepo } from '../../infra/db/repositories/checkpoint.repo.js';
 import type { DispatcherRepo } from '../../infra/db/repositories/dispatcher.repo.js';
+import type { DriverRepo } from '../../infra/db/repositories/driver.repo.js';
 import type { EscalationQueueRepo } from '../../infra/db/repositories/escalation-queue.repo.js';
 import { InvalidTransitionError, PolicyViolationError } from '../../infra/errors.js';
+import type { TwilioGateway } from '../../infra/twilio/twilio-gateway.js';
+import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import type { DeskQueueService } from '../../modules/dispatcher-desk/desk-queue.service.js';
 import type { DeskThreadService } from '../../modules/dispatcher-desk/desk-thread.service.js';
 import type { DeskJoinService } from '../../modules/dispatcher-desk/desk-join.service.js';
@@ -30,6 +35,12 @@ export interface DeskRoutesOptions {
   readonly queueService: DeskQueueService;
   readonly dispatcherRepo: DispatcherRepo;
   readonly queueRepo: EscalationQueueRepo;
+  readonly driverRepo?: DriverRepo;
+  readonly checkpointRepo?: CheckpointRepo;
+  readonly actorRegistry?: ActorRegistry;
+  readonly twilioGateway?: TwilioGateway;
+  readonly twilioFromNumber?: string;
+  readonly outboundSmsEnabled?: boolean;
   readonly deskJoinService: DeskJoinService;
   readonly swarmApiKey: string;
   readonly deskAuthDisabled: boolean;
@@ -131,6 +142,63 @@ export function registerDeskRoutes(
       throw new PolicyViolationError('Only dispatcher notes can be posted from the desk');
     }
     const message = await options.threadService.postDispatcherNote(itemId, body.body);
-    return reply.status(201).send(message);
+
+    let deliveredVia: DeskMessageDelivery = 'note_only';
+    const queueRow = await options.db.transaction((tx) =>
+      options.queueRepo.findById(tx, itemId),
+    );
+    if (queueRow !== null) {
+      const actor = options.actorRegistry?.getByCallId(queueRow.call_id);
+      if (actor?.relayDispatcherMessage !== undefined) {
+        try {
+          const spoken = await actor.relayDispatcherMessage(message.body);
+          if (spoken) {
+            deliveredVia = 'voice';
+          }
+        } catch (err: unknown) {
+          request.log.warn(
+            { err, item_id: itemId, call_id: queueRow.call_id },
+            'desk_thread_voice_relay_failed',
+          );
+        }
+      }
+
+      if (
+        deliveredVia === 'note_only' &&
+        options.outboundSmsEnabled === true &&
+        options.twilioGateway !== undefined &&
+        options.twilioFromNumber !== undefined &&
+        options.twilioFromNumber.length > 0
+      ) {
+        const driverPhone = await options.db.transaction(async (tx) => {
+          if (queueRow.driver_id !== null && options.driverRepo !== undefined) {
+            const driver = await options.driverRepo.findById(tx, queueRow.driver_id);
+            if (driver !== null) return driver.phone_e164;
+          }
+          if (options.checkpointRepo !== undefined) {
+            const cp = await options.checkpointRepo.findById(tx, queueRow.call_id);
+            if (cp !== null) return cp.target_phone;
+          }
+          return null;
+        });
+        if (driverPhone !== null && /^\+[1-9]\d{1,14}$/u.test(driverPhone)) {
+          try {
+            await options.twilioGateway.sendSms({
+              to: driverPhone,
+              from: options.twilioFromNumber,
+              body: message.body,
+            });
+            deliveredVia = 'sms';
+          } catch (err: unknown) {
+            request.log.warn(
+              { err, item_id: itemId, call_id: queueRow.call_id },
+              'desk_thread_sms_failed',
+            );
+          }
+        }
+      }
+    }
+
+    return reply.status(201).send({ ...message, delivered_via: deliveredVia });
   });
 }

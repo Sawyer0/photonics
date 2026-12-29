@@ -71,14 +71,40 @@ export const EscalationQueueItemSchema = z.object({
 });
 export type EscalationQueueItem = z.infer<typeof EscalationQueueItemSchema>;
 
+export const DeskMessageDeliverySchema = z.enum(["voice", "sms", "note_only"]);
+export type DeskMessageDelivery = z.infer<typeof DeskMessageDeliverySchema>;
+
 export const DeskMessageSchema = z.object({
   id: z.string().min(1),
   queue_item_id: z.string().min(1),
   author: DeskMessageAuthorSchema,
   body: z.string().min(1).max(2000),
   created_at: z.string().datetime({ offset: true }),
+  delivered_via: DeskMessageDeliverySchema.optional(),
 });
 export type DeskMessage = z.infer<typeof DeskMessageSchema>;
+
+export const DeskFollowupKindSchema = z.enum(["callback", "voicemail"]);
+export type DeskFollowupKind = z.infer<typeof DeskFollowupKindSchema>;
+
+export const DeskFollowupStatusSchema = z.enum(["PENDING", "COMPLETED", "CANCELLED"]);
+export type DeskFollowupStatus = z.infer<typeof DeskFollowupStatusSchema>;
+
+export const DeskFollowupItemSchema = z.object({
+  id: z.string().min(1),
+  kind: DeskFollowupKindSchema,
+  driver_id: z.string().min(1).nullable(),
+  driver_name: z.string().min(1),
+  phone_e164: z.string().min(1),
+  load_id: z.string().min(1).nullable(),
+  campaign_id: z.string().min(1),
+  target_call_id: z.string().min(1).nullable(),
+  status: DeskFollowupStatusSchema,
+  scheduled_at: z.string().datetime({ offset: true }).nullable(),
+  occurred_at: z.string().datetime({ offset: true }),
+  summary: z.string().min(1),
+});
+export type DeskFollowupItem = z.infer<typeof DeskFollowupItemSchema>;
 
 export const CheckinRoundTargetSchema = z.object({
   driver_id: z.string().min(1),

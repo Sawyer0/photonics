@@ -1,7 +1,9 @@
 import {
   ActiveCheckinRoundResponseSchema,
+  CancelFollowupResponseSchema,
   CreateDispatcherRequestSchema,
   CreateDriverRequestSchema,
+  DeskFollowupsResponseSchema,
   DeskMessageSchema,
   DeskQueueResponseSchema,
   DeskThreadResponseSchema,
@@ -9,6 +11,7 @@ import {
   DispatcherSchema,
   DriverRosterResponseSchema,
   DriverSchema,
+  EndRoundCallResponseSchema,
   JoinQueueItemRequestSchema,
   JoinQueueItemResponseSchema,
   LeaveQueueItemRequestSchema,
@@ -21,8 +24,10 @@ import {
   StartCheckinRoundRequestSchema,
   StartCheckinRoundResponseSchema,
   type ActiveCheckinRoundResponse,
+  type CancelFollowupResponse,
   type CreateDispatcherRequest,
   type CreateDriverRequest,
+  type DeskFollowupsResponse,
   type DeskMessage,
   type DeskQueueResponse,
   type DeskThreadResponse,
@@ -30,6 +35,7 @@ import {
   type DispatcherListResponse,
   type Driver,
   type DriverRosterResponse,
+  type EndRoundCallResponse,
   type JoinQueueItemRequest,
   type JoinQueueItemResponse,
   type LeaveQueueItemRequest,
@@ -139,5 +145,22 @@ export class DeskClient extends HttpClient {
     const validated = RelayToCallsRequestSchema.parse(input);
     const data = await this.requestJson('POST', '/v1/desk/rounds/relay', validated);
     return RelayToCallsResponseSchema.parse(data);
+  }
+
+  async endRoundCall(targetCallId: string): Promise<EndRoundCallResponse> {
+    const path = `/v1/desk/rounds/calls/${encodeURIComponent(targetCallId)}/end`;
+    const data = await this.requestJson('POST', path);
+    return EndRoundCallResponseSchema.parse(data);
+  }
+
+  async getFollowups(): Promise<DeskFollowupsResponse> {
+    const data = await this.requestJson('GET', '/v1/desk/followups');
+    return DeskFollowupsResponseSchema.parse(data);
+  }
+
+  async cancelFollowupCallback(timerId: string): Promise<CancelFollowupResponse> {
+    const path = `/v1/desk/followups/${encodeURIComponent(timerId)}/cancel`;
+    const data = await this.requestJson('POST', path);
+    return CancelFollowupResponseSchema.parse(data);
   }
 }

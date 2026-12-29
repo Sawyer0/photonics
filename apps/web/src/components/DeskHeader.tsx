@@ -4,13 +4,14 @@ import { Moon, Sun } from 'lucide-react';
 import { formatInitials } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
-export type DeskTab = 'queue' | 'round' | 'drivers' | 'lines';
+export type DeskTab = 'queue' | 'round' | 'drivers' | 'lines' | 'followups';
 
 export interface DeskHeaderProps {
   readonly activeTab: DeskTab;
   readonly onTabChange: (tab: DeskTab) => void;
   readonly queueCount: number;
   readonly linesCount: number;
+  readonly followupsCount?: number;
   readonly activeRound: CheckinRound | null;
   readonly dispatchers: readonly Dispatcher[];
   readonly activeDispatcher: Dispatcher | null;
@@ -27,8 +28,9 @@ export interface DeskHeaderProps {
 const TAB_ITEMS: readonly { readonly id: DeskTab; readonly label: string }[] = [
   { id: 'drivers', label: UI_STRINGS.deskTabDrivers },
   { id: 'round', label: UI_STRINGS.deskTabRound },
-  { id: 'lines', label: UI_STRINGS.deskTabLines },
   { id: 'queue', label: UI_STRINGS.deskTabQueue },
+  { id: 'followups', label: UI_STRINGS.deskTabFollowups },
+  { id: 'lines', label: UI_STRINGS.deskTabLines },
 ];
 
 export function DeskHeader({
@@ -36,6 +38,7 @@ export function DeskHeader({
   onTabChange,
   queueCount,
   linesCount,
+  followupsCount = 0,
   activeRound,
   dispatchers,
   activeDispatcher,
@@ -217,6 +220,11 @@ export function DeskHeader({
                 {tab.id === 'queue' && queueCount > 0 ? (
                   <span className="rounded-full bg-accent-quiet px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-accent">
                     {queueCount}
+                  </span>
+                ) : null}
+                {tab.id === 'followups' && followupsCount > 0 ? (
+                  <span className="rounded-full bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-warning">
+                    {followupsCount}
                   </span>
                 ) : null}
                 {tab.id === 'lines' && linesCount > 0 ? (
