@@ -7,6 +7,17 @@ export const E164PhoneSchema = z
   .string()
   .regex(/^\+[1-9]\d{1,14}$/, "Expected an E.164 phone number");
 
+/** A virtual browser WebRTC line endpoint for sandbox/judge testing. */
+export const BrowserLineEndpointSchema = z
+  .string()
+  .regex(/^client:browser-line-\d{1,2}$/, "Expected client:browser-line-<N>");
+
+/** Any supported driver voice endpoint: PSTN E.164 phone or browser line. */
+export const DriverEndpointSchema = z.union([
+  E164PhoneSchema,
+  BrowserLineEndpointSchema,
+]);
+
 /** Whether a dispatcher is reachable right now. */
 export const DispatcherShiftStateSchema = z.enum(["ON_SHIFT", "OFF_SHIFT", "BREAK"]);
 export type DispatcherShiftState = z.infer<typeof DispatcherShiftStateSchema>;
@@ -34,7 +45,7 @@ export type Dispatcher = z.infer<typeof DispatcherSchema>;
 
 export const DriverSchema = z.object({
   id: z.string().min(1),
-  phone_e164: E164PhoneSchema,
+  phone_e164: DriverEndpointSchema,
   display_name: z.string().min(1),
   carrier: z.string().min(1).nullable(),
   load_id: z.string().min(1).nullable(),
@@ -72,7 +83,7 @@ export type DeskMessage = z.infer<typeof DeskMessageSchema>;
 export const CheckinRoundTargetSchema = z.object({
   driver_id: z.string().min(1),
   driver_name: z.string().min(1),
-  phone_e164: E164PhoneSchema,
+  phone_e164: DriverEndpointSchema,
   target_call_id: z.string().min(1),
   call_status: CallStatusSchema,
 });

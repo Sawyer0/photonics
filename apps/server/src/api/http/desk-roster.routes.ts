@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  BrowserLineEndpointSchema,
   CreateDriverRequestSchema,
   ShiftToggleRequestSchema,
   normalizeEndpointAddress,
@@ -58,15 +59,24 @@ export function registerDeskRosterRoutes(
   app.post('/v1/desk/drivers', async (request, reply) => {
     requireDeskAuth(request.headers.authorization);
     const body = CreateDriverRequestSchema.parse(request.body);
-    const normalized = normalizeEndpointAddress(body.phone);
-    if (normalized === null || normalized.kind !== 'phone') {
-      throw new PolicyViolationError('Driver phone must be a valid E.164 number');
+    const trimmedPhone = body.phone.trim();
+    const browserLine = BrowserLineEndpointSchema.safeParse(trimmedPhone);
+    const normalized = browserLine.success ? null : normalizeEndpointAddress(trimmedPhone);
+    const endpoint = browserLine.success
+      ? browserLine.data
+      : normalized !== null && normalized.kind === 'phone'
+        ? normalized.address
+        : null;
+    if (endpoint === null) {
+      throw new PolicyViolationError(
+        'Driver endpoint must be a valid E.164 number or client:browser-line-<N>',
+      );
     }
     const id = `drv_${randomUUID()}`;
     const created = await options.db.transaction((tx) =>
       options.driverRepo.insert(tx, {
         id,
-        phoneE164: normalized.address,
+        phoneE164: endpoint,
         displayName: body.display_name,
         carrier: body.carrier ?? null,
         loadId: body.load_id ?? null,
@@ -76,7 +86,7 @@ export function registerDeskRosterRoutes(
     );
     if (!created) {
       throw new LockConflictError('That number already belongs to another driver', {
-        phone: normalized.address,
+        phone: endpoint,
       });
     }
     const row = await options.db.transaction((tx) =>

@@ -4,6 +4,8 @@ import { Button, Input, Label, TextField } from 'react-aria-components';
 import { Trash2, UserPlus } from 'lucide-react';
 import { UI_STRINGS } from '../strings';
 
+export type DriverEndpointType = 'phone' | 'browser';
+
 export interface DriverDraft {
   readonly phone: string;
   readonly displayName: string;
@@ -21,6 +23,19 @@ export interface DriverRosterPanelProps {
 const INPUT_CLASS =
   'desk-input h-9 w-full rounded-sm border border-line bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted';
 
+function nextBrowserLineId(drivers: readonly Driver[]): string {
+  const used = new Set(
+    drivers.map((d) => d.phone_e164).filter((v) => v.startsWith('client:browser-line-')),
+  );
+  for (let i = 1; i <= 99; i += 1) {
+    const candidate = `client:browser-line-${i}`;
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+  return 'client:browser-line-1';
+}
+
 export function DriverRosterPanel({
   drivers,
   busy,
@@ -28,9 +43,19 @@ export function DriverRosterPanel({
   onAdd,
   onRemove,
 }: DriverRosterPanelProps) {
+  const [endpointType, setEndpointType] = useState<DriverEndpointType>('phone');
   const [phone, setPhone] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [loadId, setLoadId] = useState('');
+
+  const handleEndpointTypeChange = (nextType: DriverEndpointType) => {
+    setEndpointType(nextType);
+    if (nextType === 'browser') {
+      setPhone(nextBrowserLineId(drivers));
+    } else if (phone.startsWith('client:')) {
+      setPhone('');
+    }
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -38,7 +63,7 @@ export function DriverRosterPanel({
       return;
     }
     void onAdd({ phone, displayName, loadId }).then(() => {
-      setPhone('');
+      setPhone(endpointType === 'browser' ? nextBrowserLineId(drivers) : '');
       setDisplayName('');
       setLoadId('');
     });
@@ -62,30 +87,40 @@ export function DriverRosterPanel({
               {UI_STRINGS.deskRosterEmpty}
             </li>
           ) : (
-            drivers.map((driver) => (
-              <li
-                key={driver.id}
-                className="flex min-h-[var(--desk-row-min-h)] items-center justify-between gap-3 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-ink">
-                    {driver.display_name}
-                  </p>
-                  <p className="truncate text-xs tabular-nums text-ink-muted">
-                    {driver.phone_e164}
-                    {driver.load_id !== null ? ` · ${driver.load_id}` : ''}
-                  </p>
-                </div>
-                <Button
-                  aria-label={UI_STRINGS.deskRosterRemoveLabel(driver.display_name)}
-                  isDisabled={busy}
-                  onPress={() => void onRemove(driver.id)}
-                  className="desk-btn inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-ink-muted outline-none hover:bg-danger-soft hover:text-danger focus-visible:ring-2 focus-visible:ring-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+            drivers.map((driver) => {
+              const isBrowserLine = driver.phone_e164.startsWith('client:');
+              return (
+                <li
+                  key={driver.id}
+                  className="flex min-h-[var(--desk-row-min-h)] items-center justify-between gap-3 px-4 py-3"
                 >
-                  <Trash2 aria-hidden="true" size={15} strokeWidth={1.75} />
-                </Button>
-              </li>
-            ))
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-medium text-ink">
+                        {driver.display_name}
+                      </p>
+                      {isBrowserLine ? (
+                        <span className="shrink-0 rounded-full bg-accent-quiet px-2 py-0.5 text-[11px] font-medium text-accent">
+                          {UI_STRINGS.deskRosterBrowserLineBadge}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="truncate text-xs tabular-nums text-ink-muted">
+                      {driver.phone_e164}
+                      {driver.load_id !== null ? ` · ${driver.load_id}` : ''}
+                    </p>
+                  </div>
+                  <Button
+                    aria-label={UI_STRINGS.deskRosterRemoveLabel(driver.display_name)}
+                    isDisabled={busy}
+                    onPress={() => void onRemove(driver.id)}
+                    className="desk-btn inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-ink-muted outline-none hover:bg-danger-soft hover:text-danger focus-visible:ring-2 focus-visible:ring-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+                  >
+                    <Trash2 aria-hidden="true" size={15} strokeWidth={1.75} />
+                  </Button>
+                </li>
+              );
+            })
           )}
         </ul>
 
@@ -93,6 +128,39 @@ export function DriverRosterPanel({
           onSubmit={handleSubmit}
           className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4"
         >
+          <div
+            role="tablist"
+            aria-label={UI_STRINGS.deskRosterEndpointTypeLabel}
+            className="grid grid-cols-2 gap-1 rounded-sm bg-canvas p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={endpointType === 'phone'}
+              onClick={() => handleEndpointTypeChange('phone')}
+              className={
+                endpointType === 'phone'
+                  ? 'desk-btn desk-seg-active rounded-sm px-2 py-1 text-xs font-medium'
+                  : 'desk-btn rounded-sm px-2 py-1 text-xs font-medium text-ink-muted hover:text-ink'
+              }
+            >
+              {UI_STRINGS.deskRosterPhone}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={endpointType === 'browser'}
+              onClick={() => handleEndpointTypeChange('browser')}
+              className={
+                endpointType === 'browser'
+                  ? 'desk-btn desk-seg-active rounded-sm px-2 py-1 text-xs font-medium'
+                  : 'desk-btn rounded-sm px-2 py-1 text-xs font-medium text-ink-muted hover:text-ink'
+              }
+            >
+              {UI_STRINGS.deskRosterBrowserLine}
+            </button>
+          </div>
+
           <TextField
             value={displayName}
             onChange={setDisplayName}
@@ -113,10 +181,16 @@ export function DriverRosterPanel({
             className="flex flex-col gap-1.5"
           >
             <Label className="text-xs font-medium text-ink-2">
-              {UI_STRINGS.deskRosterPhone}
+              {endpointType === 'browser'
+                ? UI_STRINGS.deskRosterBrowserLineLabel
+                : UI_STRINGS.deskRosterPhone}
             </Label>
             <Input
-              placeholder={UI_STRINGS.deskRosterPhonePlaceholder}
+              placeholder={
+                endpointType === 'browser'
+                  ? UI_STRINGS.deskRosterBrowserLinePlaceholder
+                  : UI_STRINGS.deskRosterPhonePlaceholder
+              }
               className={INPUT_CLASS}
             />
           </TextField>

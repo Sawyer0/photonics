@@ -1,10 +1,10 @@
-import { E164PhoneSchema } from "@swarm-voice/contracts";
+import { DriverEndpointSchema } from "@swarm-voice/contracts";
 import { z } from "zod";
 import type { DbTransaction } from "../client.js";
 
 const DriverRowSchema = z.object({
   id: z.string(),
-  phone_e164: E164PhoneSchema,
+  phone_e164: DriverEndpointSchema,
   display_name: z.string(),
   carrier: z.string().nullable(),
   load_id: z.string().nullable(),
