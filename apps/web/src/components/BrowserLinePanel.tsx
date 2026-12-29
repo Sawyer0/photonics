@@ -1,5 +1,9 @@
 import { Mic, MicOff, Phone, PhoneOff, Plus, Trash2 } from 'lucide-react';
-import type { BrowserLine, BrowserLineStatus } from '../hooks/use-browser-lines';
+import {
+  MAX_BROWSER_LINES,
+  type BrowserLine,
+  type BrowserLineStatus,
+} from '../hooks/use-browser-lines';
 import { assertNever } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -74,20 +78,33 @@ export function BrowserLinePanel({
   onHangupLine,
   onRemoveLine,
 }: BrowserLinePanelProps) {
+  const atLimit = lines.length >= MAX_BROWSER_LINES;
+
   return (
     <section className="flex flex-1 flex-col gap-5 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-base font-semibold tracking-tight text-ink">
-          {UI_STRINGS.browserLinesTitle}
-        </h2>
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-base font-semibold tracking-tight text-ink">
+            {UI_STRINGS.browserLinesTitle}
+          </h2>
+          <span className="rounded-full bg-raised px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-muted">
+            {lines.length} / {MAX_BROWSER_LINES}
+          </span>
+        </div>
         <button
           type="button"
-          disabled={!apiKeyReady || adding}
+          disabled={!apiKeyReady || adding || atLimit}
           onClick={onAddLine}
           className="desk-btn inline-flex h-9 items-center gap-1.5 rounded-sm bg-accent px-3.5 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus aria-hidden="true" size={14} strokeWidth={2} />
-          <span>{adding ? UI_STRINGS.addingBrowserLine : UI_STRINGS.addBrowserLine}</span>
+          <span>
+            {adding
+              ? UI_STRINGS.addingBrowserLine
+              : atLimit
+                ? UI_STRINGS.maxBrowserLinesReached
+                : UI_STRINGS.addBrowserLine}
+          </span>
         </button>
       </div>
 

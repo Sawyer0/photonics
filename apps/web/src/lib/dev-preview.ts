@@ -8,7 +8,11 @@ import type {
   EscalationQueueItem,
 } from '@swarm-voice/contracts';
 import type { DriverDraft } from '../components/DriverRosterPanel';
-import type { BrowserLine, BrowserLinesController } from '../hooks/use-browser-lines';
+import {
+  MAX_BROWSER_LINES,
+  type BrowserLine,
+  type BrowserLinesController,
+} from '../hooks/use-browser-lines';
 import type { DeskController } from '../hooks/use-desk';
 
 export function isDevPreviewEnabled(): boolean {
@@ -374,8 +378,15 @@ export function usePreviewBrowserLines(): BrowserLinesController {
 
   const addLine = useCallback(async () => {
     setLines((prev) => {
-      const nextNum = prev.length + 1;
-      const id = `browser-line-${nextNum}`;
+      if (prev.length >= MAX_BROWSER_LINES) {
+        return prev;
+      }
+      const existing = new Set(prev.map((line) => line.id));
+      let slot = 1;
+      while (existing.has(`browser-line-${slot}`)) {
+        slot += 1;
+      }
+      const id = `browser-line-${slot}`;
       return [
         ...prev,
         {

@@ -31,6 +31,7 @@ export const UI_STRINGS = {
   browserLinesTitle: 'Browser WebRTC Lines',
   addBrowserLine: 'Add Browser Line',
   addingBrowserLine: 'Connecting...',
+  maxBrowserLinesReached: 'Max lines reached',
   noBrowserLines: 'No virtual lines active. Add a line to answer calls in-browser.',
   lineAnswer: 'Answer',
   lineMute: 'Mute',

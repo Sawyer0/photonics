@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchSandboxVoiceToken } from '../lib/voice-token';
 import { UI_STRINGS } from '../strings';
 
+export const MAX_BROWSER_LINES = 3;
+
 export type BrowserLineStatus =
   | 'INITIALIZING'
   | 'READY'
@@ -37,7 +39,7 @@ export function useBrowserLines(): BrowserLinesController {
   const [lines, setLines] = useState<readonly BrowserLine[]>([]);
   const [adding, setAdding] = useState(false);
   const runtimeRef = useRef<Map<string, ManagedLineRuntime>>(new Map());
-  const nextIndexRef = useRef(1);
+  const reservedIdsRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
 
   const updateLine = useCallback(
@@ -51,10 +53,16 @@ export function useBrowserLines(): BrowserLinesController {
 
   const addLine = useCallback(
     async (apiKey: string) => {
-      const index = nextIndexRef.current;
-      nextIndexRef.current += 1;
-      const lineId = `browser-line-${index}`;
+      if (reservedIdsRef.current.size >= MAX_BROWSER_LINES) {
+        return;
+      }
+      let slot = 1;
+      while (reservedIdsRef.current.has(`browser-line-${slot}`)) {
+        slot += 1;
+      }
+      const lineId = `browser-line-${slot}`;
       const identity = `client:${lineId}`;
+      reservedIdsRef.current.add(lineId);
 
       setAdding(true);
       setLines((prev) => [
@@ -178,18 +186,21 @@ export function useBrowserLines(): BrowserLinesController {
       runtime.device.destroy();
       runtimeRef.current.delete(lineId);
     }
+    reservedIdsRef.current.delete(lineId);
     setLines((prev) => prev.filter((line) => line.id !== lineId));
   }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     const runtimes = runtimeRef.current;
+    const reservedIds = reservedIdsRef.current;
     return () => {
       mountedRef.current = false;
       for (const runtime of runtimes.values()) {
         runtime.device.destroy();
       }
       runtimes.clear();
+      reservedIds.clear();
     };
   }, []);
 
