@@ -173,4 +173,40 @@ describe("Durable CommandProcessor", () => {
     expect(replay).toEqual({ answer: 42 });
     expect(runCount).toBe(1);
   });
+
+  it("fails orphaned commands with no executor so subsequent commands unblock", async () => {
+    const processor = new CommandProcessor({
+      db,
+      clock,
+      inbox,
+      workerToken: "worker-recovery",
+      leaseTtlMs: 30_000,
+    });
+
+    const oldIso = toUtcIso(clock.nowMs() - 60_000);
+    await inbox.acceptCommand(db, {
+      commandId: "cmd-orphan",
+      campaignId: "cmp-orphan",
+      commandType: "STALE_CMD",
+      idempotencyKey: "orphan-key-1",
+      requestHash: "h-orphan",
+      inputJson: "{}",
+      nowIso: oldIso,
+    });
+
+    const result = await processor.execute(
+      {
+        campaignId: "cmp-orphan",
+        commandType: "NEW_CMD",
+        idempotencyKey: "new-key-1",
+        input: { ok: true },
+      },
+      async () => ({ unblocked: true }),
+    );
+    expect(result).toEqual({ unblocked: true });
+
+    const orphan = await inbox.getCommandById(db, "cmd-orphan");
+    expect(orphan?.status).toBe("FAILED");
+    expect(orphan?.error_code).toBe("ORPHANED_COMMAND");
+  });
 });

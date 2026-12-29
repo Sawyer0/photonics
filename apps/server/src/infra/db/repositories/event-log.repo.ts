@@ -31,6 +31,12 @@ export class EventLogRepo {
   }
 
   public async nextSeq(tx: DbTransaction, campaignId: string): Promise<number> {
+    if (tx.dialect === "postgres") {
+      await tx.query(
+        `SELECT campaign_id FROM campaigns WHERE campaign_id = $1 FOR UPDATE`,
+        [campaignId],
+      );
+    }
     const rows = await tx.query<CampaignEventSeqRow>(
       `SELECT COALESCE(MAX(seq), 0) AS seq FROM campaign_events
        WHERE campaign_id = $1`,

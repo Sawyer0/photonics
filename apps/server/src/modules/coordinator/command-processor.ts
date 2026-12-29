@@ -179,6 +179,22 @@ export class CommandProcessor {
       const executor =
         this.executors.get(claimed.command.command_id) ?? fallbackExecutor;
       if (!executor) {
+        const ageMs = nowMs - Date.parse(claimed.command.created_at);
+        if (ageMs >= this.leaseTtlMs || claimed.command.attempt_count >= 2) {
+          await this.db.transaction((tx) =>
+            this.inbox.verifyFenceAndFail(tx, {
+              commandId: claimed.command.command_id,
+              campaignId,
+              workerToken: this.workerToken,
+              fencingToken: claimed.fencingToken,
+              errorCode: "ORPHANED_COMMAND",
+              errorMessage:
+                "Command has no active executor after process restart",
+              nowIso,
+            }),
+          );
+          continue;
+        }
         // Never leave a claimed command orphaned: release it so the campaign
         // queue can make progress (or another worker can pick it up).
         await this.db.transaction((tx) =>
