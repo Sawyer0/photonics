@@ -8,6 +8,7 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:invariants": "vitest run tests/invariants",
+    "eval:agent": "node dist/eval/freight-agent-eval.js",
     "db:seed": "node scripts/seed-desk.mjs",
     "build": "tsc && node scripts/copy-migrations.mjs"
   },

@@ -10,6 +10,7 @@
     "lint": "pnpm emit-contract-types && pnpm -r lint",
     "test": "pnpm -r test",
     "test:invariants": "pnpm --filter @swarm-voice/server test:invariants",
+    "eval:agent": "pnpm --filter @swarm-voice/server build && pnpm --filter @swarm-voice/server eval:agent",
     "build": "pnpm -r build"
   },
   "devDependencies": {
