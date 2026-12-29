@@ -6,6 +6,7 @@ import type { Logger } from '../../infra/logger.js';
 export const NOTE_FLUSH_MAX_UTTERANCES = 3;
 export const NOTE_FLUSH_DELAY_MS = 8000;
 export const NOTE_MAX_CHARS = 400;
+const NOTE_MAX_OUTPUT_TOKENS = 512;
 
 const NoteSchema = z.object({
   note: z.string().max(NOTE_MAX_CHARS),
@@ -103,10 +104,11 @@ export class NoteTakerFlow {
           'You summarize a live dispatch call for a desk thread. ' +
           'Write 1 to 2 plain sentences. Name who said what when it matters. ' +
           'Never produce a verbatim transcript. Never include secrets, ' +
-          'credentials, API keys, or tokens. Return only the note.',
+          'credentials, API keys, or tokens. ' +
+          'Return ONLY a valid JSON object matching this exact schema: {"note":"string"}.',
         userPrompt: `Summarize this exchange:\n${batch.map((line) => `- ${line}`).join('\n')}`,
         schema: NoteSchema,
-        maxOutputTokens: 200,
+        maxOutputTokens: NOTE_MAX_OUTPUT_TOKENS,
         timeoutMs: 5000,
       });
       const note = result.note.trim().slice(0, NOTE_MAX_CHARS);
