@@ -28,6 +28,7 @@ function DeskLayout({ desk }: DeskLayoutProps) {
   const { theme, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<DeskTab>('queue');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [queueSidebarOpen, setQueueSidebarOpen] = useState(true);
   const [deselectedDriverIds, setDeselectedDriverIds] = useState<ReadonlySet<string>>(
     () => new Set<string>(),
   );
@@ -84,7 +85,6 @@ function DeskLayout({ desk }: DeskLayoutProps) {
             busy={desk.busy}
             theme={theme}
             onToggleTheme={toggleTheme}
-            onStartRound={handleStartRound}
             onToggleShift={(dispatcherId, state) => {
               void desk.toggleShift(dispatcherId, state);
             }}
@@ -151,9 +151,15 @@ function DeskLayout({ desk }: DeskLayoutProps) {
                 busy={desk.busy}
               />
             ) : (
-              <div className="grid flex-1 lg:grid-cols-[minmax(280px,340px)_1fr]">
+              <div
+                className={
+                  queueSidebarOpen
+                    ? 'grid flex-1 lg:grid-cols-[minmax(280px,340px)_1fr]'
+                    : 'grid flex-1 lg:grid-cols-1'
+                }
+              >
                 <div
-                  className={`${mobileDetailOpen ? 'hidden lg:block' : 'block'} border-line lg:border-r`}
+                  className={`${mobileDetailOpen ? 'hidden' : 'block'} ${queueSidebarOpen ? 'lg:block' : 'lg:hidden'} border-line lg:border-r`}
                 >
                   <DeskQueue
                     items={items}
@@ -180,8 +186,13 @@ function DeskLayout({ desk }: DeskLayoutProps) {
                       void desk.leaveSelected();
                     }}
                     onPostNote={desk.reply}
+                    sidebarCollapsed={!queueSidebarOpen}
                     onBack={() => {
-                      setMobileDetailOpen(false);
+                      if (mobileDetailOpen && !window.matchMedia('(min-width: 1024px)').matches) {
+                        setMobileDetailOpen(false);
+                      } else {
+                        setQueueSidebarOpen((prev) => !prev);
+                      }
                     }}
                   />
                 </div>

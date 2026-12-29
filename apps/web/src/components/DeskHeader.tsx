@@ -1,5 +1,5 @@
 import type { CheckinRound, Dispatcher, DispatcherShiftState } from '@swarm-voice/contracts';
-import { Moon, Play, Radio, Sun } from 'lucide-react';
+import { Moon, Radio, Sun } from 'lucide-react';
 import { formatInitials } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -14,14 +14,13 @@ export interface DeskHeaderProps {
   readonly busy: boolean;
   readonly theme: 'light' | 'dark';
   readonly onToggleTheme: () => void;
-  readonly onStartRound: () => void;
   readonly onToggleShift: (dispatcherId: string, state: DispatcherShiftState) => void;
 }
 
 const TAB_ITEMS: readonly { readonly id: DeskTab; readonly label: string }[] = [
-  { id: 'queue', label: UI_STRINGS.deskTabQueue },
-  { id: 'round', label: UI_STRINGS.deskTabRound },
   { id: 'drivers', label: UI_STRINGS.deskTabDrivers },
+  { id: 'round', label: UI_STRINGS.deskTabRound },
+  { id: 'queue', label: UI_STRINGS.deskTabQueue },
 ];
 
 export function DeskHeader({
@@ -33,7 +32,6 @@ export function DeskHeader({
   busy,
   theme,
   onToggleTheme,
-  onStartRound,
   onToggleShift,
 }: DeskHeaderProps) {
   const onShiftCount = dispatchers.filter((d) => d.shift_state === 'ON_SHIFT').length;
@@ -108,16 +106,6 @@ export function DeskHeader({
             ) : (
               <Moon aria-hidden="true" size={15} strokeWidth={1.75} />
             )}
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onStartRound}
-            className="desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-accent px-3 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Play aria-hidden="true" size={13} strokeWidth={2} />
-            <span>{busy ? UI_STRINGS.deskRoundStarting : UI_STRINGS.deskRoundStart}</span>
           </button>
         </div>
       </div>

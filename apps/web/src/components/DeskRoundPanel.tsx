@@ -116,11 +116,11 @@ export function DeskRoundPanel({
           <h2 className="text-base font-semibold tracking-tight text-ink">
             {UI_STRINGS.deskRoundTitle}
           </h2>
-          <p className="mt-0.5 text-xs text-ink-muted">
-            {activeRound !== null
-              ? UI_STRINGS.deskRoundSummary(activeRound.targets.length)
-              : UI_STRINGS.deskRoundNone}
-          </p>
+          {activeRound === null ? (
+            <p className="mt-0.5 text-xs text-ink-muted">
+              {UI_STRINGS.deskRoundNone}
+            </p>
+          ) : null}
         </div>
 
         <button

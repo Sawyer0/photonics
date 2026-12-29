@@ -138,6 +138,8 @@ export const UI_STRINGS = {
   deskReasonLabel: 'Reason for escalation',
   deskActivityLabel: 'Activity',
   deskBackToQueue: 'Back to queue',
+  deskHideQueue: 'Hide queue',
+  deskShowQueue: 'Show queue',
   deskJoin: 'Join call',
   deskJoining: 'Joining...',
   deskLeave: 'Leave call',

@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { ChevronLeft, Phone, PhoneOff, Send } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Phone, PhoneOff, Send } from 'lucide-react';
 import type { DeskMessage, EscalationQueueItem } from '@swarm-voice/contracts';
 import { formatDurationSeconds, formatTimeShort } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
@@ -15,6 +15,7 @@ export interface DeskThreadPanelProps {
   readonly onLeave: () => void;
   readonly onPostNote: (body: string) => Promise<void>;
   readonly onBack?: () => void;
+  readonly sidebarCollapsed?: boolean;
 }
 
 function severityPillClass(severity: EscalationQueueItem['severity']): string {
@@ -42,6 +43,7 @@ export function DeskThreadPanel({
   onLeave,
   onPostNote,
   onBack,
+  sidebarCollapsed = false,
 }: DeskThreadPanelProps) {
   const [draft, setDraft] = useState('');
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -80,10 +82,15 @@ export function DeskThreadPanel({
               <button
                 type="button"
                 onClick={onBack}
-                aria-label={UI_STRINGS.deskBackToQueue}
+                aria-expanded={!sidebarCollapsed}
+                aria-label={sidebarCollapsed ? UI_STRINGS.deskShowQueue : UI_STRINGS.deskHideQueue}
                 className="desk-btn -ml-1.5 mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-ink-2 hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                {sidebarCollapsed ? (
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                )}
               </button>
             )}
             <div className="min-w-0">
