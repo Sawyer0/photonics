@@ -123,6 +123,12 @@ export function DeskRoundPanel({
     ? UI_STRINGS.deskRoundStarting
     : UI_STRINGS.deskRoundStartCount(selectedDriverIds.length);
 
+  const nameCounts = new Map<string, number>();
+  for (const driver of drivers) {
+    const key = driver.display_name.trim().toLowerCase();
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
+
   return (
     <section className="flex flex-1 flex-col gap-5 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -162,6 +168,8 @@ export function DeskRoundPanel({
         <ul className="divide-y divide-line">
           {drivers.map((driver) => {
             const checked = selectedSet.has(driver.id);
+            const hasDuplicateName =
+              (nameCounts.get(driver.display_name.trim().toLowerCase()) ?? 0) > 1;
             return (
               <li key={driver.id}>
                 <label className="flex min-h-[var(--desk-row-min-h)] cursor-pointer items-center gap-3 px-4 py-3 text-sm text-ink hover:bg-raised/60">
@@ -174,7 +182,7 @@ export function DeskRoundPanel({
                   <span className="min-w-0 flex-1 truncate font-medium">
                     {driver.display_name}
                   </span>
-                  {driver.load_id !== null ? (
+                  {hasDuplicateName && driver.load_id !== null ? (
                     <span className="shrink-0 text-xs tabular-nums text-ink-muted">
                       {driver.load_id}
                     </span>
