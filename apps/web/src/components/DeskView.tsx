@@ -103,7 +103,7 @@ function DeskLayout({ desk }: DeskLayoutProps) {
                 onStartRound={handleStartRound}
               />
             ) : activeTab === 'drivers' ? (
-              <div className="max-w-3xl p-5 sm:p-6">
+              <div className="flex-1 p-5 sm:p-6">
                 <DriverRosterPanel
                   drivers={desk.drivers}
                   busy={desk.busy}

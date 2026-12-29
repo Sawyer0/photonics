@@ -45,51 +45,54 @@ export function DriverRosterPanel({
   };
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex flex-col gap-5">
       <div>
         <h2 className="text-base font-semibold tracking-tight text-ink">
           {UI_STRINGS.deskRosterTitle}
         </h2>
-        <p className="mt-0.5 text-sm text-ink-muted">
+        <p className="mt-0.5 text-xs text-ink-muted">
           {UI_STRINGS.deskRosterSubtitle}
         </p>
       </div>
 
-      <ul className="desk-shell-surface divide-y divide-line overflow-hidden">
-        {drivers.length === 0 ? (
-          <li className="px-[var(--desk-row-px)] py-[var(--desk-row-py)] text-sm text-ink-muted">
-            {UI_STRINGS.deskRosterEmpty}
-          </li>
-        ) : (
-          drivers.map((driver) => (
-            <li
-              key={driver.id}
-              className="flex min-h-[var(--desk-row-min-h)] items-center justify-between gap-3 px-[var(--desk-row-px)] py-[var(--desk-row-py)]"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-ink">
-                  {driver.display_name}
-                </p>
-                <p className="truncate text-xs tabular-nums text-ink-muted">
-                  {driver.phone_e164}
-                  {driver.load_id !== null ? ` · ${driver.load_id}` : ''}
-                </p>
-              </div>
-              <Button
-                aria-label={UI_STRINGS.deskRosterRemoveLabel(driver.display_name)}
-                isDisabled={busy}
-                onPress={() => void onRemove(driver.id)}
-                className="desk-btn inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-ink-muted outline-none hover:bg-danger-soft hover:text-danger focus-visible:ring-2 focus-visible:ring-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
-              >
-                <Trash2 aria-hidden="true" size={15} strokeWidth={1.75} />
-              </Button>
+      <div className="grid gap-5 lg:grid-cols-[1fr_280px] lg:items-start">
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+          {drivers.length === 0 ? (
+            <li className="px-4 py-6 text-center text-xs text-ink-muted">
+              {UI_STRINGS.deskRosterEmpty}
             </li>
-          ))
-        )}
-      </ul>
+          ) : (
+            drivers.map((driver) => (
+              <li
+                key={driver.id}
+                className="flex min-h-[var(--desk-row-min-h)] items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-ink">
+                    {driver.display_name}
+                  </p>
+                  <p className="truncate text-xs tabular-nums text-ink-muted">
+                    {driver.phone_e164}
+                    {driver.load_id !== null ? ` · ${driver.load_id}` : ''}
+                  </p>
+                </div>
+                <Button
+                  aria-label={UI_STRINGS.deskRosterRemoveLabel(driver.display_name)}
+                  isDisabled={busy}
+                  onPress={() => void onRemove(driver.id)}
+                  className="desk-btn inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-ink-muted outline-none hover:bg-danger-soft hover:text-danger focus-visible:ring-2 focus-visible:ring-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+                >
+                  <Trash2 aria-hidden="true" size={15} strokeWidth={1.75} />
+                </Button>
+              </li>
+            ))
+          )}
+        </ul>
 
-      <form onSubmit={handleSubmit} className="desk-shell-surface flex flex-col gap-3 p-4">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4"
+        >
           <TextField
             value={displayName}
             onChange={setDisplayName}
@@ -131,29 +134,27 @@ export function DriverRosterPanel({
               className={INPUT_CLASS}
             />
           </TextField>
-        </div>
 
-        <div className="flex justify-end">
           <Button
             type="submit"
             isDisabled={busy}
-            className="desk-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-sm bg-accent px-4 text-sm font-medium text-on-accent outline-none hover:bg-accent-strong focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+            className="desk-btn mt-1 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-sm bg-accent px-4 text-xs font-medium text-on-accent outline-none hover:bg-accent-strong focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
           >
             <UserPlus aria-hidden="true" size={14} strokeWidth={1.75} />
             <span>{UI_STRINGS.deskRosterAdd}</span>
           </Button>
-        </div>
-      </form>
 
-      {error !== null ? (
-        <p
-          role="status"
-          aria-live="assertive"
-          className="text-xs text-danger"
-        >
-          {error}
-        </p>
-      ) : null}
+          {error !== null ? (
+            <p
+              role="status"
+              aria-live="assertive"
+              className="text-xs text-danger"
+            >
+              {error}
+            </p>
+          ) : null}
+        </form>
+      </div>
     </section>
   );
 }
