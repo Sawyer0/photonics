@@ -185,9 +185,9 @@ export function useDesk(): DeskController {
 
   const selectedItem = queue?.items.find((item) => item.id === selectedItemId) ?? null;
   const activeDispatcher =
-    dispatchers.find((d) => d.id === activeDispatcherId) ??
-    dispatchers[0] ??
-    null;
+    activeDispatcherId !== null
+      ? (dispatchers.find((d) => d.id === activeDispatcherId) ?? null)
+      : null;
   const onShiftDispatcher =
     activeDispatcher !== null && activeDispatcher.shift_state === 'ON_SHIFT'
       ? activeDispatcher

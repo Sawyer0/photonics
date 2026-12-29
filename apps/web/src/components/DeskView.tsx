@@ -7,6 +7,7 @@ import { useDevPreviewDesk, usePreviewBrowserLines } from '../lib/dev-preview';
 import { getStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
 import { BrowserLinePanel } from './BrowserLinePanel';
+import { DeskClockInScreen } from './DeskClockInScreen';
 import { DeskHeader, type DeskTab } from './DeskHeader';
 import { DeskQueue } from './DeskQueue';
 import { DeskRoundPanel } from './DeskRoundPanel';
@@ -129,6 +130,17 @@ function DeskLayout({
   const handleStartRound = () => {
     void desk.startRound(desk.drivers.length > 0 ? selectedDriverIds : undefined);
   };
+
+  if (!walkthroughActive && desk.activeDispatcher === null) {
+    return (
+      <DeskClockInScreen
+        busy={desk.busy}
+        wakingUp={desk.wakingUp}
+        error={desk.error}
+        onClockIn={desk.createDispatcher}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-canvas text-ink sm:flex sm:items-center sm:justify-center sm:p-6">
