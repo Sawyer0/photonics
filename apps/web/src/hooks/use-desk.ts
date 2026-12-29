@@ -299,6 +299,7 @@ export function useDesk(): DeskController {
     setError(null);
     try {
       const created = await client.createDispatcher({ display_name: trimmed });
+      await client.setDispatcherShift(created.id, { state: 'ON_SHIFT' });
       if (mounted.current) {
         selectDispatcher(created.id);
       }

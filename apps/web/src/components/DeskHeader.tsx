@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { CheckinRound, Dispatcher, DispatcherShiftState } from '@swarm-voice/contracts';
-import { ChevronDown, Moon, Radio, Sun } from 'lucide-react';
+import { Moon, Radio, Sun } from 'lucide-react';
 import { formatInitials } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -17,7 +17,7 @@ export interface DeskHeaderProps {
   readonly busy: boolean;
   readonly theme: 'light' | 'dark';
   readonly onToggleTheme: () => void;
-  readonly onSelectDispatcher: (dispatcherId: string) => void;
+  readonly onClockIn: (displayName: string) => Promise<void>;
   readonly onToggleShift: (dispatcherId: string, state: DispatcherShiftState) => void;
   readonly walkthroughActive?: boolean;
   readonly walkthroughTarget?: 'dispatchers' | 'main';
@@ -42,26 +42,29 @@ export function DeskHeader({
   busy,
   theme,
   onToggleTheme,
-  onSelectDispatcher,
+  onClockIn,
   onToggleShift,
   walkthroughActive = false,
   walkthroughTarget,
   onToggleWalkthrough,
 }: DeskHeaderProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
 
   const highlightTabs = walkthroughActive && walkthroughTarget !== 'dispatchers';
   const onShiftCount = dispatchers.filter((d) => d.shift_state === 'ON_SHIFT').length;
   const activeOnShift = activeDispatcher?.shift_state === 'ON_SHIFT';
 
+  const handleClockIn = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = nameDraft.trim();
+    if (trimmed.length === 0) return;
+    void onClockIn(trimmed).then(() => {
+      setNameDraft('');
+    });
+  };
+
   return (
-    <header
-      className={
-        menuOpen
-          ? 'relative z-50 flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6'
-          : 'flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6'
-      }
-    >
+    <header className="flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-accent-quiet text-accent">
@@ -89,101 +92,64 @@ export function DeskHeader({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div
-            data-tour-target="dispatchers"
-            className="relative flex items-center gap-1.5"
-          >
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-expanded={menuOpen}
-              aria-label={UI_STRINGS.deskDispatcherToggleLabel}
-              className="desk-btn inline-flex h-8 items-center gap-2 rounded-sm border border-line bg-panel px-2.5 text-xs font-medium text-ink hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-quiet text-[10px] font-semibold text-accent">
-                {activeDispatcher !== null
-                  ? formatInitials(activeDispatcher.display_name)
-                  : '?'}
-              </span>
-              <span className="max-w-[120px] truncate">
-                {activeDispatcher !== null
-                  ? activeDispatcher.display_name
-                  : UI_STRINGS.deskActingAsPlaceholder}
-              </span>
-              <ChevronDown aria-hidden="true" size={13} strokeWidth={1.75} className="text-ink-muted" />
-            </button>
-
+        <div className="flex flex-wrap items-center gap-2">
+          <div data-tour-target="dispatchers" className="flex items-center gap-2">
             {activeDispatcher !== null ? (
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={activeOnShift}
-                onClick={() => {
-                  onToggleShift(
-                    activeDispatcher.id,
-                    activeOnShift ? 'OFF_SHIFT' : 'ON_SHIFT',
-                  );
-                }}
-                className={
-                  activeOnShift
-                    ? 'desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-ok-soft px-2.5 text-xs font-medium text-ok focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50'
-                    : 'desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-raised px-2.5 text-xs font-medium text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50'
-                }
-              >
-                <span
-                  aria-hidden="true"
+              <>
+                <div className="inline-flex h-8 items-center gap-2 rounded-sm border border-line bg-panel px-2.5 text-xs font-medium text-ink">
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-quiet text-[10px] font-semibold text-accent">
+                    {formatInitials(activeDispatcher.display_name)}
+                  </span>
+                  <span className="max-w-[140px] truncate">
+                    {activeDispatcher.display_name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={activeOnShift}
+                  onClick={() => {
+                    onToggleShift(
+                      activeDispatcher.id,
+                      activeOnShift ? 'OFF_SHIFT' : 'ON_SHIFT',
+                    );
+                  }}
                   className={
                     activeOnShift
-                      ? 'h-1.5 w-1.5 rounded-full bg-ok'
-                      : 'h-1.5 w-1.5 rounded-full bg-ink-muted'
+                      ? 'desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-ok-soft px-2.5 text-xs font-medium text-ok focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50'
+                      : 'desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50'
                   }
+                >
+                  <span
+                    aria-hidden="true"
+                    className={
+                      activeOnShift
+                        ? 'h-1.5 w-1.5 rounded-full bg-ok'
+                        : 'h-1.5 w-1.5 rounded-full bg-on-accent/70'
+                    }
+                  />
+                  <span>{activeOnShift ? UI_STRINGS.deskClockOut : UI_STRINGS.deskClockIn}</span>
+                </button>
+              </>
+            ) : (
+              <form onSubmit={handleClockIn} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={nameDraft}
+                  onChange={(event) => setNameDraft(event.target.value)}
+                  placeholder={UI_STRINGS.deskEmployeeNamePlaceholder}
+                  aria-label={UI_STRINGS.deskEmployeeNameLabel}
+                  className="desk-input h-8 w-36 rounded-sm border border-line bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted sm:w-44"
                 />
-                <span>{activeOnShift ? UI_STRINGS.deskYouOnShift : UI_STRINGS.deskYouOffShift}</span>
-              </button>
-            ) : null}
-
-            {menuOpen ? (
-              <div className="desk-shell-surface absolute right-0 top-10 z-[60] w-60 overflow-hidden p-1.5">
-                <p className="px-2.5 py-1.5 text-[11px] font-medium text-ink-muted">
-                  {UI_STRINGS.deskActingAsLabel}
-                </p>
-                {dispatchers.length > 0 ? (
-                  <ul className="max-h-44 overflow-y-auto">
-                    {dispatchers.map((dispatcher) => {
-                      const isCurrent = activeDispatcher?.id === dispatcher.id;
-                      const isOnShift = dispatcher.shift_state === 'ON_SHIFT';
-                      return (
-                        <li key={dispatcher.id}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onSelectDispatcher(dispatcher.id);
-                              setMenuOpen(false);
-                            }}
-                            className={
-                              isCurrent
-                                ? 'flex w-full items-center justify-between gap-2 rounded-sm bg-accent-quiet px-2.5 py-2 text-left text-xs font-medium text-accent'
-                                : 'flex w-full items-center justify-between gap-2 rounded-sm px-2.5 py-2 text-left text-xs text-ink hover:bg-raised'
-                            }
-                          >
-                            <span className="truncate">{dispatcher.display_name}</span>
-                            <span
-                              aria-hidden="true"
-                              className={
-                                isOnShift
-                                  ? 'h-1.5 w-1.5 shrink-0 rounded-full bg-ok'
-                                  : 'h-1.5 w-1.5 shrink-0 rounded-full bg-ink-muted/50'
-                              }
-                            />
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
+                <button
+                  type="submit"
+                  disabled={busy || nameDraft.trim().length === 0}
+                  className="desk-btn inline-flex h-8 shrink-0 items-center rounded-sm bg-accent px-3 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {UI_STRINGS.deskClockIn}
+                </button>
+              </form>
+            )}
           </div>
 
           {onToggleWalkthrough && !walkthroughActive ? (
