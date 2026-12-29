@@ -131,7 +131,11 @@ export function DeskHeader({
         <div
           role="tablist"
           aria-label={UI_STRINGS.deskTitle}
-          className="inline-flex gap-1 rounded-sm bg-raised p-1"
+          className={
+            walkthroughActive
+              ? 'relative z-50 inline-flex gap-1 rounded-sm bg-raised p-1'
+              : 'inline-flex gap-1 rounded-sm bg-raised p-1'
+          }
         >
           {TAB_ITEMS.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -146,7 +150,9 @@ export function DeskHeader({
                 }}
                 className={
                   isActive
-                    ? 'desk-btn desk-seg-active inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+                    ? walkthroughActive
+                      ? 'desk-btn inline-flex items-center gap-1.5 rounded-sm bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+                      : 'desk-btn desk-seg-active inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
                     : 'desk-btn inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium text-ink-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
                 }
               >

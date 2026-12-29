@@ -77,7 +77,7 @@ export function DeskWalkthroughBanner({
           aria-hidden="true"
           className={
             step?.target === 'dispatchers'
-              ? 'pointer-events-none fixed z-40 rounded-sm border-2 border-warning transition-all duration-200 ease-out'
+              ? 'pointer-events-none fixed z-40 rounded-sm transition-all duration-200 ease-out'
               : 'pointer-events-none fixed z-40 transition-all duration-200 ease-out'
           }
           style={{
