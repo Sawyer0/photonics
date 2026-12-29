@@ -141,6 +141,14 @@ function DeskLayout({
     void desk.startRound(desk.drivers.length > 0 ? selectedDriverIds : undefined);
   };
 
+  if (!walkthroughActive && desk.restoringDispatcher) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-ink">
+        <Loader2 aria-hidden="true" size={20} strokeWidth={1.75} className="animate-spin text-accent" />
+      </div>
+    );
+  }
+
   if (!walkthroughActive && desk.activeDispatcher === null) {
     return (
       <DeskClockInScreen
@@ -251,7 +259,7 @@ function DeskLayout({
                 onHangupLine={browserLines.hangupLine}
               />
             ) : activeTab === 'drivers' ? (
-              <div className="flex-1 p-5 sm:p-6">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-5 sm:p-6">
                 <DriverRosterPanel
                   drivers={desk.drivers}
                   busy={desk.busy}

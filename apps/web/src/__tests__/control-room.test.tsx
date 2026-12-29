@@ -20,6 +20,7 @@ vi.mock('../hooks/use-desk', () => ({
     canJoinSelected: false,
     canLeaveSelected: false,
     activeDispatcher: null,
+    restoringDispatcher: false,
     onShiftDispatcher: null,
     selectDispatcher: () => undefined,
     createDispatcher: async () => true,

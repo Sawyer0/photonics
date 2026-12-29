@@ -71,8 +71,8 @@ export function DriverRosterPanel({
   };
 
   return (
-    <section className="flex flex-col gap-5">
-      <div>
+    <section className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="shrink-0">
         <h2 className="text-base font-semibold tracking-tight text-ink">
           {UI_STRINGS.deskRosterTitle}
         </h2>
@@ -81,8 +81,8 @@ export function DriverRosterPanel({
         </p>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_280px] lg:items-start">
-        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+      <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[1fr_280px] lg:items-start">
+        <ul className="no-scrollbar max-h-full divide-y divide-line overflow-y-auto rounded-lg border border-line bg-panel">
           {drivers.length === 0 ? (
             <li className="px-4 py-6 text-center text-xs text-ink-muted">
               {UI_STRINGS.deskRosterEmpty}

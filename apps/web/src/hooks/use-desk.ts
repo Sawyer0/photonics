@@ -31,6 +31,7 @@ export interface DeskController {
   readonly canJoinSelected: boolean;
   readonly canLeaveSelected: boolean;
   readonly activeDispatcher: Dispatcher | null;
+  readonly restoringDispatcher: boolean;
   readonly onShiftDispatcher: Dispatcher | null;
   readonly selectDispatcher: (dispatcherId: string) => void;
   readonly createDispatcher: (displayName: string) => Promise<boolean>;
@@ -205,6 +206,8 @@ export function useDesk(): DeskController {
     activeDispatcherId !== null
       ? (dispatchers.find((d) => d.id === activeDispatcherId) ?? null)
       : null;
+  const restoringDispatcher =
+    activeDispatcherId !== null && dispatchers.length === 0 && error === null;
   const onShiftDispatcher =
     activeDispatcher !== null && activeDispatcher.shift_state === 'ON_SHIFT'
       ? activeDispatcher
@@ -390,6 +393,7 @@ export function useDesk(): DeskController {
     canJoinSelected,
     canLeaveSelected,
     activeDispatcher,
+    restoringDispatcher,
     onShiftDispatcher,
     selectDispatcher,
     createDispatcher,

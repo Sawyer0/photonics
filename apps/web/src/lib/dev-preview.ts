@@ -335,6 +335,7 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     canJoinSelected,
     canLeaveSelected,
     activeDispatcher,
+    restoringDispatcher: false,
     onShiftDispatcher,
     selectDispatcher: setActiveDispatcherId,
     createDispatcher,
