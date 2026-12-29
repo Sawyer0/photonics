@@ -258,8 +258,15 @@ function parseOpenAiToolCalls(
         continue;
       }
     }
-    const record = typeof parsedArgs === 'object' && parsedArgs !== null ? parsedArgs : {};
-    const validated = CallActorToolCallSchema.safeParse({ tool: entry.name, ...record });
+    const rawRecord: Record<string, unknown> =
+      typeof parsedArgs === 'object' && parsedArgs !== null && !Array.isArray(parsedArgs)
+        ? Object.fromEntries(
+            Object.entries(parsedArgs).filter(
+              ([key, value]) => value !== null || key === 'fact_value',
+            ),
+          )
+        : {};
+    const validated = CallActorToolCallSchema.safeParse({ tool: entry.name, ...rawRecord });
     if (validated.success) {
       result.push(validated.data);
     }

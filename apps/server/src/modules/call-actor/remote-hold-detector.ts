@@ -24,5 +24,8 @@ export function isRemoteHoldPhrase(utterance: string): boolean {
   if (normalized.length === 0) {
     return false;
   }
+  if (/\bpress \d\b/i.test(normalized)) {
+    return false;
+  }
   return REMOTE_HOLD_PHRASES.some((phrase) => normalized.includes(phrase));
 }

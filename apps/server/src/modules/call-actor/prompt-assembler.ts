@@ -75,6 +75,7 @@ const PRIMACY_ANCHOR_RULES = [
   '  "E T A", "I D").',
   '- Do NOT emit SSML tags (no <break>, <prosody>, or <say-as>) for',
   '  ElevenLabs v3/v4 compatibility.',
+  '- Keep every spoken reply brief (1 to 2 short sentences; voicemail under 35 words).',
 ].join('\n');
 
 export function buildZone1SystemPrompt(

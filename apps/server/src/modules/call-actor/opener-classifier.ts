@@ -8,9 +8,10 @@ export type OpenerCategory =
 const VOICEMAIL_PATTERNS: readonly RegExp[] = [
   /\bvoicemail\b/i,
   /\bleave a message\b/i,
-  /\bafter the (beep|tone)\b/i,
+  /\brecord your message\b/i,
+  /\b(?:after|at) the (?:beep|tone)\b/i,
   /\bnot available\b/i,
-  /\bmailbox is full\b/i,
+  /\bmailbox\b.*\b(?:full|not set up|cannot accept)\b/i,
 ];
 
 const IVR_PATTERNS: readonly RegExp[] = [
