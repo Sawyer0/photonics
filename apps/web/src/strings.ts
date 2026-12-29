@@ -36,6 +36,7 @@ export const UI_STRINGS = {
   lineMute: 'Mute',
   lineUnmute: 'Unmute',
   lineHangup: 'Hang Up',
+  lineRemove: 'Remove line',
   lineStatusReady: 'READY',
   lineStatusRinging: 'RINGING',
   lineStatusConnected: 'CONNECTED',

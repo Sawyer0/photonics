@@ -137,8 +137,11 @@ export async function executeWithRetry<T>(
         if (error instanceof ExternalGatewayError) {
           throw error;
         }
+        const detail = error instanceof Error && error.message.trim().length > 0
+          ? `: ${error.message.trim().slice(0, 200)}`
+          : '';
         throw new ExternalGatewayError(
-          `${operationName} failed after ${attempt} attempt(s)`,
+          `${operationName} failed after ${attempt} attempt(s)${detail}`,
           { operation: operationName, attempt },
           error,
         );

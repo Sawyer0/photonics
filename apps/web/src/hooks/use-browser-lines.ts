@@ -30,6 +30,7 @@ export interface BrowserLinesController {
   readonly answerLine: (lineId: string) => void;
   readonly toggleMute: (lineId: string) => void;
   readonly hangupLine: (lineId: string) => void;
+  readonly removeLine: (lineId: string) => void;
 }
 
 export function useBrowserLines(): BrowserLinesController {
@@ -171,6 +172,15 @@ export function useBrowserLines(): BrowserLinesController {
     }
   }, []);
 
+  const removeLine = useCallback((lineId: string) => {
+    const runtime = runtimeRef.current.get(lineId);
+    if (runtime !== undefined) {
+      runtime.device.destroy();
+      runtimeRef.current.delete(lineId);
+    }
+    setLines((prev) => prev.filter((line) => line.id !== lineId));
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     const runtimes = runtimeRef.current;
@@ -190,5 +200,6 @@ export function useBrowserLines(): BrowserLinesController {
     answerLine,
     toggleMute,
     hangupLine,
+    removeLine,
   };
 }

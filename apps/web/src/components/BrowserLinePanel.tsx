@@ -1,4 +1,4 @@
-import { Mic, MicOff, Phone, PhoneOff, Plus } from 'lucide-react';
+import { Mic, MicOff, Phone, PhoneOff, Plus, Trash2 } from 'lucide-react';
 import type { BrowserLine, BrowserLineStatus } from '../hooks/use-browser-lines';
 import { assertNever } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
@@ -11,6 +11,7 @@ export interface BrowserLinePanelProps {
   readonly onAnswerLine: (lineId: string) => void;
   readonly onToggleMute: (lineId: string) => void;
   readonly onHangupLine: (lineId: string) => void;
+  readonly onRemoveLine?: (lineId: string) => void;
 }
 
 function getLineStatusLabel(status: BrowserLineStatus): string {
@@ -71,6 +72,7 @@ export function BrowserLinePanel({
   onAnswerLine,
   onToggleMute,
   onHangupLine,
+  onRemoveLine,
 }: BrowserLinePanelProps) {
   return (
     <section className="flex flex-1 flex-col gap-5 p-5 sm:p-6">
@@ -168,6 +170,17 @@ export function BrowserLinePanel({
                       <span>{UI_STRINGS.lineHangup}</span>
                     </button>
                   </>
+                ) : null}
+
+                {onRemoveLine ? (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveLine(line.id)}
+                    aria-label={`${UI_STRINGS.lineRemove} ${line.identity}`}
+                    className="desk-btn inline-flex h-8 w-8 items-center justify-center rounded-sm text-ink-muted hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <Trash2 aria-hidden="true" size={14} strokeWidth={1.75} />
+                  </button>
                 ) : null}
               </div>
             </li>

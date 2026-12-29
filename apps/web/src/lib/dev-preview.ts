@@ -409,6 +409,10 @@ export function usePreviewBrowserLines(): BrowserLinesController {
     );
   }, []);
 
+  const removeLine = useCallback((lineId: string) => {
+    setLines((prev) => prev.filter((line) => line.id !== lineId));
+  }, []);
+
   return {
     lines,
     adding: false,
@@ -416,5 +420,6 @@ export function usePreviewBrowserLines(): BrowserLinesController {
     answerLine,
     toggleMute,
     hangupLine,
+    removeLine,
   };
 }
