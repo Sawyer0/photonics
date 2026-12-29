@@ -55,26 +55,26 @@
 :root {
   color-scheme: light dark;
 
-  --theme-bg: #F8F7F4;
-  --theme-surface: #FFFFFF;
-  --theme-subtle: #F1EFEA;
-  --theme-line: #E6E2DA;
+  --theme-bg: #EAE7E0;
+  --theme-surface: #F4F2ED;
+  --theme-subtle: #E5E1D9;
+  --theme-line: #D5D0C6;
   --theme-ink: #1E222B;
-  --theme-ink-2: #4A5160;
-  --theme-muted: #6C7280;
+  --theme-ink-2: #434A59;
+  --theme-muted: #606675;
   --theme-accent: #3B4D7A;
   --theme-accent-hover: #303F66;
-  --theme-accent-soft: #ECF0F8;
-  --theme-accent-ink: #FFFFFF;
+  --theme-accent-soft: #E1E7F2;
+  --theme-accent-ink: #F8F7F4;
   --theme-danger: #B42318;
-  --theme-danger-soft: #FEF3F2;
-  --theme-warn: #B54708;
-  --theme-warn-soft: #FFFAEB;
-  --theme-ok: #067647;
-  --theme-ok-soft: #ECFDF3;
-  --theme-shadow-shell: 0 1px 2px rgb(30 34 43 / 4%), 0 8px 24px rgb(30 34 43 / 5%);
-  --theme-seg-active: #FFFFFF;
-  --theme-seg-shadow: 0 1px 2px rgb(30 34 43 / 8%);
+  --theme-danger-soft: #F6E3E1;
+  --theme-warn: #9A3E08;
+  --theme-warn-soft: #F5E9D6;
+  --theme-ok: #0B6B42;
+  --theme-ok-soft: #DCECE4;
+  --theme-shadow-shell: 0 1px 2px rgb(30 34 43 / 5%), 0 8px 24px rgb(30 34 43 / 6%);
+  --theme-seg-active: #F4F2ED;
+  --theme-seg-shadow: 0 1px 2px rgb(30 34 43 / 9%);
 
   --duration-fast: 120ms;
   --duration-enter: 180ms;
