@@ -75,7 +75,7 @@ export function DeskHeader({
 
         <div className="flex items-center gap-3">
           {dispatchers.length > 0 ? (
-            <div className="flex -space-x-1.5 pr-1">
+            <div data-tour-target="dispatchers" className="flex -space-x-1.5 pr-1">
               {dispatchers.map((dispatcher) => {
                 const onShift = dispatcher.shift_state === 'ON_SHIFT';
                 return (
@@ -102,17 +102,13 @@ export function DeskHeader({
             </div>
           ) : null}
 
-          {onToggleWalkthrough ? (
+          {onToggleWalkthrough && !walkthroughActive ? (
             <button
               type="button"
               onClick={onToggleWalkthrough}
-              className={
-                walkthroughActive
-                  ? 'desk-btn inline-flex h-8 items-center rounded-sm bg-accent-quiet px-2.5 text-xs font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
-                  : 'desk-btn inline-flex h-8 items-center rounded-sm border border-line bg-panel px-2.5 text-xs font-medium text-ink-2 hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
-              }
+              className="desk-btn inline-flex h-8 items-center rounded-sm border border-line bg-panel px-2.5 text-xs font-medium text-ink-2 hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              {walkthroughActive ? UI_STRINGS.deskTourExit : UI_STRINGS.deskTourButton}
+              {UI_STRINGS.deskTourButton}
             </button>
           ) : null}
 

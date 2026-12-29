@@ -190,7 +190,10 @@ function DeskLayout({
             </div>
           ) : null}
 
-          <main className="flex flex-1 flex-col overflow-y-auto bg-panel sm:h-[540px] sm:flex-none">
+          <main
+            data-tour-target="main"
+            className="flex flex-1 flex-col overflow-y-auto bg-panel sm:h-[540px] sm:flex-none"
+          >
             {activeTab === 'round' ? (
               <DeskRoundPanel
                 activeRound={desk.activeRound}

@@ -124,7 +124,9 @@ export const UI_STRINGS = {
   deskTourFinish: 'Try it live',
   deskTourStepLabel: (step: number, total: number) => `Step ${step} of ${total}`,
   deskTourDriversText: 'Add drivers with a real phone number or a virtual browser line.',
-  deskTourRoundText: 'Choose who to dial, toggle a dispatcher on shift, and start a round.',
+  deskTourDispatchersText:
+    'Each circle is a dispatcher. Click one to toggle them on shift so they can claim and join escalated calls.',
+  deskTourRoundText: 'Choose who to dial and start a check-in round.',
   deskTourLinesText: 'Answer virtual browser-line calls right here without using a phone.',
   deskTourQueueText: 'Inspect escalated calls, join live audio, or post notes.',
   deskEmptyQueue: 'No escalations waiting.',
