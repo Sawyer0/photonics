@@ -308,6 +308,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     twilioApiKey: options.config.TWILIO_API_KEY,
     twilioApiSecret: options.config.TWILIO_API_SECRET,
     twilioTwimlAppSid: options.config.TWILIO_TWIML_APP_SID,
+    deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,
   });
   registerSwarmEventsWs(app, {
     swarmApiKey: options.config.SWARM_API_KEY,

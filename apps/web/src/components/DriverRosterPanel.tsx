@@ -16,7 +16,7 @@ export interface DriverRosterPanelProps {
   readonly drivers: readonly Driver[];
   readonly busy: boolean;
   readonly error: string | null;
-  readonly onAdd: (draft: DriverDraft) => Promise<void>;
+  readonly onAdd: (draft: DriverDraft) => Promise<boolean>;
   readonly onRemove: (driverId: string) => Promise<void>;
 }
 
@@ -62,7 +62,8 @@ export function DriverRosterPanel({
     if (phone.trim().length === 0 || displayName.trim().length === 0) {
       return;
     }
-    void onAdd({ phone, displayName, loadId }).then(() => {
+    void onAdd({ phone, displayName, loadId }).then((ok) => {
+      if (!ok) return;
       setPhone(endpointType === 'browser' ? nextBrowserLineId(drivers) : '');
       setDisplayName('');
       setLoadId('');

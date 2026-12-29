@@ -33,7 +33,7 @@ export interface DeskController {
   readonly activeDispatcher: Dispatcher | null;
   readonly onShiftDispatcher: Dispatcher | null;
   readonly selectDispatcher: (dispatcherId: string) => void;
-  readonly createDispatcher: (displayName: string) => Promise<void>;
+  readonly createDispatcher: (displayName: string) => Promise<boolean>;
   readonly refresh: () => Promise<void>;
   readonly selectItem: (itemId: string) => void;
   readonly startRound: (driverIds?: readonly string[]) => Promise<void>;
@@ -41,7 +41,7 @@ export interface DeskController {
   readonly joinSelected: () => Promise<void>;
   readonly leaveSelected: () => Promise<void>;
   readonly reply: (body: string) => Promise<void>;
-  readonly addDriver: (draft: DriverDraft) => Promise<void>;
+  readonly addDriver: (draft: DriverDraft) => Promise<boolean>;
   readonly removeDriver: (driverId: string) => Promise<void>;
   readonly toggleShift: (dispatcherId: string, state: DispatcherShiftState) => Promise<void>;
 }
@@ -88,6 +88,7 @@ export function useDesk(): DeskController {
   const [drivers, setDrivers] = useState<readonly Driver[]>([]);
   const [activeRound, setActiveRound] = useState<CheckinRound | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const selectedItemIdRef = useRef<string | null>(null);
   const [thread, setThread] = useState<readonly DeskMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [wakingUp, setWakingUp] = useState(false);
@@ -120,6 +121,21 @@ export function useDesk(): DeskController {
     if (!mounted.current) return;
     setQueue(nextQueue);
     setDispatchers(nextDispatchers.dispatchers);
+    setActiveDispatcherId((prev) => {
+      if (
+        prev !== null &&
+        nextDispatchers.dispatchers.length > 0 &&
+        !nextDispatchers.dispatchers.some((d) => d.id === prev)
+      ) {
+        try {
+          window.localStorage.removeItem(ACTIVE_DISPATCHER_STORAGE_KEY);
+        } catch {
+          // Ignore storage access errors.
+        }
+        return null;
+      }
+      return prev;
+    });
     setDrivers(nextDrivers.drivers);
     setActiveRound(roundResp.round);
     setError(null);
@@ -206,20 +222,23 @@ export function useDesk(): DeskController {
   const loadThread = useCallback(async (itemId: string) => {
     try {
       const response = await client.listDeskThread(itemId);
-      if (mounted.current && selectedItemId === itemId) {
+      if (mounted.current && selectedItemIdRef.current === itemId) {
         setThread(response.messages);
       }
     } catch (err: unknown) {
       if (mounted.current) setError(describeError(err));
     }
-  }, [client, selectedItemId]);
+  }, [client]);
 
   const selectItem = useCallback((itemId: string) => {
+    selectedItemIdRef.current = itemId;
     setSelectedItemId(itemId);
     setThread([]);
     void client.listDeskThread(itemId)
       .then((response) => {
-        if (mounted.current) setThread(response.messages);
+        if (mounted.current && selectedItemIdRef.current === itemId) {
+          setThread(response.messages);
+        }
       })
       .catch((err: unknown) => {
         if (mounted.current) setError(describeError(err));
@@ -295,7 +314,7 @@ export function useDesk(): DeskController {
     try {
       await client.postDeskMessage(itemId, { author: 'DISPATCHER', body });
       const response = await client.listDeskThread(itemId);
-      if (mounted.current) setThread(response.messages);
+      if (mounted.current && selectedItemIdRef.current === itemId) setThread(response.messages);
       await refresh();
     } catch (err: unknown) {
       if (mounted.current) setError(describeError(err));
@@ -305,30 +324,46 @@ export function useDesk(): DeskController {
     }
   }, [client, selectedItemId, refresh]);
 
-  const addDriver = useCallback((draft: DriverDraft) => run(async (active) => {
-    const loadId = draft.loadId.trim();
-    await active.addDriver({ phone: draft.phone, display_name: draft.displayName, ...(loadId.length > 0 ? { load_id: loadId } : {}) });
-  }), [run]);
+  const addDriver = useCallback(async (draft: DriverDraft): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const loadId = draft.loadId.trim();
+      await client.addDriver({
+        phone: draft.phone,
+        display_name: draft.displayName,
+        ...(loadId.length > 0 ? { load_id: loadId } : {}),
+      });
+      await refresh();
+      return true;
+    } catch (err: unknown) {
+      if (mounted.current) setError(describeError(err));
+      return false;
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }, [client, refresh]);
 
   const removeDriver = useCallback((driverId: string) => run(async (active) => { await active.removeDriver(driverId); }), [run]);
   const toggleShift = useCallback((dispatcherId: string, state: DispatcherShiftState) => run(async (active) => {
     await active.setDispatcherShift(dispatcherId, { state });
   }), [run]);
 
-  const createDispatcher = useCallback(async (displayName: string) => {
+  const createDispatcher = useCallback(async (displayName: string): Promise<boolean> => {
     const trimmed = displayName.trim();
-    if (trimmed.length === 0) return;
+    if (trimmed.length === 0) return false;
     setBusy(true);
     setError(null);
     try {
       const created = await client.createDispatcher({ display_name: trimmed });
-      await client.setDispatcherShift(created.id, { state: 'ON_SHIFT' });
+      await refresh();
       if (mounted.current) {
         selectDispatcher(created.id);
       }
-      await refresh();
+      return true;
     } catch (err: unknown) {
       if (mounted.current) setError(describeError(err));
+      return false;
     } finally {
       if (mounted.current) setBusy(false);
     }

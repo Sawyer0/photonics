@@ -17,7 +17,7 @@ export interface DeskHeaderProps {
   readonly busy: boolean;
   readonly theme: 'light' | 'dark';
   readonly onToggleTheme: () => void;
-  readonly onClockIn: (displayName: string) => Promise<void>;
+  readonly onClockIn: (displayName: string) => Promise<boolean>;
   readonly onToggleShift: (dispatcherId: string, state: DispatcherShiftState) => void;
   readonly walkthroughActive?: boolean;
   readonly walkthroughTarget?: 'dispatchers' | 'main';
@@ -58,8 +58,10 @@ export function DeskHeader({
     event.preventDefault();
     const trimmed = nameDraft.trim();
     if (trimmed.length === 0) return;
-    void onClockIn(trimmed).then(() => {
-      setNameDraft('');
+    void onClockIn(trimmed).then((ok) => {
+      if (ok) {
+        setNameDraft('');
+      }
     });
   };
 

@@ -16,6 +16,7 @@ export interface BrowserTokenRoutesOptions {
   readonly twilioApiKey: string | undefined;
   readonly twilioApiSecret: string | undefined;
   readonly twilioTwimlAppSid: string | undefined;
+  readonly deskAuthDisabled?: boolean;
 }
 
 export function registerBrowserTokenRoutes(
@@ -23,7 +24,9 @@ export function registerBrowserTokenRoutes(
   options: BrowserTokenRoutesOptions,
 ): void {
   app.post('/v1/sandbox/voice-token', async (request, reply) => {
-    requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    if (options.deskAuthDisabled !== true) {
+      requireApiKeyAuth(request.headers.authorization, options.swarmApiKey);
+    }
 
     const parsed = VoiceTokenRequestSchema.safeParse(request.body);
     const identity = parsed.success && parsed.data?.identity

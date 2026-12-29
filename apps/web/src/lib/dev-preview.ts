@@ -226,9 +226,9 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
       ? activeDispatcher
       : null;
 
-  const createDispatcher = useCallback(async (displayName: string) => {
+  const createDispatcher = useCallback(async (displayName: string): Promise<boolean> => {
     const trimmed = displayName.trim();
-    if (trimmed.length === 0) return;
+    if (trimmed.length === 0) return false;
     const id = `dsp_${Date.now()}`;
     const created: Dispatcher = {
       id,
@@ -240,6 +240,7 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     };
     setDispatchers((prev) => [...prev, created]);
     setActiveDispatcherId(id);
+    return true;
   }, []);
 
   const startRound = useCallback(async (driverIds?: readonly string[]) => {
@@ -284,7 +285,7 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     [selectedItemId],
   );
 
-  const addDriver = useCallback(async (draft: DriverDraft) => {
+  const addDriver = useCallback(async (draft: DriverDraft): Promise<boolean> => {
     const loadId = draft.loadId.trim();
     const created: Driver = {
       id: `drv_${Date.now()}`,
@@ -295,6 +296,7 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
       lane: null,
     };
     setDrivers((prev) => [...prev, created]);
+    return true;
   }, []);
 
   const removeDriver = useCallback(async (driverId: string) => {

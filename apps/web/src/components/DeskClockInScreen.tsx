@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Radio } from 'lucide-react';
 import { UI_STRINGS } from '../strings';
 
@@ -6,7 +6,7 @@ export interface DeskClockInScreenProps {
   readonly busy: boolean;
   readonly wakingUp: boolean;
   readonly error: string | null;
-  readonly onClockIn: (displayName: string) => Promise<void>;
+  readonly onClockIn: (displayName: string) => Promise<boolean>;
 }
 
 export function DeskClockInScreen({
@@ -16,6 +16,7 @@ export function DeskClockInScreen({
   onClockIn,
 }: DeskClockInScreenProps) {
   const [name, setName] = useState('');
+  const inputId = useId();
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -40,12 +41,15 @@ export function DeskClockInScreen({
         </div>
 
         <div className="flex w-full flex-col gap-3">
+          <label htmlFor={inputId} className="sr-only">
+            {UI_STRINGS.deskEmployeeNameLabel}
+          </label>
           <input
+            id={inputId}
             type="text"
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder={UI_STRINGS.deskEmployeeNamePlaceholder}
-            aria-label={UI_STRINGS.deskEmployeeNameLabel}
             autoFocus
             className="desk-input h-11 w-full rounded-sm border border-line bg-panel px-3.5 text-sm text-ink placeholder:text-ink-muted"
           />

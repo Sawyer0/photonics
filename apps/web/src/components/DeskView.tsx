@@ -148,8 +148,11 @@ function DeskLayout({
         wakingUp={desk.wakingUp}
         error={desk.error}
         onClockIn={async (displayName) => {
-          await desk.createDispatcher(displayName);
-          onClockInStartTour?.(displayName);
+          const ok = await desk.createDispatcher(displayName);
+          if (ok) {
+            onClockInStartTour?.(displayName);
+          }
+          return ok;
         }}
       />
     );

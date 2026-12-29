@@ -152,22 +152,24 @@ export class CallActor {
     this.assistantTurn.abort();
   }
 
-  public async relayDispatcherMessage(message: string): Promise<void> {
-    if (this.closed) {
-      return;
+  public async relayDispatcherMessage(message: string): Promise<boolean> {
+    if (this.closed || this.noteTaker !== undefined) {
+      return false;
     }
     const text = message.trim();
     if (text.length === 0) {
-      return;
+      return false;
     }
+    this.assistantTurn.abort();
     const spoken = `Message from dispatch: ${text}`;
-    this.turns.push({ role: 'assistant', content: spoken });
     await this.options.session.speak({
       token: spoken,
       last: true,
       interruptible: true,
       preemptible: false,
     });
+    this.turns.push({ role: 'assistant', content: spoken });
+    return true;
   }
 
   public tickTimers(): void {

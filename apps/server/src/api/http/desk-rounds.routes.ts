@@ -61,12 +61,22 @@ export function registerDeskRoundsRoutes(
           return;
         }
         try {
-          await actor.relayDispatcherMessage(body.message);
-          relayedCallIds.push(targetCallId);
-        } catch {
+          const ok = await actor.relayDispatcherMessage(body.message);
+          if (ok) {
+            relayedCallIds.push(targetCallId);
+          } else {
+            skippedCallIds.push(targetCallId);
+          }
+        } catch (err: unknown) {
+          request.log.warn({ err, target_call_id: targetCallId }, 'desk_relay_failed');
           skippedCallIds.push(targetCallId);
         }
       }),
+    );
+
+    request.log.info(
+      { relayed_count: relayedCallIds.length, skipped_count: skippedCallIds.length },
+      'desk_relay_completed',
     );
 
     return reply.status(200).send(

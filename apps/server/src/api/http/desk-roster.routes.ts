@@ -149,13 +149,14 @@ export function registerDeskRosterRoutes(
         nowIso: current,
       }),
     );
+    await options.shiftService.setShiftState(id, 'ON_SHIFT');
     const row = await options.db.transaction((tx) =>
       options.dispatcherRepo.findById(tx, id),
     );
     if (row === null) {
       throw new InvalidTransitionError('Dispatcher vanished after creation');
     }
-    return reply.status(201).send(presentDispatcher(row, null));
+    return reply.status(201).send(presentDispatcher(row, 'ON_SHIFT'));
   });
 
   app.post('/v1/desk/dispatchers/:dispatcherId/shift', async (request, reply) => {

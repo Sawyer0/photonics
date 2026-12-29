@@ -11,5 +11,5 @@ export interface RelayActor {
   enterNoteTakerMode?(binding: NoteTakerBinding): void;
   stopNoteTaker?(): Promise<void>;
   /** Speaks a dispatcher message directly into the live call and records it in turns. */
-  relayDispatcherMessage?(message: string): Promise<void>;
+  relayDispatcherMessage?(message: string): Promise<boolean>;
 }
