@@ -201,8 +201,12 @@ export function useDevPreviewDesk(): DeskController {
   const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
   const onShiftDispatcher = dispatchers.find((d) => d.shift_state === 'ON_SHIFT') ?? null;
 
-  const startRound = useCallback(async () => {
-    setActiveRound(buildActiveRound(drivers));
+  const startRound = useCallback(async (driverIds?: readonly string[]) => {
+    const selected =
+      driverIds !== undefined && driverIds.length > 0
+        ? drivers.filter((driver) => driverIds.includes(driver.id))
+        : drivers;
+    setActiveRound(buildActiveRound(selected));
   }, [drivers]);
 
   const joinSelected = useCallback(async () => {

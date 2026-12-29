@@ -33,7 +33,7 @@ export interface DeskController {
   readonly onShiftDispatcher: Dispatcher | null;
   readonly refresh: () => Promise<void>;
   readonly selectItem: (itemId: string) => void;
-  readonly startRound: () => Promise<void>;
+  readonly startRound: (driverIds?: readonly string[]) => Promise<void>;
   readonly joinSelected: () => Promise<void>;
   readonly leaveSelected: () => Promise<void>;
   readonly reply: (body: string) => Promise<void>;
@@ -222,8 +222,13 @@ export function useDesk(): DeskController {
     describeError,
   });
 
-  const startRound = useCallback(async () => {
-    await run(async (active) => { await active.startRound({ milestone: 'in_transit' }); });
+  const startRound = useCallback(async (driverIds?: readonly string[]) => {
+    await run(async (active) => {
+      await active.startRound({
+        milestone: 'in_transit',
+        ...(driverIds !== undefined && driverIds.length > 0 ? { driver_ids: [...driverIds] } : {}),
+      });
+    });
   }, [run]);
 
   const reply = useCallback(async (body: string) => {

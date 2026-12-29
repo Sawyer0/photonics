@@ -100,7 +100,10 @@ export class CheckinRoundService {
     this.deps = deps;
   }
 
-  public async startRound(input: { milestone?: FreightMilestone }): Promise<StartRoundResult> {
+  public async startRound(input: {
+    milestone?: FreightMilestone;
+    driverIds?: readonly string[];
+  }): Promise<StartRoundResult> {
     const milestone = input.milestone ?? DEFAULT_ROUND_MILESTONE;
     const nowMs = this.deps.clock.nowMs();
     const nowIso = toUtcIso(nowMs);
@@ -113,9 +116,18 @@ export class CheckinRoundService {
           return { kind: 'active' as const, round: latest };
         }
       }
-      const drivers = await this.deps.driverRepo.listAll(tx);
+      const allDrivers = await this.deps.driverRepo.listAll(tx);
+      const selectedIdSet = input.driverIds !== undefined ? new Set(input.driverIds) : null;
+      const drivers =
+        selectedIdSet !== null
+          ? allDrivers.filter((driver) => selectedIdSet.has(driver.id))
+          : allDrivers;
       if (drivers.length === 0) {
-        throw new InvalidTransitionError('No drivers on the roster to call', {});
+        const message =
+          selectedIdSet !== null
+            ? 'No selected drivers matched the roster'
+            : 'No drivers on the roster to call';
+        throw new InvalidTransitionError(message, {});
       }
       const roundId = `round_${randomUUID()}`;
       const campaignId = `cmp_${randomUUID()}`;

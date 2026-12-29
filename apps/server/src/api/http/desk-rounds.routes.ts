@@ -31,7 +31,10 @@ export function registerDeskRoundsRoutes(
   app.post('/v1/desk/rounds', async (request, reply) => {
     requireDeskAuth(request.headers.authorization);
     const body = StartCheckinRoundRequestSchema.parse(request.body ?? {});
-    const result = await options.roundService.startRound({ milestone: body.milestone });
+    const result = await options.roundService.startRound({
+      milestone: body.milestone,
+      ...(body.driver_ids !== undefined ? { driverIds: body.driver_ids } : {}),
+    });
     return reply.status(200).send(
       StartCheckinRoundResponseSchema.parse({
         round: result.round,

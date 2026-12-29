@@ -28,8 +28,34 @@ function DeskLayout({ desk }: DeskLayoutProps) {
   const { theme, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<DeskTab>('queue');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [deselectedDriverIds, setDeselectedDriverIds] = useState<ReadonlySet<string>>(
+    () => new Set<string>(),
+  );
 
   const items = desk.queue?.items ?? [];
+  const selectedDriverIds = desk.drivers
+    .map((driver) => driver.id)
+    .filter((id) => !deselectedDriverIds.has(id));
+
+  const handleToggleDriver = (driverId: string) => {
+    setDeselectedDriverIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(driverId)) {
+        next.delete(driverId);
+      } else {
+        next.add(driverId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAllDrivers = () => {
+    const allSelected =
+      desk.drivers.length > 0 && selectedDriverIds.length === desk.drivers.length;
+    setDeselectedDriverIds(
+      allSelected ? new Set(desk.drivers.map((driver) => driver.id)) : new Set<string>(),
+    );
+  };
 
   const handleTabChange = (tab: DeskTab) => {
     setActiveTab(tab);
@@ -42,7 +68,7 @@ function DeskLayout({ desk }: DeskLayoutProps) {
   };
 
   const handleStartRound = () => {
-    void desk.startRound();
+    void desk.startRound(desk.drivers.length > 0 ? selectedDriverIds : undefined);
   };
 
   return (
@@ -99,7 +125,11 @@ function DeskLayout({ desk }: DeskLayoutProps) {
             {activeTab === 'round' ? (
               <DeskRoundPanel
                 activeRound={desk.activeRound}
+                drivers={desk.drivers}
+                selectedDriverIds={selectedDriverIds}
                 busy={desk.busy}
+                onToggleDriver={handleToggleDriver}
+                onToggleAllDrivers={handleToggleAllDrivers}
                 onStartRound={handleStartRound}
               />
             ) : activeTab === 'drivers' ? (

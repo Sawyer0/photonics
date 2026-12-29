@@ -95,6 +95,7 @@ export type ActiveCheckinRoundResponse = z.infer<typeof ActiveCheckinRoundRespon
 
 export const StartCheckinRoundRequestSchema = z.object({
   milestone: FreightMilestoneSchema.default("in_transit"),
+  driver_ids: z.array(z.string().min(1)).min(1).optional(),
 });
 export type StartCheckinRoundRequest = z.infer<typeof StartCheckinRoundRequestSchema>;
 
