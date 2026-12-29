@@ -28,7 +28,7 @@ export function DeskQueue({
 }: DeskQueueProps) {
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ok-soft text-ok">
           <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
         </div>

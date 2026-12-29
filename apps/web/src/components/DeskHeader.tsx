@@ -40,8 +40,8 @@ export function DeskHeader({
   const hasNoDispatcherOnShift = dispatchers.length > 0 && onShiftCount === 0;
 
   return (
-    <header className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <header className="flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-accent-quiet text-accent">
             <Radio aria-hidden="true" size={18} strokeWidth={1.75} />
@@ -68,9 +68,9 @@ export function DeskHeader({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           {dispatchers.length > 0 ? (
-            <div className="flex -space-x-1.5">
+            <div className="flex -space-x-1.5 pr-1">
               {dispatchers.map((dispatcher) => {
                 const onShift = dispatcher.shift_state === 'ON_SHIFT';
                 return (
@@ -122,11 +122,11 @@ export function DeskHeader({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-4 pt-1">
         <div
           role="tablist"
           aria-label={UI_STRINGS.deskTitle}
-          className="inline-flex gap-0.5 rounded-sm bg-raised p-0.5"
+          className="inline-flex gap-1 rounded-sm bg-raised p-1"
         >
           {TAB_ITEMS.map((tab) => {
             const isActive = activeTab === tab.id;

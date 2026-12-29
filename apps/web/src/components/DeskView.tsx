@@ -32,9 +32,9 @@ export function DeskView() {
   };
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
-      <div className="mx-auto max-w-6xl sm:px-6 sm:py-6">
-        <div className="desk-shell-surface overflow-hidden rounded-none border-x-0 border-t-0 sm:rounded-lg sm:border">
+    <div className="min-h-screen bg-canvas text-ink sm:flex sm:items-center sm:justify-center sm:p-6">
+      <div className="w-full sm:max-w-5xl">
+        <div className="desk-shell-surface flex flex-col overflow-hidden rounded-none border-x-0 border-t-0 sm:rounded-lg sm:border">
           <DeskHeader
             activeTab={activeTab}
             onTabChange={handleTabChange}
@@ -81,7 +81,7 @@ export function DeskView() {
             </div>
           ) : null}
 
-          <main className="bg-panel">
+          <main className="flex flex-1 flex-col overflow-y-auto bg-panel sm:h-[540px] sm:flex-none">
             {activeTab === 'round' ? (
               <DeskRoundPanel
                 activeRound={desk.activeRound}
@@ -89,7 +89,7 @@ export function DeskView() {
                 onStartRound={handleStartRound}
               />
             ) : activeTab === 'drivers' ? (
-              <div className="max-w-3xl p-4 sm:p-6">
+              <div className="max-w-3xl p-5 sm:p-6">
                 <DriverRosterPanel
                   drivers={desk.drivers}
                   busy={desk.busy}
@@ -107,7 +107,7 @@ export function DeskView() {
                 busy={desk.busy}
               />
             ) : (
-              <div className="grid min-h-[480px] lg:grid-cols-[minmax(280px,340px)_1fr]">
+              <div className="grid flex-1 lg:grid-cols-[minmax(280px,340px)_1fr]">
                 <div
                   className={`${mobileDetailOpen ? 'hidden lg:block' : 'block'} border-line lg:border-r`}
                 >
