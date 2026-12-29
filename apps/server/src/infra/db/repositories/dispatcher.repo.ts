@@ -124,7 +124,12 @@ export class DispatcherRepo {
       await tx.execute(
         `INSERT INTO dispatcher_shifts (
            id, dispatcher_id, starts_at, ends_at, state, created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $3, $3)`,
+         ) VALUES ($1, $2, $3, $4, $5, $3, $3)
+         ON CONFLICT (id) DO UPDATE SET
+           starts_at = excluded.starts_at,
+           ends_at = excluded.ends_at,
+           state = excluded.state,
+           updated_at = excluded.updated_at`,
         [
           params.newShiftId,
           params.dispatcherId,
