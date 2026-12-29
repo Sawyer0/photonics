@@ -116,7 +116,7 @@ export function DeskHeader({
                   }}
                   className={
                     activeOnShift
-                      ? 'desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-ok-soft px-2.5 text-xs font-medium text-ok focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50'
+                      ? 'desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-danger-soft px-2.5 text-xs font-medium text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50'
                       : 'desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50'
                   }
                 >
@@ -124,7 +124,7 @@ export function DeskHeader({
                     aria-hidden="true"
                     className={
                       activeOnShift
-                        ? 'h-1.5 w-1.5 rounded-full bg-ok'
+                        ? 'h-1.5 w-1.5 rounded-full bg-danger'
                         : 'h-1.5 w-1.5 rounded-full bg-on-accent/70'
                     }
                   />
