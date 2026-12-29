@@ -148,7 +148,7 @@ const INITIAL_THREADS: Readonly<Record<string, readonly DeskMessage[]>> = {
       id: 'msg_2',
       queue_item_id: 'esc_1',
       author: 'AGENT',
-      body: 'Held for dispatcher approval before calling the broker to reschedule.',
+      body: 'Escalated for dispatcher review. Join the call or post a note with next steps.',
       created_at: '2026-12-29T02:37:04.000Z',
     },
   ],
