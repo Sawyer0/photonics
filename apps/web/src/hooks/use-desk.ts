@@ -37,6 +37,7 @@ export interface DeskController {
   readonly refresh: () => Promise<void>;
   readonly selectItem: (itemId: string) => void;
   readonly startRound: (driverIds?: readonly string[]) => Promise<void>;
+  readonly relayToCalls: (targetCallIds: readonly string[], message: string) => Promise<number>;
   readonly joinSelected: () => Promise<void>;
   readonly leaveSelected: () => Promise<void>;
   readonly reply: (body: string) => Promise<void>;
@@ -264,6 +265,28 @@ export function useDesk(): DeskController {
     });
   }, [run]);
 
+  const relayToCalls = useCallback(
+    async (targetCallIds: readonly string[], message: string): Promise<number> => {
+      const trimmed = message.trim();
+      if (targetCallIds.length === 0 || trimmed.length === 0) return 0;
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await client.relayToCalls({
+          target_call_ids: [...targetCallIds],
+          message: trimmed,
+        });
+        return result.relayed_call_ids.length;
+      } catch (err: unknown) {
+        if (mounted.current) setError(describeError(err));
+        throw err;
+      } finally {
+        if (mounted.current) setBusy(false);
+      }
+    },
+    [client],
+  );
+
   const reply = useCallback(async (body: string) => {
     const itemId = selectedItemId;
     if (!itemId) return;
@@ -338,6 +361,7 @@ export function useDesk(): DeskController {
     refresh,
     selectItem,
     startRound,
+    relayToCalls,
     joinSelected: voice.joinSelected,
     leaveSelected: voice.leaveSelected,
     reply,

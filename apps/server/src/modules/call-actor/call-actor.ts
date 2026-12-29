@@ -152,6 +152,24 @@ export class CallActor {
     this.assistantTurn.abort();
   }
 
+  public async relayDispatcherMessage(message: string): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    const text = message.trim();
+    if (text.length === 0) {
+      return;
+    }
+    const spoken = `Message from dispatch: ${text}`;
+    this.turns.push({ role: 'assistant', content: spoken });
+    await this.options.session.speak({
+      token: spoken,
+      last: true,
+      interruptible: true,
+      preemptible: false,
+    });
+  }
+
   public tickTimers(): void {
     this.toolFlow.tick();
     this.freightFlow?.tick(this.options.clock.nowMs());

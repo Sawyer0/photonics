@@ -247,6 +247,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   if (options.checkinRoundService) {
     registerDeskRoundsRoutes(app, {
       roundService: options.checkinRoundService,
+      ...(options.actorRegistry !== undefined ? { actorRegistry: options.actorRegistry } : {}),
       swarmApiKey: options.config.SWARM_API_KEY,
       deskAuthDisabled: options.config.DESK_API_AUTH_DISABLED,
     });

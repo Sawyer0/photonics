@@ -111,3 +111,15 @@ export const StartCheckinRoundResponseSchema = z.object({
   already_active: z.boolean(),
 });
 export type StartCheckinRoundResponse = z.infer<typeof StartCheckinRoundResponseSchema>;
+
+export const RelayToCallsRequestSchema = z.object({
+  target_call_ids: z.array(z.string().min(1)).min(1),
+  message: z.string().trim().min(1).max(500),
+});
+export type RelayToCallsRequest = z.infer<typeof RelayToCallsRequestSchema>;
+
+export const RelayToCallsResponseSchema = z.object({
+  relayed_call_ids: z.array(z.string().min(1)),
+  skipped_call_ids: z.array(z.string().min(1)),
+});
+export type RelayToCallsResponse = z.infer<typeof RelayToCallsResponseSchema>;

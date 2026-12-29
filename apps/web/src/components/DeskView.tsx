@@ -233,6 +233,7 @@ function DeskLayout({
                 onToggleDriver={handleToggleDriver}
                 onToggleAllDrivers={handleToggleAllDrivers}
                 onStartRound={handleStartRound}
+                onRelayToCalls={desk.relayToCalls}
               />
             ) : activeTab === 'lines' ? (
               <BrowserLinePanel

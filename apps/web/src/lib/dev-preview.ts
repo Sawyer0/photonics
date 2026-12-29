@@ -250,6 +250,14 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     setActiveRound(buildActiveRound(selected));
   }, [drivers]);
 
+  const relayToCalls = useCallback(
+    async (targetCallIds: readonly string[], message: string): Promise<number> => {
+      if (message.trim().length === 0) return 0;
+      return targetCallIds.length;
+    },
+    [],
+  );
+
   const joinSelected = useCallback(async () => {
     if (selectedItemId !== null) setJoinedItemId(selectedItemId);
   }, [selectedItemId]);
@@ -331,6 +339,7 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     refresh: async () => undefined,
     selectItem: setSelectedItemId,
     startRound,
+    relayToCalls,
     joinSelected,
     leaveSelected,
     reply,

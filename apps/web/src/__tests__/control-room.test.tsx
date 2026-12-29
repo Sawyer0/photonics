@@ -26,6 +26,7 @@ vi.mock('../hooks/use-desk', () => ({
     refresh: async () => undefined,
     selectItem: () => undefined,
     startRound: async () => undefined,
+    relayToCalls: async () => 0,
     joinSelected: async () => undefined,
     leaveSelected: async () => undefined,
     reply: async () => undefined,

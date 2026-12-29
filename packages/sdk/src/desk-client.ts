@@ -14,6 +14,8 @@ import {
   LeaveQueueItemRequestSchema,
   LeaveQueueItemResponseSchema,
   PostDeskMessageRequestSchema,
+  RelayToCallsRequestSchema,
+  RelayToCallsResponseSchema,
   ShiftToggleRequestSchema,
   ShiftToggleResponseSchema,
   StartCheckinRoundRequestSchema,
@@ -33,6 +35,8 @@ import {
   type LeaveQueueItemRequest,
   type LeaveQueueItemResponse,
   type PostDeskMessageRequest,
+  type RelayToCallsRequest,
+  type RelayToCallsResponse,
   type ShiftToggleRequest,
   type ShiftToggleResponse,
   type StartCheckinRoundRequest,
@@ -129,5 +133,11 @@ export class DeskClient extends HttpClient {
     const validated = StartCheckinRoundRequestSchema.parse(input);
     const data = await this.requestJson('POST', '/v1/desk/rounds', validated);
     return StartCheckinRoundResponseSchema.parse(data);
+  }
+
+  async relayToCalls(input: RelayToCallsRequest): Promise<RelayToCallsResponse> {
+    const validated = RelayToCallsRequestSchema.parse(input);
+    const data = await this.requestJson('POST', '/v1/desk/rounds/relay', validated);
+    return RelayToCallsResponseSchema.parse(data);
   }
 }

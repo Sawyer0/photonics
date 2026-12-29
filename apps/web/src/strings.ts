@@ -154,6 +154,12 @@ export const UI_STRINGS = {
   deskRoundSelectDrivers: 'Select drivers for this round',
   deskRoundSelectAll: 'Select all',
   deskRoundClearSelection: 'Clear',
+  deskRelayPlaceholder: 'Speak a message to selected live calls...',
+  deskRelayButton: 'Speak to calls',
+  deskRelaySending: 'Sending...',
+  deskRelaySent: (count: number) =>
+    `Spoken on ${count} live ${count === 1 ? 'call' : 'calls'}.`,
+  deskRelayNoneLive: 'No selected calls are currently live.',
   deskSeverityUrgent: 'Urgent',
   deskSeverityReview: 'Needs review',
   deskReasonLabel: 'Reason for escalation',

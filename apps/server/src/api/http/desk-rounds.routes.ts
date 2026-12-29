@@ -1,14 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import {
   ActiveCheckinRoundResponseSchema,
+  RelayToCallsRequestSchema,
+  RelayToCallsResponseSchema,
   StartCheckinRoundRequestSchema,
   StartCheckinRoundResponseSchema,
 } from '@swarm-voice/contracts';
+import type { ActorRegistry } from '../../modules/call-actor/actor-registry.js';
 import type { CheckinRoundService } from '../../modules/dispatcher-desk/checkin-round.service.js';
 import { requireApiKeyAuth } from '../auth.js';
 
 export interface DeskRoundsRoutesOptions {
   readonly roundService: CheckinRoundService;
+  readonly actorRegistry?: ActorRegistry;
   readonly swarmApiKey: string;
   readonly deskAuthDisabled: boolean;
 }
@@ -39,6 +43,36 @@ export function registerDeskRoundsRoutes(
       StartCheckinRoundResponseSchema.parse({
         round: result.round,
         already_active: result.alreadyActive,
+      }),
+    );
+  });
+
+  app.post('/v1/desk/rounds/relay', async (request, reply) => {
+    requireDeskAuth(request.headers.authorization);
+    const body = RelayToCallsRequestSchema.parse(request.body);
+    const relayedCallIds: string[] = [];
+    const skippedCallIds: string[] = [];
+
+    await Promise.all(
+      body.target_call_ids.map(async (targetCallId) => {
+        const actor = options.actorRegistry?.getByCallId(targetCallId);
+        if (actor?.relayDispatcherMessage === undefined) {
+          skippedCallIds.push(targetCallId);
+          return;
+        }
+        try {
+          await actor.relayDispatcherMessage(body.message);
+          relayedCallIds.push(targetCallId);
+        } catch {
+          skippedCallIds.push(targetCallId);
+        }
+      }),
+    );
+
+    return reply.status(200).send(
+      RelayToCallsResponseSchema.parse({
+        relayed_call_ids: relayedCallIds,
+        skipped_call_ids: skippedCallIds,
       }),
     );
   });
