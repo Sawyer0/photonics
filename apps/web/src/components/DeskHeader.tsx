@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import type { CheckinRound, Dispatcher, DispatcherShiftState } from '@swarm-voice/contracts';
-import { ChevronDown, Moon, Plus, Radio, Sun } from 'lucide-react';
+import { ChevronDown, Moon, Radio, Sun } from 'lucide-react';
 import { formatInitials } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -18,7 +18,6 @@ export interface DeskHeaderProps {
   readonly theme: 'light' | 'dark';
   readonly onToggleTheme: () => void;
   readonly onSelectDispatcher: (dispatcherId: string) => void;
-  readonly onCreateDispatcher: (displayName: string) => Promise<void>;
   readonly onToggleShift: (dispatcherId: string, state: DispatcherShiftState) => void;
   readonly walkthroughActive?: boolean;
   readonly walkthroughTarget?: 'dispatchers' | 'main';
@@ -44,28 +43,16 @@ export function DeskHeader({
   theme,
   onToggleTheme,
   onSelectDispatcher,
-  onCreateDispatcher,
   onToggleShift,
   walkthroughActive = false,
   walkthroughTarget,
   onToggleWalkthrough,
 }: DeskHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [newName, setNewName] = useState('');
 
   const highlightTabs = walkthroughActive && walkthroughTarget !== 'dispatchers';
   const onShiftCount = dispatchers.filter((d) => d.shift_state === 'ON_SHIFT').length;
   const activeOnShift = activeDispatcher?.shift_state === 'ON_SHIFT';
-
-  const handleAddDispatcher = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = newName.trim();
-    if (trimmed.length === 0) return;
-    void onCreateDispatcher(trimmed).then(() => {
-      setNewName('');
-      setMenuOpen(false);
-    });
-  };
 
   return (
     <header
@@ -195,28 +182,6 @@ export function DeskHeader({
                     })}
                   </ul>
                 ) : null}
-                <form
-                  onSubmit={handleAddDispatcher}
-                  className="mt-1.5 flex items-center gap-1.5 border-t border-line px-1.5 pt-2"
-                >
-                  <input
-                    type="text"
-                    value={newName}
-                    onChange={(event) => setNewName(event.target.value)}
-                    placeholder={UI_STRINGS.deskAddDispatcherPlaceholder}
-                    aria-label={UI_STRINGS.deskAddDispatcherButton}
-                    className="desk-input h-8 min-w-0 flex-1 rounded-sm border border-line bg-canvas px-2.5 text-xs text-ink placeholder:text-ink-muted"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || newName.trim().length === 0}
-                    aria-label={UI_STRINGS.deskAddDispatcherButton}
-                    className="desk-btn inline-flex h-8 shrink-0 items-center gap-1 rounded-sm bg-accent px-2 text-xs font-medium text-on-accent hover:bg-accent-strong disabled:opacity-50"
-                  >
-                    <Plus aria-hidden="true" size={13} strokeWidth={2} />
-                    <span>{UI_STRINGS.deskAddDispatcherShort}</span>
-                  </button>
-                </form>
               </div>
             ) : null}
           </div>

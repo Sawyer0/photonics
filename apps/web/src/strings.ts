@@ -125,7 +125,7 @@ export const UI_STRINGS = {
   deskTourStepLabel: (step: number, total: number) => `Step ${step} of ${total}`,
   deskTourDriversText: 'Add drivers with a real phone number or a virtual browser line.',
   deskTourDispatchersText:
-    'Pick who you are acting as (or add your own name) and toggle On shift to claim and join escalated calls.',
+    'Pick who you are acting as and toggle On shift to claim and join escalated calls.',
   deskActingAsLabel: 'Acting as',
   deskActingAsPlaceholder: 'Select dispatcher',
   deskYouOnShift: 'On shift',

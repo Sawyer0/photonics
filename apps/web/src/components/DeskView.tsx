@@ -146,7 +146,6 @@ function DeskLayout({
             theme={theme}
             onToggleTheme={toggleTheme}
             onSelectDispatcher={desk.selectDispatcher}
-            onCreateDispatcher={desk.createDispatcher}
             onToggleShift={(dispatcherId, state) => {
               void desk.toggleShift(dispatcherId, state);
             }}
