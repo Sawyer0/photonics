@@ -295,11 +295,14 @@ export function useDesk(): DeskController {
     setBusy(true);
     setError(null);
     try {
-      await client.startRound({
+      const res = await client.startRound({
         milestone: 'in_transit',
         ...(driverIds !== undefined && driverIds.length > 0 ? { driver_ids: [...driverIds] } : {}),
       });
-      await refresh();
+      if (mounted.current) {
+        setActiveRound(res.round);
+      }
+      void refresh();
       return true;
     } catch (err: unknown) {
       if (mounted.current) setError(describeError(err));

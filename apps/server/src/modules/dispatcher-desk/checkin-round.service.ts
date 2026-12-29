@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type { CallStatus, CheckinRound, CheckinRoundTarget, FreightMilestone } from '@swarm-voice/contracts';
+import {
+  CampaignSpecSchema,
+  HitlPolicySchema,
+  TargetSpecSchema,
+  type CallStatus,
+  type CheckinRound,
+  type CheckinRoundTarget,
+  type FreightMilestone,
+} from '@swarm-voice/contracts';
+import { z } from 'zod';
 import type { Clock } from '../../infra/clock.js';
 import type { DbClient, DbTransaction } from '../../infra/db/client.js';
 import { InvalidTransitionError } from '../../infra/errors.js';
@@ -8,6 +17,7 @@ import type { DriverRepo, DriverRecord } from '../../infra/db/repositories/drive
 import type { CheckinRoundRepo } from '../../infra/db/repositories/checkin-round.repo.js';
 import type { SwarmCoordinator } from '../coordinator/swarm-coordinator.js';
 import type { GoalCompilerService } from '../goal-compiler/goal-compiler.service.js';
+import { FreightSwarmPlugin } from '../plugins/presets/freight-swarm.plugin.js';
 import type { PolicyGateService } from '../policy-gate/policy-gate.service.js';
 import type { Logger } from '../../infra/logger.js';
 
@@ -28,7 +38,7 @@ export interface CheckinRoundServiceDeps {
   readonly roundRepo: CheckinRoundRepo;
   readonly driverRepo: DriverRepo;
   readonly coordinator: SwarmCoordinator;
-  readonly goalCompiler: GoalCompilerService;
+  readonly goalCompiler?: GoalCompilerService;
   readonly policyGate: PolicyGateService;
   readonly fromNumber: string;
   readonly logger: Logger;
@@ -155,12 +165,21 @@ export class CheckinRoundService {
     );
 
     try {
-      const spec = await this.deps.goalCompiler.compile({
+      const rawGoal = buildRoundGoal(milestone);
+      const plugin = new FreightSwarmPlugin();
+      const defaults = plugin.compileGoal({ goal: rawGoal, verified_user_facts: {} });
+      const spec = CampaignSpecSchema.parse({
         campaign_id: reserved.campaignId,
-        plugin_id: 'freight-swarm',
-        raw_goal: buildRoundGoal(milestone),
-        targets,
-        hitl_policy: { sms_fallback: false },
+        plugin_id: plugin.id,
+        goal: rawGoal,
+        raw_goal: rawGoal,
+        ...(defaults.stt_hints !== undefined && defaults.stt_hints.length > 0
+          ? { stt_hints: [...defaults.stt_hints].slice(0, 10) }
+          : {}),
+        hard_constraints: [...defaults.hard_constraints],
+        ranking_rules: [...defaults.ranking_rules],
+        hitl_policy: HitlPolicySchema.parse({ sms_fallback: false }),
+        targets: z.array(TargetSpecSchema).min(1).parse(targets),
       });
       await this.deps.db.transaction(async (tx) => {
         await this.deps.policyGate.validateCampaign(tx, spec);
