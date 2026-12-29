@@ -4,15 +4,22 @@ import { DeskPreviewView, DeskView } from './DeskView';
 
 export function ControlRoomShell() {
   const [walkthrough, setWalkthrough] = useState<boolean>(isDevPreviewEnabled);
+  const [enteredName, setEnteredName] = useState<string | null>(null);
 
   const toggleWalkthrough = () => {
     setWalkthrough((prev) => !prev);
+  };
+
+  const handleClockInStartTour = (displayName: string) => {
+    setEnteredName(displayName);
+    setWalkthrough(true);
   };
 
   if (walkthrough) {
     return (
       <DeskPreviewView
         walkthroughActive={true}
+        initialDispatcherName={enteredName}
         onToggleWalkthrough={toggleWalkthrough}
       />
     );
@@ -20,6 +27,7 @@ export function ControlRoomShell() {
   return (
     <DeskView
       walkthroughActive={false}
+      onClockInStartTour={handleClockInStartTour}
       onToggleWalkthrough={toggleWalkthrough}
     />
   );

@@ -17,10 +17,16 @@ import { DriverRosterPanel } from './DriverRosterPanel';
 
 export interface DeskViewModeProps {
   readonly walkthroughActive?: boolean;
+  readonly initialDispatcherName?: string | null;
+  readonly onClockInStartTour?: (displayName: string) => void;
   readonly onToggleWalkthrough?: () => void;
 }
 
-export function DeskView({ walkthroughActive = false, onToggleWalkthrough }: DeskViewModeProps) {
+export function DeskView({
+  walkthroughActive = false,
+  onClockInStartTour,
+  onToggleWalkthrough,
+}: DeskViewModeProps) {
   const desk = useDesk();
   const browserLines = useBrowserLines();
   return (
@@ -28,6 +34,7 @@ export function DeskView({ walkthroughActive = false, onToggleWalkthrough }: Des
       desk={desk}
       browserLines={browserLines}
       walkthroughActive={walkthroughActive}
+      {...(onClockInStartTour ? { onClockInStartTour } : {})}
       {...(onToggleWalkthrough ? { onToggleWalkthrough } : {})}
     />
   );
@@ -35,9 +42,10 @@ export function DeskView({ walkthroughActive = false, onToggleWalkthrough }: Des
 
 export function DeskPreviewView({
   walkthroughActive = false,
+  initialDispatcherName = null,
   onToggleWalkthrough,
 }: DeskViewModeProps) {
-  const desk = useDevPreviewDesk();
+  const desk = useDevPreviewDesk(initialDispatcherName);
   const browserLines = usePreviewBrowserLines();
   return (
     <DeskLayout
@@ -53,6 +61,7 @@ interface DeskLayoutProps {
   readonly desk: DeskController;
   readonly browserLines: BrowserLinesController;
   readonly walkthroughActive: boolean;
+  readonly onClockInStartTour?: (displayName: string) => void;
   readonly onToggleWalkthrough?: () => void;
 }
 
@@ -60,6 +69,7 @@ function DeskLayout({
   desk,
   browserLines,
   walkthroughActive,
+  onClockInStartTour,
   onToggleWalkthrough,
 }: DeskLayoutProps) {
   const { theme, toggleTheme } = useTheme();
@@ -137,7 +147,10 @@ function DeskLayout({
         busy={desk.busy}
         wakingUp={desk.wakingUp}
         error={desk.error}
-        onClockIn={desk.createDispatcher}
+        onClockIn={async (displayName) => {
+          await desk.createDispatcher(displayName);
+          onClockInStartTour?.(displayName);
+        }}
       />
     );
   }

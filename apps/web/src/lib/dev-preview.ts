@@ -189,8 +189,22 @@ function buildActiveRound(drivers: readonly Driver[]): CheckinRound {
   };
 }
 
-export function useDevPreviewDesk(): DeskController {
-  const [dispatchers, setDispatchers] = useState<readonly Dispatcher[]>(INITIAL_DISPATCHERS);
+export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskController {
+  const [dispatchers, setDispatchers] = useState<readonly Dispatcher[]>(() => {
+    const trimmed = initialDispatcherName?.trim() ?? '';
+    if (trimmed.length === 0) {
+      return INITIAL_DISPATCHERS;
+    }
+    const custom: Dispatcher = {
+      id: 'dsp_you',
+      user_key: trimmed.toLowerCase().replace(/[^a-z0-9]+/gu, '-'),
+      display_name: trimmed,
+      lane_set: [],
+      active_call_id: null,
+      shift_state: 'ON_SHIFT',
+    };
+    return [custom, ...INITIAL_DISPATCHERS];
+  });
   const [drivers, setDrivers] = useState<readonly Driver[]>(INITIAL_DRIVERS);
   const [items] = useState<readonly EscalationQueueItem[]>(INITIAL_ITEMS);
   const [threads, setThreads] = useState<Readonly<Record<string, readonly DeskMessage[]>>>(
@@ -199,9 +213,10 @@ export function useDevPreviewDesk(): DeskController {
   const [activeRound, setActiveRound] = useState<CheckinRound | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(INITIAL_ITEMS[0]?.id ?? null);
   const [joinedItemId, setJoinedItemId] = useState<string | null>(null);
-  const [activeDispatcherId, setActiveDispatcherId] = useState<string | null>(
-    INITIAL_DISPATCHERS[0]?.id ?? null,
-  );
+  const [activeDispatcherId, setActiveDispatcherId] = useState<string | null>(() => {
+    const trimmed = initialDispatcherName?.trim() ?? '';
+    return trimmed.length > 0 ? 'dsp_you' : (INITIAL_DISPATCHERS[0]?.id ?? null);
+  });
 
   const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
   const activeDispatcher =
