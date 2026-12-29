@@ -8,14 +8,18 @@ import type {
   EscalationQueueItem,
 } from '@swarm-voice/contracts';
 import type { DriverDraft } from '../components/DriverRosterPanel';
+import type { BrowserLine, BrowserLinesController } from '../hooks/use-browser-lines';
 import type { DeskController } from '../hooks/use-desk';
 
 export function isDevPreviewEnabled(): boolean {
-  if (!import.meta.env.DEV || typeof window === 'undefined') {
+  if (typeof window === 'undefined') {
     return false;
   }
   const params = new URLSearchParams(window.location.search);
-  return params.get('preview') === 'active';
+  return (
+    params.get('walkthrough') === '1' ||
+    (import.meta.env.DEV && params.get('preview') === 'active')
+  );
 }
 
 const INITIAL_DISPATCHERS: readonly Dispatcher[] = [
@@ -293,5 +297,72 @@ export function useDevPreviewDesk(): DeskController {
     addDriver,
     removeDriver,
     toggleShift,
+  };
+}
+
+const INITIAL_PREVIEW_LINES: readonly BrowserLine[] = [
+  {
+    id: 'browser-line-1',
+    identity: 'client:browser-line-1',
+    status: 'RINGING',
+    muted: false,
+    errorMessage: null,
+  },
+  {
+    id: 'browser-line-2',
+    identity: 'client:browser-line-2',
+    status: 'READY',
+    muted: false,
+    errorMessage: null,
+  },
+];
+
+export function usePreviewBrowserLines(): BrowserLinesController {
+  const [lines, setLines] = useState<readonly BrowserLine[]>(INITIAL_PREVIEW_LINES);
+
+  const addLine = useCallback(async () => {
+    setLines((prev) => {
+      const nextNum = prev.length + 1;
+      const id = `browser-line-${nextNum}`;
+      return [
+        ...prev,
+        {
+          id,
+          identity: `client:${id}`,
+          status: 'READY',
+          muted: false,
+          errorMessage: null,
+        },
+      ];
+    });
+  }, []);
+
+  const answerLine = useCallback((lineId: string) => {
+    setLines((prev) =>
+      prev.map((line) => (line.id === lineId ? { ...line, status: 'CONNECTED' } : line)),
+    );
+  }, []);
+
+  const toggleMute = useCallback((lineId: string) => {
+    setLines((prev) =>
+      prev.map((line) => (line.id === lineId ? { ...line, muted: !line.muted } : line)),
+    );
+  }, []);
+
+  const hangupLine = useCallback((lineId: string) => {
+    setLines((prev) =>
+      prev.map((line) =>
+        line.id === lineId ? { ...line, status: 'READY', muted: false } : line,
+      ),
+    );
+  }, []);
+
+  return {
+    lines,
+    adding: false,
+    addLine,
+    answerLine,
+    toggleMute,
+    hangupLine,
   };
 }

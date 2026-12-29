@@ -3,23 +3,27 @@ import { Moon, Radio, Sun } from 'lucide-react';
 import { formatInitials } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
-export type DeskTab = 'queue' | 'round' | 'drivers';
+export type DeskTab = 'queue' | 'round' | 'drivers' | 'lines';
 
 export interface DeskHeaderProps {
   readonly activeTab: DeskTab;
   readonly onTabChange: (tab: DeskTab) => void;
   readonly queueCount: number;
+  readonly linesCount: number;
   readonly activeRound: CheckinRound | null;
   readonly dispatchers: readonly Dispatcher[];
   readonly busy: boolean;
   readonly theme: 'light' | 'dark';
   readonly onToggleTheme: () => void;
   readonly onToggleShift: (dispatcherId: string, state: DispatcherShiftState) => void;
+  readonly walkthroughActive?: boolean;
+  readonly onToggleWalkthrough?: () => void;
 }
 
 const TAB_ITEMS: readonly { readonly id: DeskTab; readonly label: string }[] = [
   { id: 'drivers', label: UI_STRINGS.deskTabDrivers },
   { id: 'round', label: UI_STRINGS.deskTabRound },
+  { id: 'lines', label: UI_STRINGS.deskTabLines },
   { id: 'queue', label: UI_STRINGS.deskTabQueue },
 ];
 
@@ -27,12 +31,15 @@ export function DeskHeader({
   activeTab,
   onTabChange,
   queueCount,
+  linesCount,
   activeRound,
   dispatchers,
   busy,
   theme,
   onToggleTheme,
   onToggleShift,
+  walkthroughActive = false,
+  onToggleWalkthrough,
 }: DeskHeaderProps) {
   const onShiftCount = dispatchers.filter((d) => d.shift_state === 'ON_SHIFT').length;
   const hasNoDispatcherOnShift = dispatchers.length > 0 && onShiftCount === 0;
@@ -95,6 +102,20 @@ export function DeskHeader({
             </div>
           ) : null}
 
+          {onToggleWalkthrough ? (
+            <button
+              type="button"
+              onClick={onToggleWalkthrough}
+              className={
+                walkthroughActive
+                  ? 'desk-btn inline-flex h-8 items-center rounded-sm bg-accent-quiet px-2.5 text-xs font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+                  : 'desk-btn inline-flex h-8 items-center rounded-sm border border-line bg-panel px-2.5 text-xs font-medium text-ink-2 hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+              }
+            >
+              {walkthroughActive ? UI_STRINGS.deskTourExit : UI_STRINGS.deskTourButton}
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -137,6 +158,11 @@ export function DeskHeader({
                 {tab.id === 'queue' && queueCount > 0 ? (
                   <span className="rounded-full bg-accent-quiet px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-accent">
                     {queueCount}
+                  </span>
+                ) : null}
+                {tab.id === 'lines' && linesCount > 0 ? (
+                  <span className="rounded-full bg-accent-quiet px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-accent">
+                    {linesCount}
                   </span>
                 ) : null}
               </button>

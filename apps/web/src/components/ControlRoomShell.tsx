@@ -1,9 +1,26 @@
+import { useState } from 'react';
 import { isDevPreviewEnabled } from '../lib/dev-preview';
 import { DeskPreviewView, DeskView } from './DeskView';
 
 export function ControlRoomShell() {
-  if (import.meta.env.DEV && isDevPreviewEnabled()) {
-    return <DeskPreviewView />;
+  const [walkthrough, setWalkthrough] = useState<boolean>(isDevPreviewEnabled);
+
+  const toggleWalkthrough = () => {
+    setWalkthrough((prev) => !prev);
+  };
+
+  if (walkthrough) {
+    return (
+      <DeskPreviewView
+        walkthroughActive={true}
+        onToggleWalkthrough={toggleWalkthrough}
+      />
+    );
   }
-  return <DeskView />;
+  return (
+    <DeskView
+      walkthroughActive={false}
+      onToggleWalkthrough={toggleWalkthrough}
+    />
+  );
 }

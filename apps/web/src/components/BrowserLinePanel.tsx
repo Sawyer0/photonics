@@ -1,3 +1,4 @@
+import { Mic, MicOff, Phone, PhoneOff, Plus } from 'lucide-react';
 import type { BrowserLine, BrowserLineStatus } from '../hooks/use-browser-lines';
 import { assertNever } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
@@ -32,15 +33,31 @@ function getLineStatusLabel(status: BrowserLineStatus): string {
 function getLineBadgeClasses(status: BrowserLineStatus): string {
   switch (status) {
     case 'READY':
-      return 'bg-status-active/20 text-status-active';
-    case 'RINGING':
-      return 'bg-status-locked/20 text-status-locked';
     case 'CONNECTED':
-      return 'bg-status-booked/20 text-status-booked';
+      return 'bg-ok-soft text-ok';
+    case 'RINGING':
+      return 'bg-warning-soft text-warning';
     case 'ERROR':
-      return 'bg-status-danger/20 text-status-danger';
+      return 'bg-danger-soft text-danger';
     case 'INITIALIZING':
-      return 'bg-surface-muted text-ink-secondary';
+      return 'bg-raised text-ink-muted';
+    default:
+      return assertNever(status);
+  }
+}
+
+function getLineDotClasses(status: BrowserLineStatus): string {
+  switch (status) {
+    case 'READY':
+      return 'bg-ok';
+    case 'CONNECTED':
+      return 'bg-ok desk-live-dot';
+    case 'RINGING':
+      return 'bg-warning desk-live-dot';
+    case 'ERROR':
+      return 'bg-danger';
+    case 'INITIALIZING':
+      return 'bg-ink-muted';
     default:
       return assertNever(status);
   }
@@ -56,59 +73,75 @@ export function BrowserLinePanel({
   onHangupLine,
 }: BrowserLinePanelProps) {
   return (
-    <section className="rounded-xl border border-surface-muted bg-surface-panel p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-secondary">
+    <section className="flex flex-1 flex-col gap-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-base font-semibold tracking-tight text-ink">
           {UI_STRINGS.browserLinesTitle}
         </h2>
         <button
           type="button"
           disabled={!apiKeyReady || adding}
           onClick={onAddLine}
-          className="rounded-lg border border-accent-primary bg-accent-soft px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-accent-primary disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-primary"
+          className="desk-btn inline-flex h-9 items-center gap-1.5 rounded-sm bg-accent px-3.5 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {adding ? UI_STRINGS.addingBrowserLine : UI_STRINGS.addBrowserLine}
+          <Plus aria-hidden="true" size={14} strokeWidth={2} />
+          <span>{adding ? UI_STRINGS.addingBrowserLine : UI_STRINGS.addBrowserLine}</span>
         </button>
       </div>
 
       {lines.length === 0 ? (
-        <p className="text-xs text-ink-muted">{UI_STRINGS.noBrowserLines}</p>
+        <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-line bg-panel px-6 py-12 text-center">
+          <p className="max-w-xs text-xs leading-relaxed text-ink-muted">
+            {UI_STRINGS.noBrowserLines}
+          </p>
+        </div>
       ) : (
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
           {lines.map((line) => (
             <li
               key={line.id}
-              className="flex flex-col justify-between gap-2 rounded-lg border border-surface-muted bg-surface-elevated p-3"
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-mono text-xs text-ink-primary">
-                  {line.identity}
-                </span>
-                <span
-                  className={`rounded px-2 py-0.5 text-xs font-semibold ${getLineBadgeClasses(line.status)}`}
-                >
-                  {getLineStatusLabel(line.status)}
-                </span>
+              <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate font-mono text-xs font-medium text-ink">
+                    {line.identity}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${getLineBadgeClasses(line.status)}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${getLineDotClasses(line.status)}`}
+                    />
+                    {getLineStatusLabel(line.status)}
+                  </span>
+                  {line.muted ? (
+                    <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-2">
+                      {UI_STRINGS.lineMutedBadge}
+                    </span>
+                  ) : null}
+                </div>
+                {line.errorMessage !== null ? (
+                  <p
+                    role="status"
+                    aria-live="assertive"
+                    className="text-xs text-danger"
+                  >
+                    {line.errorMessage}
+                  </p>
+                ) : null}
               </div>
 
-              {line.errorMessage !== null ? (
-                <p
-                  role="status"
-                  aria-live="assertive"
-                  className="text-xs text-status-danger"
-                >
-                  {line.errorMessage}
-                </p>
-              ) : null}
-
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 {line.status === 'RINGING' ? (
                   <button
                     type="button"
                     onClick={() => onAnswerLine(line.id)}
-                    className="rounded bg-status-active px-2.5 py-1 text-xs font-semibold text-surface-canvas focus:outline-none focus:ring-2 focus:ring-accent-primary"
+                    className="desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-ok px-3 text-xs font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    {UI_STRINGS.lineAnswer}
+                    <Phone aria-hidden="true" size={13} strokeWidth={1.75} />
+                    <span>{UI_STRINGS.lineAnswer}</span>
                   </button>
                 ) : null}
 
@@ -117,24 +150,24 @@ export function BrowserLinePanel({
                     <button
                       type="button"
                       onClick={() => onToggleMute(line.id)}
-                      className="rounded border border-surface-muted bg-surface-panel px-2.5 py-1 text-xs font-medium text-ink-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+                      className="desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm border border-line bg-raised px-2.5 text-xs font-medium text-ink hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {line.muted ? UI_STRINGS.lineUnmute : UI_STRINGS.lineMute}
+                      {line.muted ? (
+                        <MicOff aria-hidden="true" size={13} strokeWidth={1.75} />
+                      ) : (
+                        <Mic aria-hidden="true" size={13} strokeWidth={1.75} />
+                      )}
+                      <span>{line.muted ? UI_STRINGS.lineUnmute : UI_STRINGS.lineMute}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onHangupLine(line.id)}
-                      className="rounded bg-status-danger px-2.5 py-1 text-xs font-semibold text-ink-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+                      className="desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-danger px-2.5 text-xs font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      {UI_STRINGS.lineHangup}
+                      <PhoneOff aria-hidden="true" size={13} strokeWidth={1.75} />
+                      <span>{UI_STRINGS.lineHangup}</span>
                     </button>
                   </>
-                ) : null}
-
-                {line.muted ? (
-                  <span className="rounded bg-surface-muted px-2 py-0.5 text-xs text-ink-secondary">
-                    {UI_STRINGS.lineMutedBadge}
-                  </span>
                 ) : null}
               </div>
             </li>

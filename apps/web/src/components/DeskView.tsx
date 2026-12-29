@@ -1,32 +1,69 @@
 import { useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
+import { useBrowserLines, type BrowserLinesController } from '../hooks/use-browser-lines';
 import { useDesk, type DeskController } from '../hooks/use-desk';
 import { useTheme } from '../hooks/use-theme';
-import { useDevPreviewDesk } from '../lib/dev-preview';
+import { useDevPreviewDesk, usePreviewBrowserLines } from '../lib/dev-preview';
+import { getStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
+import { BrowserLinePanel } from './BrowserLinePanel';
 import { DeskHeader, type DeskTab } from './DeskHeader';
 import { DeskQueue } from './DeskQueue';
 import { DeskRoundPanel } from './DeskRoundPanel';
 import { DeskThreadPanel } from './DeskThreadPanel';
+import { DeskWalkthroughBanner, WALKTHROUGH_STEPS } from './DeskWalkthroughBanner';
 import { DriverRosterPanel } from './DriverRosterPanel';
 
-export function DeskView() {
-  const desk = useDesk();
-  return <DeskLayout desk={desk} />;
+export interface DeskViewModeProps {
+  readonly walkthroughActive?: boolean;
+  readonly onToggleWalkthrough?: () => void;
 }
 
-export function DeskPreviewView() {
+export function DeskView({ walkthroughActive = false, onToggleWalkthrough }: DeskViewModeProps) {
+  const desk = useDesk();
+  const browserLines = useBrowserLines();
+  return (
+    <DeskLayout
+      desk={desk}
+      browserLines={browserLines}
+      walkthroughActive={walkthroughActive}
+      {...(onToggleWalkthrough ? { onToggleWalkthrough } : {})}
+    />
+  );
+}
+
+export function DeskPreviewView({
+  walkthroughActive = false,
+  onToggleWalkthrough,
+}: DeskViewModeProps) {
   const desk = useDevPreviewDesk();
-  return <DeskLayout desk={desk} />;
+  const browserLines = usePreviewBrowserLines();
+  return (
+    <DeskLayout
+      desk={desk}
+      browserLines={browserLines}
+      walkthroughActive={walkthroughActive}
+      {...(onToggleWalkthrough ? { onToggleWalkthrough } : {})}
+    />
+  );
 }
 
 interface DeskLayoutProps {
   readonly desk: DeskController;
+  readonly browserLines: BrowserLinesController;
+  readonly walkthroughActive: boolean;
+  readonly onToggleWalkthrough?: () => void;
 }
 
-function DeskLayout({ desk }: DeskLayoutProps) {
+function DeskLayout({
+  desk,
+  browserLines,
+  walkthroughActive,
+  onToggleWalkthrough,
+}: DeskLayoutProps) {
   const { theme, toggleTheme } = useTheme();
   const [selectedTab, setSelectedTab] = useState<DeskTab | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [queueSidebarOpen, setQueueSidebarOpen] = useState(true);
   const [deselectedDriverIds, setDeselectedDriverIds] = useState<ReadonlySet<string>>(
@@ -34,7 +71,9 @@ function DeskLayout({ desk }: DeskLayoutProps) {
   );
 
   const items = desk.queue?.items ?? [];
+  const walkthroughTab = walkthroughActive ? WALKTHROUGH_STEPS[stepIndex]?.tab : undefined;
   const activeTab: DeskTab =
+    walkthroughTab ??
     selectedTab ??
     (items.length > 0 ? 'queue' : desk.drivers.length === 0 ? 'drivers' : 'round');
   const selectedDriverIds = desk.drivers
@@ -64,6 +103,22 @@ function DeskLayout({ desk }: DeskLayoutProps) {
   const handleTabChange = (tab: DeskTab) => {
     setSelectedTab(tab);
     setMobileDetailOpen(false);
+    if (walkthroughActive) {
+      const matchingStep = WALKTHROUGH_STEPS.findIndex((step) => step.tab === tab);
+      if (matchingStep >= 0) {
+        setStepIndex(matchingStep);
+      }
+    }
+  };
+
+  const handleStepChange = (nextIndex: number) => {
+    const clamped = Math.max(0, Math.min(WALKTHROUGH_STEPS.length - 1, nextIndex));
+    setStepIndex(clamped);
+    const nextTab = WALKTHROUGH_STEPS[clamped]?.tab;
+    if (nextTab !== undefined) {
+      setSelectedTab(nextTab);
+    }
+    setMobileDetailOpen(false);
   };
 
   const handleSelectItem = (itemId: string) => {
@@ -83,6 +138,7 @@ function DeskLayout({ desk }: DeskLayoutProps) {
             activeTab={activeTab}
             onTabChange={handleTabChange}
             queueCount={items.length}
+            linesCount={browserLines.lines.length}
             activeRound={desk.activeRound}
             dispatchers={desk.dispatchers}
             busy={desk.busy}
@@ -91,7 +147,17 @@ function DeskLayout({ desk }: DeskLayoutProps) {
             onToggleShift={(dispatcherId, state) => {
               void desk.toggleShift(dispatcherId, state);
             }}
+            walkthroughActive={walkthroughActive}
+            {...(onToggleWalkthrough ? { onToggleWalkthrough } : {})}
           />
+
+          {walkthroughActive && onToggleWalkthrough ? (
+            <DeskWalkthroughBanner
+              stepIndex={stepIndex}
+              onStepChange={handleStepChange}
+              onExit={onToggleWalkthrough}
+            />
+          ) : null}
 
           {desk.wakingUp ? (
             <div
@@ -134,6 +200,18 @@ function DeskLayout({ desk }: DeskLayoutProps) {
                 onToggleDriver={handleToggleDriver}
                 onToggleAllDrivers={handleToggleAllDrivers}
                 onStartRound={handleStartRound}
+              />
+            ) : activeTab === 'lines' ? (
+              <BrowserLinePanel
+                lines={browserLines.lines}
+                adding={browserLines.adding}
+                apiKeyReady={true}
+                onAddLine={() => {
+                  void browserLines.addLine(getStoredApiKey());
+                }}
+                onAnswerLine={browserLines.answerLine}
+                onToggleMute={browserLines.toggleMute}
+                onHangupLine={browserLines.hangupLine}
               />
             ) : activeTab === 'drivers' ? (
               <div className="flex-1 p-5 sm:p-6">
