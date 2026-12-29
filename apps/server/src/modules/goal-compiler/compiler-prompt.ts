@@ -12,7 +12,10 @@ export function buildCompilerSystemPrompt(plugin?: SwarmPlugin): string {
     'Convert the user goal into structured hard_constraints, ranking_rules, ' +
       'and up to 10 stt_hints.',
     'Keep stt_hints concise domain terms or proper nouns useful for speech recognition.',
-    'Return ONLY valid JSON matching the requested schema.',
+    'Return ONLY a valid JSON object matching this exact schema:',
+    '{"hard_constraints":[{"field":"string","operator":"lte"|"gte"|"eq"|"neq"|"in"|"contains"|"before"|"after","value":"string"|number|boolean|["string"],"unit":"optional non-empty string"}],"ranking_rules":[{"field":"string","direction":"asc"|"desc","weight":positive_number}],"stt_hints":["optional non-empty string (max 10)"]}.',
+    'Omit optional fields when not applicable; never output null for optional fields.',
+    'Use empty arrays [] when there are no hard_constraints or ranking_rules.',
   ].join(' ');
 }
 

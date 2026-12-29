@@ -171,9 +171,14 @@ export class OpenAIProvider implements LlmGateway {
 
     const validated = request.schema.safeParse(parsedJson);
     if (!validated.success) {
-      throw new ExternalGatewayError('OpenAI JSON failed schema validation', {
-        issues: validated.error.issues,
-      });
+      const issueSummary = validated.error.issues
+        .map((issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`)
+        .join('; ')
+        .slice(0, 200);
+      throw new ExternalGatewayError(
+        `OpenAI JSON failed schema validation${issueSummary.length > 0 ? `: ${issueSummary}` : ''}`,
+        { issues: validated.error.issues },
+      );
     }
     return validated.data;
   }
