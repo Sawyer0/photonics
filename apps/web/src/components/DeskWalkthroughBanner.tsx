@@ -33,10 +33,10 @@ export function DeskWalkthroughBanner({
     <div
       role="region"
       aria-label={UI_STRINGS.deskTourStepLabel(stepIndex + 1, WALKTHROUGH_STEPS.length)}
-      className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-accent-quiet px-5 py-2.5 text-xs sm:px-6"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-warning/30 bg-warning-soft px-5 py-2.5 text-xs sm:px-6"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold tabular-nums text-on-accent">
+        <span className="shrink-0 rounded-full bg-warning px-2 py-0.5 text-[11px] font-semibold tabular-nums text-on-accent">
           {UI_STRINGS.deskTourStepLabel(stepIndex + 1, WALKTHROUGH_STEPS.length)}
         </span>
         <p className="text-ink">{step?.text}</p>
@@ -61,7 +61,7 @@ export function DeskWalkthroughBanner({
               onStepChange(stepIndex + 1);
             }
           }}
-          className="desk-btn inline-flex h-7 items-center gap-1 rounded-sm bg-accent px-2.5 text-xs font-medium text-on-accent hover:bg-accent-strong"
+          className="desk-btn inline-flex h-7 items-center gap-1 rounded-sm bg-warning px-2.5 text-xs font-medium text-on-accent hover:opacity-90"
         >
           <span>{isLast ? UI_STRINGS.deskTourFinish : UI_STRINGS.deskTourNext}</span>
           {!isLast ? <ChevronRight aria-hidden="true" size={13} strokeWidth={1.75} /> : null}
