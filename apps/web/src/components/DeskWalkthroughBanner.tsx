@@ -12,8 +12,8 @@ export interface WalkthroughStep {
 }
 
 export const WALKTHROUGH_STEPS: readonly WalkthroughStep[] = [
-  { tab: 'drivers', target: 'main', text: UI_STRINGS.deskTourDriversText },
   { tab: 'drivers', target: 'dispatchers', text: UI_STRINGS.deskTourDispatchersText },
+  { tab: 'drivers', target: 'main', text: UI_STRINGS.deskTourDriversText },
   { tab: 'round', target: 'main', text: UI_STRINGS.deskTourRoundText },
   { tab: 'lines', target: 'main', text: UI_STRINGS.deskTourLinesText },
   { tab: 'queue', target: 'main', text: UI_STRINGS.deskTourQueueText },

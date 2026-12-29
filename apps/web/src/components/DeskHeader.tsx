@@ -17,6 +17,7 @@ export interface DeskHeaderProps {
   readonly onToggleTheme: () => void;
   readonly onToggleShift: (dispatcherId: string, state: DispatcherShiftState) => void;
   readonly walkthroughActive?: boolean;
+  readonly walkthroughTarget?: 'dispatchers' | 'main';
   readonly onToggleWalkthrough?: () => void;
 }
 
@@ -39,8 +40,10 @@ export function DeskHeader({
   onToggleTheme,
   onToggleShift,
   walkthroughActive = false,
+  walkthroughTarget,
   onToggleWalkthrough,
 }: DeskHeaderProps) {
+  const highlightTabs = walkthroughActive && walkthroughTarget !== 'dispatchers';
   const onShiftCount = dispatchers.filter((d) => d.shift_state === 'ON_SHIFT').length;
   const hasNoDispatcherOnShift = dispatchers.length > 0 && onShiftCount === 0;
 
@@ -132,7 +135,7 @@ export function DeskHeader({
           role="tablist"
           aria-label={UI_STRINGS.deskTitle}
           className={
-            walkthroughActive
+            highlightTabs
               ? 'relative z-50 inline-flex gap-1 rounded-sm bg-raised p-1'
               : 'inline-flex gap-1 rounded-sm bg-raised p-1'
           }
@@ -150,7 +153,7 @@ export function DeskHeader({
                 }}
                 className={
                   isActive
-                    ? walkthroughActive
+                    ? highlightTabs
                       ? 'desk-btn inline-flex items-center gap-1.5 rounded-sm bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
                       : 'desk-btn desk-seg-active inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
                     : 'desk-btn inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium text-ink-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'

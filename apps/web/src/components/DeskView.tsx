@@ -148,6 +148,9 @@ function DeskLayout({
               void desk.toggleShift(dispatcherId, state);
             }}
             walkthroughActive={walkthroughActive}
+            {...(walkthroughActive && WALKTHROUGH_STEPS[stepIndex] !== undefined
+              ? { walkthroughTarget: WALKTHROUGH_STEPS[stepIndex].target }
+              : {})}
             {...(onToggleWalkthrough ? { onToggleWalkthrough } : {})}
           />
 
