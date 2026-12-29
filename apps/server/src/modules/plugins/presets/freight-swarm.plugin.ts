@@ -1,4 +1,5 @@
 import {
+  BrowserLineEndpointSchema,
   FreightMilestoneSchema,
   LoadStatusSchema,
   type BestCandidate,
@@ -129,9 +130,10 @@ export class FreightSwarmPlugin implements SwarmPlugin {
 
   public validateTarget(target: TargetSpec): string | null {
     const dialable = E164_PATTERN.test(target.phone)
-      || target.phone.startsWith(SIMULATOR_PREFIX);
+      || target.phone.startsWith(SIMULATOR_PREFIX)
+      || BrowserLineEndpointSchema.safeParse(target.phone).success;
     if (!dialable) {
-      return `target ${target.id} phone must be E.164 or a sim: endpoint`;
+      return `target ${target.id} phone must be E.164, a client:browser-line-<N>, or a sim: endpoint`;
     }
     if (readMetadataString(target, 'load_id') === undefined) {
       return `target ${target.id} is missing metadata.load_id`;

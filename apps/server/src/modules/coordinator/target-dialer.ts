@@ -71,13 +71,14 @@ export class TargetDialer {
           );
           return;
         }
+        const isClientTarget = target.phone.startsWith("client:");
         const result = await params.twilioGateway.dialConferenceTarget({
           to: target.phone,
           from: params.fromNumber,
           conferenceName,
           statusCallbackUrl,
           twimlUrl,
-          ...(isFreight
+          ...(isFreight && !isClientTarget
             ? {
                 machineDetection: "Enable" as const,
                 asyncAmd: true,
