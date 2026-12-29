@@ -26,7 +26,7 @@ interface DeskLayoutProps {
 
 function DeskLayout({ desk }: DeskLayoutProps) {
   const { theme, toggleTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState<DeskTab>('queue');
+  const [selectedTab, setSelectedTab] = useState<DeskTab | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [queueSidebarOpen, setQueueSidebarOpen] = useState(true);
   const [deselectedDriverIds, setDeselectedDriverIds] = useState<ReadonlySet<string>>(
@@ -34,6 +34,9 @@ function DeskLayout({ desk }: DeskLayoutProps) {
   );
 
   const items = desk.queue?.items ?? [];
+  const activeTab: DeskTab =
+    selectedTab ??
+    (items.length > 0 ? 'queue' : desk.drivers.length === 0 ? 'drivers' : 'round');
   const selectedDriverIds = desk.drivers
     .map((driver) => driver.id)
     .filter((id) => !deselectedDriverIds.has(id));
@@ -59,7 +62,7 @@ function DeskLayout({ desk }: DeskLayoutProps) {
   };
 
   const handleTabChange = (tab: DeskTab) => {
-    setActiveTab(tab);
+    setSelectedTab(tab);
     setMobileDetailOpen(false);
   };
 
