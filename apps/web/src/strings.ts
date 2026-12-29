@@ -110,7 +110,7 @@ export const UI_STRINGS = {
 
   tabSwarm: 'Swarm',
   tabDesk: 'Desk',
-  deskTitle: 'Dispatch',
+  deskTitle: 'Photonics',
   deskSubtitle: 'Live driver check-ins and escalation desk',
   deskSectionTitle: 'Escalation Queue',
   deskTabQueue: 'Queue',

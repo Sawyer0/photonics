@@ -38,7 +38,7 @@ vi.mock('../hooks/use-desk', () => ({
 describe('ControlRoomShell (desk only)', () => {
   it('renders desk without swarm tabs', () => {
     render(<ControlRoomShell />);
-    expect(screen.getByRole('heading', { name: /Dispatch/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Photonics/i })).toBeTruthy();
     expect(screen.queryByText(/Swarm/i)).toBeNull();
   });
 });
