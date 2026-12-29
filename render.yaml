@@ -16,7 +16,7 @@ services:
       - key: SEED_DESK_ON_BOOT
         value: "true"
       - key: OUTBOUND_SMS_ENABLED
-        value: "false"
+        value: "true"
       - key: LLM_PROVIDER
         value: openai
       # Keyless judge-demo tradeoff. For non-demo use set DESK_API_AUTH_DISABLED=false
