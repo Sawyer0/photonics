@@ -1,5 +1,4 @@
 import { useId, useState, type FormEvent } from 'react';
-import { Radio } from 'lucide-react';
 import { UI_STRINGS } from '../strings';
 
 export interface DeskClockInScreenProps {
@@ -32,9 +31,14 @@ export function DeskClockInScreen({
         className="flex w-full max-w-xs flex-col items-center gap-6"
       >
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-sm bg-accent-quiet text-accent">
-            <Radio aria-hidden="true" size={18} strokeWidth={1.75} />
-          </span>
+          <img
+            src="/photonics-logo.svg"
+            alt=""
+            aria-hidden="true"
+            width={36}
+            height={36}
+            className="h-9 w-9 shrink-0 rounded-sm"
+          />
           <h1 className="text-xl font-semibold tracking-tight text-ink">
             {UI_STRINGS.deskTitle}
           </h1>

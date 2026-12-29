@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { CheckinRound, Dispatcher, DispatcherShiftState } from '@swarm-voice/contracts';
-import { Moon, Radio, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { formatInitials } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -69,9 +69,14 @@ export function DeskHeader({
     <header className="flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-accent-quiet text-accent">
-            <Radio aria-hidden="true" size={18} strokeWidth={1.75} />
-          </div>
+          <img
+            src="/photonics-logo.svg"
+            alt=""
+            aria-hidden="true"
+            width={36}
+            height={36}
+            className="h-9 w-9 shrink-0 rounded-sm"
+          />
           <div className="min-w-0">
             <h1 className="truncate text-base font-semibold leading-tight tracking-tight text-ink">
               {UI_STRINGS.deskTitle}
