@@ -196,9 +196,7 @@ export function useDevPreviewDesk(): DeskController {
   const [threads, setThreads] = useState<Readonly<Record<string, readonly DeskMessage[]>>>(
     INITIAL_THREADS,
   );
-  const [activeRound, setActiveRound] = useState<CheckinRound | null>(() =>
-    buildActiveRound(INITIAL_DRIVERS),
-  );
+  const [activeRound, setActiveRound] = useState<CheckinRound | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(INITIAL_ITEMS[0]?.id ?? null);
   const [joinedItemId, setJoinedItemId] = useState<string | null>(null);
 
