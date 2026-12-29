@@ -166,7 +166,7 @@ const INITIAL_THREADS: Readonly<Record<string, readonly DeskMessage[]>> = {
       id: 'msg_4',
       queue_item_id: 'esc_3',
       author: 'AGENT',
-      body: 'Attempt 2 unanswered. Awaiting driver callback or mile marker update.',
+      body: 'No answer — sent voicemail follow-up SMS for Load LD-4819.',
       created_at: '2026-12-29T02:39:08.000Z',
     },
   ],

@@ -228,6 +228,28 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     publicBaseUrl: config.PUBLIC_BASE_URL,
     twilioFromNumber: twilioConfig.fromNumber,
   });
+  const postSmsThreadNote = async (info: {
+    readonly campaignId: string;
+    readonly targetCallId?: string;
+    readonly note: string;
+  }): Promise<void> => {
+    try {
+      const openItems = await db.transaction((tx) => deskQueueRepo.listOpenOrdered(tx));
+      const matching = openItems.filter((item) =>
+        info.targetCallId !== undefined
+          ? item.call_id === info.targetCallId
+          : item.call_id.startsWith(`${info.campaignId}:`),
+      );
+      await Promise.all(
+        matching.map((item) => deskThreadService.postAgentNote(item.id, info.note)),
+      );
+    } catch (err: unknown) {
+      logger.warn(
+        { event: 'desk_sms_note_failed', campaign_id: info.campaignId, err },
+        'Failed to post SMS activity note to desk thread',
+      );
+    }
+  };
   const shipperNotifier = new ShipperNotifier({
     db,
     idempotencyRepo: new IdempotencyRepo(),
@@ -235,6 +257,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     clock,
     logger,
     fromNumber: twilioConfig.fromNumber,
+    onSmsSent: postSmsThreadNote,
   });
   eventBus.subscribeAll((event) => {
     if (event.type !== 'CAMPAIGN_COMPLETED') {
@@ -282,6 +305,7 @@ export async function createServerRuntime(config: ServerConfig): Promise<ServerR
     ...(twilioConfig.fromNumber.length > 0
       ? { fromNumber: twilioConfig.fromNumber }
       : {}),
+    onVoicemailSmsSent: postSmsThreadNote,
   });
   const conversationRelayWsUrl =
     `${config.PUBLIC_BASE_URL.replace(/^http/, 'ws')}/v1/ws/conversation-relay`;

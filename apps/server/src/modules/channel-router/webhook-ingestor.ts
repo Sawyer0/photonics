@@ -49,6 +49,11 @@ export interface WebhookIngestorOptions {
   readonly twilioGateway?: TwilioGateway;
   readonly campaignRepo?: CampaignRepo;
   readonly fromNumber?: string;
+  readonly onVoicemailSmsSent?: (info: {
+    readonly campaignId: string;
+    readonly targetCallId: string;
+    readonly note: string;
+  }) => Promise<void>;
 }
 
 export interface WebhookIngestResult {
@@ -78,6 +83,7 @@ export class WebhookIngestor {
   private readonly twilioGateway: TwilioGateway | undefined;
   private readonly campaignRepo: CampaignRepo | undefined;
   private readonly fromNumber: string | undefined;
+  private readonly onVoicemailSmsSent: WebhookIngestorOptions['onVoicemailSmsSent'];
 
   public constructor(options: WebhookIngestorOptions) {
     this.db = options.db;
@@ -92,6 +98,7 @@ export class WebhookIngestor {
     this.twilioGateway = options.twilioGateway;
     this.campaignRepo = options.campaignRepo;
     this.fromNumber = options.fromNumber;
+    this.onVoicemailSmsSent = options.onVoicemailSmsSent;
   }
 
   public async ingestVoiceStatus(
@@ -133,6 +140,9 @@ export class WebhookIngestor {
               : {}),
             ...(this.fromNumber !== undefined
               ? { fromNumber: this.fromNumber }
+              : {}),
+            ...(this.onVoicemailSmsSent !== undefined
+              ? { onSmsSent: this.onVoicemailSmsSent }
               : {}),
           },
           {

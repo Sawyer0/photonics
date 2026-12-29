@@ -27,6 +27,11 @@ export interface FreightVoicemailDeps {
   readonly twilioGateway?: TwilioGateway;
   readonly campaignRepo?: CampaignRepo;
   readonly fromNumber?: string;
+  readonly onSmsSent?: (info: {
+    readonly campaignId: string;
+    readonly targetCallId: string;
+    readonly note: string;
+  }) => Promise<void>;
 }
 
 async function loadFreightSpec(
@@ -114,6 +119,11 @@ export async function handleFreightMachineStart(
           `Freight check-call${loadLabel} reached voicemail. ` +
           'Reply with your milestone, current city, ETA, and any issue, ' +
           'or call us back.',
+      });
+      await deps.onSmsSent?.({
+        campaignId: context.campaignId,
+        targetCallId: context.targetCallId,
+        note: `No answer — sent voicemail follow-up SMS${loadLabel}.`,
       });
     } catch (err: unknown) {
       deps.logger.error(

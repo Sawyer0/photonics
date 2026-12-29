@@ -45,6 +45,10 @@ export interface ShipperNotifierDeps {
   readonly clock: Clock;
   readonly logger: Logger;
   readonly fromNumber?: string;
+  readonly onSmsSent?: (info: {
+    readonly campaignId: string;
+    readonly note: string;
+  }) => Promise<void>;
 }
 
 function readString(value: unknown): string | undefined {
@@ -135,6 +139,10 @@ export class ShipperNotifier {
 
     try {
       await this.deps.twilioGateway.sendSms({ to: shipperPhone, from, body });
+      await this.deps.onSmsSent?.({
+        campaignId: spec.campaign_id,
+        note: `Shipper notified via SMS: ${body}`,
+      });
     } catch (error: unknown) {
       this.deps.logger.error(
         { event: 'shipper_sms_failed', campaign_id: spec.campaign_id, err: error },
