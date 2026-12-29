@@ -68,7 +68,13 @@ export function DeskHeader({
   };
 
   return (
-    <header className="flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6">
+    <header
+      className={
+        menuOpen
+          ? 'relative z-50 flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6'
+          : 'flex flex-col gap-4 border-b border-line bg-panel px-5 py-4 sm:px-6'
+      }
+    >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-accent-quiet text-accent">
@@ -151,7 +157,7 @@ export function DeskHeader({
             ) : null}
 
             {menuOpen ? (
-              <div className="desk-shell-surface absolute right-0 top-10 z-50 w-60 overflow-hidden p-1.5">
+              <div className="desk-shell-surface absolute right-0 top-10 z-[60] w-60 overflow-hidden p-1.5">
                 <p className="px-2.5 py-1.5 text-[11px] font-medium text-ink-muted">
                   {UI_STRINGS.deskActingAsLabel}
                 </p>

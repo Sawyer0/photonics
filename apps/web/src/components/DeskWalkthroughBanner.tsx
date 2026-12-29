@@ -77,8 +77,8 @@ export function DeskWalkthroughBanner({
           aria-hidden="true"
           className={
             step?.target === 'dispatchers'
-              ? 'pointer-events-none fixed z-40 rounded-sm transition-all duration-200 ease-out'
-              : 'pointer-events-none fixed z-40 transition-all duration-200 ease-out'
+              ? 'pointer-events-none fixed z-30 rounded-sm transition-all duration-200 ease-out'
+              : 'pointer-events-none fixed z-30 transition-all duration-200 ease-out'
           }
           style={{
             top: rect.top,
@@ -93,7 +93,7 @@ export function DeskWalkthroughBanner({
       <div
         role="region"
         aria-label={UI_STRINGS.deskTourStepLabel(stepIndex + 1, WALKTHROUGH_STEPS.length)}
-        className="relative z-50 flex flex-wrap items-center justify-between gap-3 border-b border-warning/30 bg-warning-soft px-5 py-2.5 text-xs sm:px-6"
+        className="relative z-40 flex flex-wrap items-center justify-between gap-3 border-b border-warning/30 bg-warning-soft px-5 py-2.5 text-xs sm:px-6"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="shrink-0 rounded-full bg-warning px-2 py-0.5 text-[11px] font-semibold tabular-nums text-on-accent">
