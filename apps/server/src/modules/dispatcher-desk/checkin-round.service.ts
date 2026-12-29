@@ -236,7 +236,11 @@ export class CheckinRoundService {
     checkpoints: readonly { target_id: string; target_call_id: string; status: CallStatus }[],
   ): CheckinRound {
     const byTargetId = new Map(checkpoints.map((cp) => [cp.target_id, cp]));
-    const targets: CheckinRoundTarget[] = drivers.map((driver) => {
+    const selectedDrivers =
+      checkpoints.length > 0
+        ? drivers.filter((driver) => byTargetId.has(`target_${driver.id}`))
+        : [];
+    const targets: CheckinRoundTarget[] = selectedDrivers.map((driver) => {
       const targetId = `target_${driver.id}`;
       const cp = byTargetId.get(targetId);
       return {
