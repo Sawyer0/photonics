@@ -1,102 +1,188 @@
 @import "tailwindcss";
 
 @theme {
-  /* Desk language: three neutrals plus three semantic hues. */
-  --color-canvas: #14161b;
-  --color-panel: #1b1e25;
-  --color-raised: #232730;
-  --color-line: #343a46;
-  --color-control: #687184;
-  --color-ink: #f2f4f7;
-  --color-ink-subtle: #a7b0bd;
-  --color-accent: #5fd1b4;
-  --color-accent-strong: #7ee0c7;
-  --color-accent-quiet: #16352f;
-  --color-on-accent: #0b1412;
-  --color-danger: #f26b5e;
-  --color-warning: #e8b04a;
+  /* SureSight-inspired warm neutrals + single locked accent (#3B4D7A / #9BB2E8). */
+  --color-canvas: var(--theme-bg);
+  --color-panel: var(--theme-surface);
+  --color-raised: var(--theme-subtle);
+  --color-line: var(--theme-line);
+  --color-control: var(--theme-line);
+  --color-ink: var(--theme-ink);
+  --color-ink-subtle: var(--theme-muted);
+  --color-ink-2: var(--theme-ink-2);
+  --color-accent: var(--theme-accent);
+  --color-accent-strong: var(--theme-accent-hover);
+  --color-accent-quiet: var(--theme-accent-soft);
+  --color-on-accent: var(--theme-accent-ink);
+  --color-danger: var(--theme-danger);
+  --color-danger-soft: var(--theme-danger-soft);
+  --color-warning: var(--theme-warn);
+  --color-warning-soft: var(--theme-warn-soft);
+  --color-ok: var(--theme-ok);
+  --color-ok-soft: var(--theme-ok-soft);
 
-  /* Load status: only problems get color. */
-  --color-status-ontrack: #a7b0bd;
-  --color-status-risk: #e8b04a;
-  --color-status-exception: #f26b5e;
+  /* Load status aliases. */
+  --color-status-ontrack: var(--theme-ok);
+  --color-status-risk: var(--theme-warn);
+  --color-status-exception: var(--theme-danger);
 
-  /* Legacy aliases keep existing surfaces resolving. */
-  --color-surface-canvas: var(--color-canvas);
-  --color-surface-panel: var(--color-panel);
-  --color-surface-elevated: var(--color-raised);
-  --color-surface-muted: #2c313c;
-  --color-ink-primary: var(--color-ink);
-  --color-ink-secondary: #c3cad4;
-  --color-ink-muted: var(--color-ink-subtle);
-  --color-accent-primary: var(--color-accent);
-  --color-accent-hover: var(--color-accent-strong);
-  --color-accent-soft: var(--color-accent-quiet);
-  --color-status-active: var(--color-status-ontrack);
-  --color-status-locked: var(--color-warning);
-  --color-status-hold: var(--color-warning);
-  --color-status-booked: var(--color-ink-subtle);
-  --color-status-danger: var(--color-danger);
+  /* Legacy aliases keep SwarmControlRoom resolving cleanly. */
+  --color-surface-canvas: var(--theme-bg);
+  --color-surface-panel: var(--theme-surface);
+  --color-surface-elevated: var(--theme-subtle);
+  --color-surface-muted: var(--theme-subtle);
+  --color-ink-primary: var(--theme-ink);
+  --color-ink-secondary: var(--theme-ink-2);
+  --color-ink-muted: var(--theme-muted);
+  --color-accent-primary: var(--theme-accent);
+  --color-accent-hover: var(--theme-accent-hover);
+  --color-accent-soft: var(--theme-accent-soft);
+  --color-status-active: var(--theme-ok);
+  --color-status-locked: var(--theme-warn);
+  --color-status-hold: var(--theme-warn);
+  --color-status-booked: var(--theme-muted);
+  --color-status-danger: var(--theme-danger);
 
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
 
-  --text-2xs: 0.75rem;
-  --text-2xs--line-height: 1.4;
-  --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.45;
-  --text-sm: 0.875rem;
-  --text-sm--line-height: 1.5;
-  --text-md: 1rem;
-  --text-md--line-height: 1.5;
-  --text-lg: 1.25rem;
-  --text-lg--line-height: 1.3;
-  --text-xl: 1.5rem;
-  --text-xl--line-height: 1.25;
-
-  --radius-xs: 3px;
-  --radius-sm: 6px;
+  /* Strict shape lock: panels 16px, controls 10px, pills full. */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
   --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-lg: 16px;
 }
 
 :root {
+  color-scheme: light dark;
+
+  --theme-bg: #F8F7F4;
+  --theme-surface: #FFFFFF;
+  --theme-subtle: #F1EFEA;
+  --theme-line: #E6E2DA;
+  --theme-ink: #1E222B;
+  --theme-ink-2: #4A5160;
+  --theme-muted: #6C7280;
+  --theme-accent: #3B4D7A;
+  --theme-accent-hover: #303F66;
+  --theme-accent-soft: #ECF0F8;
+  --theme-accent-ink: #FFFFFF;
+  --theme-danger: #B42318;
+  --theme-danger-soft: #FEF3F2;
+  --theme-warn: #B54708;
+  --theme-warn-soft: #FFFAEB;
+  --theme-ok: #067647;
+  --theme-ok-soft: #ECFDF3;
+  --theme-shadow-shell: 0 1px 2px rgb(30 34 43 / 4%), 0 8px 24px rgb(30 34 43 / 5%);
+  --theme-seg-active: #FFFFFF;
+  --theme-seg-shadow: 0 1px 2px rgb(30 34 43 / 8%);
+
   --duration-fast: 120ms;
   --duration-enter: 180ms;
-  --duration-exit: 100ms;
-  --ease-desk: cubic-bezier(0.2, 0, 0, 1);
-  --desk-row-py: 8px;
-  --desk-row-px: 12px;
+  --ease-desk: cubic-bezier(0.23, 1, 0.32, 1);
+  --desk-row-py: 12px;
+  --desk-row-px: 16px;
   --desk-row-min-h: 48px;
 }
 
-/* Presenter mode: one type step larger, roomier rows, same palette. */
-[data-presenter="true"] {
-  --text-xs: 0.875rem;
-  --text-sm: 1rem;
-  --text-md: 1.25rem;
-  --text-lg: 1.5rem;
-  --text-xl: 1.75rem;
-  --desk-row-py: 12px;
-  --desk-row-px: 16px;
-  --desk-row-min-h: 56px;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --theme-bg: #15171C;
+    --theme-surface: #1B1E24;
+    --theme-subtle: #232730;
+    --theme-line: #2E333E;
+    --theme-ink: #F2F0EB;
+    --theme-ink-2: #C8CCD4;
+    --theme-muted: #8E95A4;
+    --theme-accent: #9BB2E8;
+    --theme-accent-hover: #AEC1EE;
+    --theme-accent-soft: #20283A;
+    --theme-accent-ink: #111520;
+    --theme-danger: #F97066;
+    --theme-danger-soft: #311B19;
+    --theme-warn: #FEC84B;
+    --theme-warn-soft: #2F2413;
+    --theme-ok: #47CD89;
+    --theme-ok-soft: #132C20;
+    --theme-shadow-shell: 0 1px 2px rgb(0 0 0 / 32%), 0 10px 28px rgb(0 0 0 / 28%);
+    --theme-seg-active: #2D323D;
+    --theme-seg-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --theme-bg: #15171C;
+  --theme-surface: #1B1E24;
+  --theme-subtle: #232730;
+  --theme-line: #2E333E;
+  --theme-ink: #F2F0EB;
+  --theme-ink-2: #C8CCD4;
+  --theme-muted: #8E95A4;
+  --theme-accent: #9BB2E8;
+  --theme-accent-hover: #AEC1EE;
+  --theme-accent-soft: #20283A;
+  --theme-accent-ink: #111520;
+  --theme-danger: #F97066;
+  --theme-danger-soft: #311B19;
+  --theme-warn: #FEC84B;
+  --theme-warn-soft: #2F2413;
+  --theme-ok: #47CD89;
+  --theme-ok-soft: #132C20;
+  --theme-shadow-shell: 0 1px 2px rgb(0 0 0 / 32%), 0 10px 28px rgb(0 0 0 / 28%);
+  --theme-seg-active: #2D323D;
+  --theme-seg-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 body {
-  background-color: var(--color-canvas);
-  color: var(--color-ink);
+  background-color: var(--theme-bg);
+  color: var(--theme-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   margin: 0;
 }
 
+.desk-shell-surface {
+  background-color: var(--theme-surface);
+  border: 1px solid var(--theme-line);
+  border-radius: 16px;
+  box-shadow: var(--theme-shadow-shell);
+}
+
+.desk-btn {
+  transition:
+    transform var(--duration-fast) var(--ease-desk),
+    background-color var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
+}
+
+.desk-btn:active:not(:disabled):not([data-disabled="true"]) {
+  transform: scale(0.97);
+}
+
+.desk-seg-active {
+  background-color: var(--theme-seg-active);
+  color: var(--theme-ink);
+  box-shadow: var(--theme-seg-shadow);
+}
+
+.desk-input:focus {
+  outline: none;
+  border-color: var(--theme-accent);
+  box-shadow: 0 0 0 3px var(--theme-accent-soft);
+}
+
 @keyframes desk-live-pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+  50% { opacity: 0.45; }
 }
 
 .desk-live-dot {
-  animation: desk-live-pulse 1.6s ease-in-out infinite;
+  animation: desk-live-pulse 1.8s ease-in-out infinite;
 }
 
 @keyframes desk-line-in {
@@ -111,9 +197,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .desk-live-dot {
     animation: none;
-    opacity: 0.7;
+    opacity: 0.8;
   }
   .desk-line-in {
     animation: none;
+  }
+  .desk-btn:active:not(:disabled):not([data-disabled="true"]) {
+    transform: none;
   }
 }

@@ -43,3 +43,12 @@ export function formatDurationSeconds(totalSeconds: number): string {
   const seconds = safe % 60;
   return minutes === 0 ? `${seconds}s` : `${minutes}m ${seconds}s`;
 }
+
+/** Two-letter uppercase initials for compact avatar toggles. */
+export function formatInitials(displayName: string): string {
+  const parts = displayName.trim().split(/\s+/).filter((p) => p.length > 0);
+  if (parts.length === 0) return '?';
+  const first = parts[0]?.[0] ?? '';
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : (parts[0]?.[1] ?? '');
+  return `${first}${last}`.toUpperCase();
+}

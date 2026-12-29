@@ -1,39 +1,93 @@
+import { CheckCircle2 } from 'lucide-react';
 import type { EscalationQueueItem } from '@swarm-voice/contracts';
+import { formatDurationSeconds } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
-interface DeskQueueProps {
+export interface DeskQueueProps {
   readonly items: readonly EscalationQueueItem[];
   readonly selectedItemId: string | null;
   readonly onSelect: (itemId: string) => void;
+  readonly onStartRound?: () => void;
+  readonly busy?: boolean;
 }
 
-function severityClass(severity: EscalationQueueItem['severity']): string {
-  return severity === 'RED' ? 'border-red-500/60 bg-red-500/10' : 'border-amber-500/60 bg-amber-500/10';
+function severityDotClass(severity: EscalationQueueItem['severity']): string {
+  return severity === 'RED' ? 'bg-danger' : 'bg-warning';
 }
 
-export function DeskQueue({ items, selectedItemId, onSelect }: DeskQueueProps) {
+function severityLabel(severity: EscalationQueueItem['severity']): string {
+  return severity === 'RED' ? UI_STRINGS.deskSeverityUrgent : UI_STRINGS.deskSeverityReview;
+}
+
+export function DeskQueue({
+  items,
+  selectedItemId,
+  onSelect,
+  onStartRound,
+  busy = false,
+}: DeskQueueProps) {
   if (items.length === 0) {
-    return <p className="text-sm text-slate-400">{UI_STRINGS.deskEmptyQueue}</p>;
-  }
-  return (
-    <ul className="space-y-2">
-      {items.map((item) => (
-        <li key={item.id}>
+    return (
+      <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ok-soft text-ok">
+          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <h3 className="mt-3 text-sm font-semibold text-ink">{UI_STRINGS.deskEmptyQueueTitle}</h3>
+        <p className="mt-1 max-w-xs text-xs leading-relaxed text-ink-muted">
+          {UI_STRINGS.deskEmptyQueueBody}
+        </p>
+        {onStartRound && (
           <button
             type="button"
-            onClick={() => onSelect(item.id)}
-            className={`w-full rounded border p-3 text-left ${severityClass(item.severity)} ${selectedItemId === item.id ? 'ring-1 ring-sky-400' : ''}`}
+            disabled={busy}
+            onClick={onStartRound}
+            className="desk-btn mt-4 rounded-sm bg-accent px-3.5 py-2 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:opacity-50"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-200">{item.severity}</span>
-              <span className="text-xs text-slate-400">{item.state}</span>
-            </div>
-            <div className="mt-1 text-sm text-slate-100">{item.driver_name ?? item.load_id ?? item.call_id}</div>
-            <div className="mt-1 text-xs text-slate-300">{item.reason}</div>
-            <div className="mt-2 text-xs text-slate-400">{UI_STRINGS.deskWaitLabel}: {item.wait_seconds}s</div>
+            {busy ? UI_STRINGS.deskRoundStarting : UI_STRINGS.deskRoundStart}
           </button>
-        </li>
-      ))}
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <ul className="divide-y divide-line">
+      {items.map((item) => {
+        const isSelected = selectedItemId === item.id;
+        const displayName = item.driver_name ?? item.load_id ?? item.call_id;
+        return (
+          <li key={item.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(item.id)}
+              aria-pressed={isSelected}
+              className={`w-full px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+                isSelected ? 'bg-accent-quiet' : 'hover:bg-raised'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${severityDotClass(item.severity)}`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-sm font-medium text-ink">{displayName}</span>
+                  <span className="sr-only">{severityLabel(item.severity)}</span>
+                </div>
+                <span className="shrink-0 text-xs font-medium tabular-nums text-ink-muted">
+                  {formatDurationSeconds(item.wait_seconds)}
+                </span>
+              </div>
+              <p className="mt-1 truncate pl-[18px] text-xs text-ink-2">{item.reason}</p>
+              <div className="mt-1.5 flex items-center gap-2 pl-[18px] text-[11px] text-ink-muted">
+                {item.load_id && <span className="tabular-nums">{item.load_id}</span>}
+                {item.load_id && <span aria-hidden="true">·</span>}
+                <span>{item.state}</span>
+              </div>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }

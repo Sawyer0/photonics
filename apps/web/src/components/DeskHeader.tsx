@@ -1,0 +1,175 @@
+import type { CheckinRound, Dispatcher, DispatcherShiftState } from '@swarm-voice/contracts';
+import { Moon, Play, Radio, Sun } from 'lucide-react';
+import { formatInitials } from '../lib/formatters';
+import { UI_STRINGS } from '../strings';
+
+export type DeskTab = 'queue' | 'round' | 'drivers';
+
+export interface DeskHeaderProps {
+  readonly activeTab: DeskTab;
+  readonly onTabChange: (tab: DeskTab) => void;
+  readonly queueCount: number;
+  readonly activeRound: CheckinRound | null;
+  readonly dispatchers: readonly Dispatcher[];
+  readonly busy: boolean;
+  readonly theme: 'light' | 'dark';
+  readonly onToggleTheme: () => void;
+  readonly onStartRound: () => void;
+  readonly onToggleShift: (dispatcherId: string, state: DispatcherShiftState) => void;
+}
+
+const TAB_ITEMS: readonly { readonly id: DeskTab; readonly label: string }[] = [
+  { id: 'queue', label: UI_STRINGS.deskTabQueue },
+  { id: 'round', label: UI_STRINGS.deskTabRound },
+  { id: 'drivers', label: UI_STRINGS.deskTabDrivers },
+];
+
+export function DeskHeader({
+  activeTab,
+  onTabChange,
+  queueCount,
+  activeRound,
+  dispatchers,
+  busy,
+  theme,
+  onToggleTheme,
+  onStartRound,
+  onToggleShift,
+}: DeskHeaderProps) {
+  const onShiftCount = dispatchers.filter((d) => d.shift_state === 'ON_SHIFT').length;
+  const hasNoDispatcherOnShift = dispatchers.length > 0 && onShiftCount === 0;
+
+  return (
+    <header className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-accent-quiet text-accent">
+            <Radio aria-hidden="true" size={18} strokeWidth={1.75} />
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-semibold leading-tight tracking-tight text-ink">
+              {UI_STRINGS.deskTitle}
+            </h1>
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
+              <span
+                aria-hidden="true"
+                className={
+                  activeRound !== null
+                    ? 'desk-live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-ok'
+                    : 'h-1.5 w-1.5 shrink-0 rounded-full bg-ink-muted'
+                }
+              />
+              <span className="truncate tabular-nums">
+                {activeRound !== null
+                  ? `${UI_STRINGS.deskRoundActive} · ${activeRound.targets.length}`
+                  : UI_STRINGS.deskRoundIdle}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {dispatchers.length > 0 ? (
+            <div className="flex -space-x-1.5">
+              {dispatchers.map((dispatcher) => {
+                const onShift = dispatcher.shift_state === 'ON_SHIFT';
+                return (
+                  <button
+                    key={dispatcher.id}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={onShift}
+                    aria-label={UI_STRINGS.deskToggleShiftLabel(dispatcher.display_name)}
+                    title={dispatcher.display_name}
+                    onClick={() => {
+                      onToggleShift(dispatcher.id, onShift ? 'OFF_SHIFT' : 'ON_SHIFT');
+                    }}
+                    className={
+                      onShift
+                        ? 'desk-btn flex h-8 w-8 items-center justify-center rounded-full bg-accent text-xs font-semibold text-on-accent ring-2 ring-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-50'
+                        : 'desk-btn flex h-8 w-8 items-center justify-center rounded-full bg-raised text-xs font-semibold text-ink-muted ring-2 ring-panel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-50'
+                    }
+                  >
+                    {formatInitials(dispatcher.display_name)}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={UI_STRINGS.deskThemeToggleLabel}
+            className="desk-btn flex h-8 w-8 items-center justify-center rounded-sm border border-line bg-panel text-ink-2 hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {theme === 'dark' ? (
+              <Sun aria-hidden="true" size={15} strokeWidth={1.75} />
+            ) : (
+              <Moon aria-hidden="true" size={15} strokeWidth={1.75} />
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onStartRound}
+            className="desk-btn inline-flex h-8 items-center gap-1.5 rounded-sm bg-accent px-3 text-xs font-medium text-on-accent hover:bg-accent-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Play aria-hidden="true" size={13} strokeWidth={2} />
+            <span>{busy ? UI_STRINGS.deskRoundStarting : UI_STRINGS.deskRoundStart}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label={UI_STRINGS.deskTitle}
+          className="inline-flex gap-0.5 rounded-sm bg-raised p-0.5"
+        >
+          {TAB_ITEMS.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  onTabChange(tab.id);
+                }}
+                className={
+                  isActive
+                    ? 'desk-btn desk-seg-active inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+                    : 'desk-btn inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium text-ink-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+                }
+              >
+                <span>{tab.label}</span>
+                {tab.id === 'queue' && queueCount > 0 ? (
+                  <span className="rounded-full bg-accent-quiet px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-accent">
+                    {queueCount}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="hidden text-xs tabular-nums text-ink-muted sm:inline">
+          {UI_STRINGS.deskOnShiftCount(onShiftCount)}
+        </span>
+      </div>
+
+      {hasNoDispatcherOnShift ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="rounded-sm bg-warning-soft px-3 py-2 text-xs text-warning"
+        >
+          {UI_STRINGS.deskNoDispatcher}
+        </p>
+      ) : null}
+    </header>
+  );
+}

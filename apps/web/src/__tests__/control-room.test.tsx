@@ -12,6 +12,7 @@ vi.mock('../hooks/use-desk', () => ({
     selectedItem: null,
     thread: [],
     loading: false,
+    wakingUp: false,
     busy: false,
     error: null,
     joinedItemId: null,
@@ -34,7 +35,7 @@ vi.mock('../hooks/use-desk', () => ({
 describe('ControlRoomShell (desk only)', () => {
   it('renders desk without swarm tabs', () => {
     render(<ControlRoomShell />);
-    expect(screen.getByText(/Dispatcher Desk/i)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Dispatch/i })).toBeTruthy();
     expect(screen.queryByText(/Swarm/i)).toBeNull();
   });
 });
