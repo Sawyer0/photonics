@@ -1,0 +1,293 @@
+import { useCallback, useState } from 'react';
+import type {
+  CheckinRound,
+  DeskMessage,
+  Dispatcher,
+  DispatcherShiftState,
+  Driver,
+  EscalationQueueItem,
+} from '@swarm-voice/contracts';
+import type { DriverDraft } from '../components/DriverRosterPanel';
+import type { DeskController } from '../hooks/use-desk';
+
+export function isDevPreviewEnabled(): boolean {
+  if (!import.meta.env.DEV || typeof window === 'undefined') {
+    return false;
+  }
+  const params = new URLSearchParams(window.location.search);
+  return params.get('preview') === 'active';
+}
+
+const INITIAL_DISPATCHERS: readonly Dispatcher[] = [
+  {
+    id: 'dsp_avery',
+    user_key: 'avery',
+    display_name: 'Avery Chen',
+    lane_set: ['MIDWEST'],
+    active_call_id: null,
+    shift_state: 'ON_SHIFT',
+  },
+  {
+    id: 'dsp_jordan',
+    user_key: 'jordan',
+    display_name: 'Jordan Ruiz',
+    lane_set: ['SOUTH'],
+    active_call_id: null,
+    shift_state: 'ON_SHIFT',
+  },
+  {
+    id: 'dsp_samira',
+    user_key: 'samira',
+    display_name: 'Samira Patel',
+    lane_set: ['WEST'],
+    active_call_id: null,
+    shift_state: 'OFF_SHIFT',
+  },
+];
+
+const INITIAL_DRIVERS: readonly Driver[] = [
+  {
+    id: 'drv_marcus',
+    phone_e164: '+13125550148',
+    display_name: 'Marcus Vance',
+    carrier: 'Northstar Freight',
+    load_id: 'LD-4821',
+    lane: 'CHI-IND',
+  },
+  {
+    id: 'drv_elena',
+    phone_e164: '+14045550192',
+    display_name: 'Elena Rostova',
+    carrier: 'Piedmont Logistics',
+    load_id: 'LD-4834',
+    lane: 'ATL-CLT',
+  },
+  {
+    id: 'drv_devon',
+    phone_e164: '+12145550175',
+    display_name: 'Devon Brooks',
+    carrier: 'Lone Star Haul',
+    load_id: 'LD-4819',
+    lane: 'DAL-AUS',
+  },
+  {
+    id: 'drv_priya',
+    phone_e164: '+16025550133',
+    display_name: 'Priya Nair',
+    carrier: 'Sunbelt Carriers',
+    load_id: 'LD-4840',
+    lane: 'PHX-LAS',
+  },
+];
+
+const INITIAL_ITEMS: readonly EscalationQueueItem[] = [
+  {
+    id: 'esc_1',
+    call_id: 'call_1',
+    load_id: 'LD-4821',
+    driver_id: 'drv_marcus',
+    driver_name: 'Marcus Vance',
+    reason: 'Dock delay exceeds 45 min appointment buffer',
+    summary: 'Receiving backed up at Dock 4',
+    severity: 'RED',
+    state: 'QUEUED',
+    arrived_at: '2026-12-29T02:36:00.000Z',
+    claimed_by: null,
+    claimed_at: null,
+    wait_seconds: 134,
+    position: 1,
+  },
+  {
+    id: 'esc_2',
+    call_id: 'call_2',
+    load_id: 'LD-4834',
+    driver_id: 'drv_elena',
+    driver_name: 'Elena Rostova',
+    reason: 'After-hours gate code missing from dispatch sheet',
+    summary: null,
+    severity: 'AMBER',
+    state: 'QUEUED',
+    arrived_at: '2026-12-29T02:38:00.000Z',
+    claimed_by: null,
+    claimed_at: null,
+    wait_seconds: 41,
+    position: 2,
+  },
+  {
+    id: 'esc_3',
+    call_id: 'call_3',
+    load_id: 'LD-4819',
+    driver_id: 'drv_devon',
+    driver_name: 'Devon Brooks',
+    reason: 'Second check-in call went to voicemail',
+    summary: null,
+    severity: 'AMBER',
+    state: 'QUEUED',
+    arrived_at: '2026-12-29T02:39:00.000Z',
+    claimed_by: null,
+    claimed_at: null,
+    wait_seconds: 18,
+    position: 3,
+  },
+];
+
+const INITIAL_THREADS: Readonly<Record<string, readonly DeskMessage[]>> = {
+  esc_1: [
+    {
+      id: 'msg_1',
+      queue_item_id: 'esc_1',
+      author: 'AGENT',
+      body: 'Marcus arrived at Dock 4 on time, but receiving estimates a 55-minute delay past the window.',
+      created_at: '2026-12-29T02:36:12.000Z',
+    },
+    {
+      id: 'msg_2',
+      queue_item_id: 'esc_1',
+      author: 'AGENT',
+      body: 'Held for dispatcher approval before calling the broker to reschedule.',
+      created_at: '2026-12-29T02:37:04.000Z',
+    },
+  ],
+  esc_2: [
+    {
+      id: 'msg_3',
+      queue_item_id: 'esc_2',
+      author: 'AGENT',
+      body: 'Elena reached the north gate. No after-hours PIN is attached to LD-4834.',
+      created_at: '2026-12-29T02:38:15.000Z',
+    },
+  ],
+  esc_3: [
+    {
+      id: 'msg_4',
+      queue_item_id: 'esc_3',
+      author: 'AGENT',
+      body: 'Attempt 2 unanswered. Awaiting driver callback or mile marker update.',
+      created_at: '2026-12-29T02:39:08.000Z',
+    },
+  ],
+};
+
+function buildActiveRound(drivers: readonly Driver[]): CheckinRound {
+  const statuses = ['IN_PROGRESS', 'AWAITING_USER_INFO', 'DIALING', 'COMPLETED'] as const;
+  return {
+    id: 'round_preview',
+    campaign_id: 'camp_preview',
+    milestone: 'in_transit',
+    created_at: '2026-12-29T02:35:00.000Z',
+    targets: drivers.map((driver, index) => ({
+      driver_id: driver.id,
+      driver_name: driver.display_name,
+      phone_e164: driver.phone_e164,
+      target_call_id: `call_${index + 1}`,
+      call_status: statuses[index % statuses.length] ?? 'IN_PROGRESS',
+    })),
+  };
+}
+
+export function useDevPreviewDesk(): DeskController {
+  const [dispatchers, setDispatchers] = useState<readonly Dispatcher[]>(INITIAL_DISPATCHERS);
+  const [drivers, setDrivers] = useState<readonly Driver[]>(INITIAL_DRIVERS);
+  const [items] = useState<readonly EscalationQueueItem[]>(INITIAL_ITEMS);
+  const [threads, setThreads] = useState<Readonly<Record<string, readonly DeskMessage[]>>>(
+    INITIAL_THREADS,
+  );
+  const [activeRound, setActiveRound] = useState<CheckinRound | null>(() =>
+    buildActiveRound(INITIAL_DRIVERS),
+  );
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(INITIAL_ITEMS[0]?.id ?? null);
+  const [joinedItemId, setJoinedItemId] = useState<string | null>(null);
+
+  const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
+  const onShiftDispatcher = dispatchers.find((d) => d.shift_state === 'ON_SHIFT') ?? null;
+
+  const startRound = useCallback(async () => {
+    setActiveRound(buildActiveRound(drivers));
+  }, [drivers]);
+
+  const joinSelected = useCallback(async () => {
+    if (selectedItemId !== null) setJoinedItemId(selectedItemId);
+  }, [selectedItemId]);
+
+  const leaveSelected = useCallback(async () => {
+    setJoinedItemId(null);
+  }, []);
+
+  const reply = useCallback(
+    async (body: string) => {
+      if (selectedItemId === null) return;
+      const next: DeskMessage = {
+        id: `msg_${Date.now()}`,
+        queue_item_id: selectedItemId,
+        author: 'DISPATCHER',
+        body,
+        created_at: new Date().toISOString(),
+      };
+      setThreads((prev) => ({
+        ...prev,
+        [selectedItemId]: [...(prev[selectedItemId] ?? []), next],
+      }));
+    },
+    [selectedItemId],
+  );
+
+  const addDriver = useCallback(async (draft: DriverDraft) => {
+    const loadId = draft.loadId.trim();
+    const created: Driver = {
+      id: `drv_${Date.now()}`,
+      phone_e164: draft.phone.trim(),
+      display_name: draft.displayName.trim(),
+      carrier: null,
+      load_id: loadId.length > 0 ? loadId : null,
+      lane: null,
+    };
+    setDrivers((prev) => [...prev, created]);
+  }, []);
+
+  const removeDriver = useCallback(async (driverId: string) => {
+    setDrivers((prev) => prev.filter((d) => d.id !== driverId));
+  }, []);
+
+  const toggleShift = useCallback(async (dispatcherId: string, state: DispatcherShiftState) => {
+    setDispatchers((prev) =>
+      prev.map((d) => (d.id === dispatcherId ? { ...d, shift_state: state } : d)),
+    );
+  }, []);
+
+  const canJoinSelected =
+    selectedItem !== null && onShiftDispatcher !== null && joinedItemId !== selectedItem.id;
+  const canLeaveSelected =
+    selectedItem !== null && onShiftDispatcher !== null && joinedItemId === selectedItem.id;
+
+  return {
+    queue: {
+      items: [...items],
+      on_shift: dispatchers.filter((d) => d.shift_state === 'ON_SHIFT'),
+      active_calls: [],
+    },
+    dispatchers,
+    drivers,
+    activeRound,
+    selectedItemId,
+    selectedItem,
+    thread: selectedItemId !== null ? (threads[selectedItemId] ?? []) : [],
+    loading: false,
+    wakingUp: false,
+    busy: false,
+    error: null,
+    joinedItemId,
+    joinBusy: false,
+    canJoinSelected,
+    canLeaveSelected,
+    onShiftDispatcher,
+    refresh: async () => undefined,
+    selectItem: setSelectedItemId,
+    startRound,
+    joinSelected,
+    leaveSelected,
+    reply,
+    addDriver,
+    removeDriver,
+    toggleShift,
+  };
+}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { useDesk } from '../hooks/use-desk';
+import { useDesk, type DeskController } from '../hooks/use-desk';
 import { useTheme } from '../hooks/use-theme';
+import { useDevPreviewDesk } from '../lib/dev-preview';
 import { UI_STRINGS } from '../strings';
 import { DeskHeader, type DeskTab } from './DeskHeader';
 import { DeskQueue } from './DeskQueue';
@@ -11,6 +12,19 @@ import { DriverRosterPanel } from './DriverRosterPanel';
 
 export function DeskView() {
   const desk = useDesk();
+  return <DeskLayout desk={desk} />;
+}
+
+export function DeskPreviewView() {
+  const desk = useDevPreviewDesk();
+  return <DeskLayout desk={desk} />;
+}
+
+interface DeskLayoutProps {
+  readonly desk: DeskController;
+}
+
+function DeskLayout({ desk }: DeskLayoutProps) {
   const { theme, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<DeskTab>('queue');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);

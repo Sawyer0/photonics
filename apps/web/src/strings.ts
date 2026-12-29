@@ -118,8 +118,7 @@ export const UI_STRINGS = {
   deskTabDrivers: 'Drivers',
   deskEmptyQueue: 'No escalations waiting.',
   deskEmptyQueueTitle: 'All clear',
-  deskEmptyQueueBody:
-    'No driver calls need your attention right now. Start a check-in round when you are ready to dial the roster.',
+  deskEmptyQueueBody: 'Nothing needs attention. Start a round to check in.',
   deskOnShiftTitle: 'On Shift',
   deskOnShiftCount: (count: number) => `${count} on shift`,
   deskWaitLabel: 'Waiting',
