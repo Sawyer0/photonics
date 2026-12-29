@@ -75,7 +75,11 @@ export function DeskWalkthroughBanner({
       {rect !== null ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-40 rounded-sm border-2 border-warning transition-all duration-200 ease-out"
+          className={
+            step?.target === 'dispatchers'
+              ? 'pointer-events-none fixed z-40 rounded-sm border-2 border-warning transition-all duration-200 ease-out'
+              : 'pointer-events-none fixed z-40 transition-all duration-200 ease-out'
+          }
           style={{
             top: rect.top,
             left: rect.left,
