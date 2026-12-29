@@ -199,9 +199,33 @@ export function useDevPreviewDesk(): DeskController {
   const [activeRound, setActiveRound] = useState<CheckinRound | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(INITIAL_ITEMS[0]?.id ?? null);
   const [joinedItemId, setJoinedItemId] = useState<string | null>(null);
+  const [activeDispatcherId, setActiveDispatcherId] = useState<string | null>(
+    INITIAL_DISPATCHERS[0]?.id ?? null,
+  );
 
   const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
-  const onShiftDispatcher = dispatchers.find((d) => d.shift_state === 'ON_SHIFT') ?? null;
+  const activeDispatcher =
+    dispatchers.find((d) => d.id === activeDispatcherId) ?? dispatchers[0] ?? null;
+  const onShiftDispatcher =
+    activeDispatcher !== null && activeDispatcher.shift_state === 'ON_SHIFT'
+      ? activeDispatcher
+      : null;
+
+  const createDispatcher = useCallback(async (displayName: string) => {
+    const trimmed = displayName.trim();
+    if (trimmed.length === 0) return;
+    const id = `dsp_${Date.now()}`;
+    const created: Dispatcher = {
+      id,
+      user_key: trimmed.toLowerCase().replace(/[^a-z0-9]+/gu, '-'),
+      display_name: trimmed,
+      lane_set: [],
+      active_call_id: null,
+      shift_state: 'ON_SHIFT',
+    };
+    setDispatchers((prev) => [...prev, created]);
+    setActiveDispatcherId(id);
+  }, []);
 
   const startRound = useCallback(async (driverIds?: readonly string[]) => {
     const selected =
@@ -285,7 +309,10 @@ export function useDevPreviewDesk(): DeskController {
     joinBusy: false,
     canJoinSelected,
     canLeaveSelected,
+    activeDispatcher,
     onShiftDispatcher,
+    selectDispatcher: setActiveDispatcherId,
+    createDispatcher,
     refresh: async () => undefined,
     selectItem: setSelectedItemId,
     startRound,

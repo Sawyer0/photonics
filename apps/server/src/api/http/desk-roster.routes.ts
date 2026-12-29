@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   BrowserLineEndpointSchema,
+  CreateDispatcherRequestSchema,
   CreateDriverRequestSchema,
   ShiftToggleRequestSchema,
   normalizeEndpointAddress,
@@ -127,6 +128,34 @@ export function registerDeskRosterRoutes(
       return presented;
     });
     return reply.status(200).send({ dispatchers });
+  });
+
+  app.post('/v1/desk/dispatchers', async (request, reply) => {
+    requireDeskAuth(request.headers.authorization);
+    const body = CreateDispatcherRequestSchema.parse(request.body);
+    const id = `dsp_${randomUUID()}`;
+    const slug = body.display_name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, '-')
+      .replace(/^-|-$/gu, '');
+    const userKey = body.user_key ?? (slug.length > 0 ? slug : id);
+    const current = nowIso();
+    await options.db.transaction((tx) =>
+      options.dispatcherRepo.upsert(tx, {
+        id,
+        userKey,
+        displayName: body.display_name,
+        laneSet: body.lane_set ?? [],
+        nowIso: current,
+      }),
+    );
+    const row = await options.db.transaction((tx) =>
+      options.dispatcherRepo.findById(tx, id),
+    );
+    if (row === null) {
+      throw new InvalidTransitionError('Dispatcher vanished after creation');
+    }
+    return reply.status(201).send(presentDispatcher(row, null));
   });
 
   app.post('/v1/desk/dispatchers/:dispatcherId/shift', async (request, reply) => {

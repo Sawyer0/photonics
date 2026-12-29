@@ -1,10 +1,12 @@
 import {
   ActiveCheckinRoundResponseSchema,
+  CreateDispatcherRequestSchema,
   CreateDriverRequestSchema,
   DeskMessageSchema,
   DeskQueueResponseSchema,
   DeskThreadResponseSchema,
   DispatcherListResponseSchema,
+  DispatcherSchema,
   DriverRosterResponseSchema,
   DriverSchema,
   JoinQueueItemRequestSchema,
@@ -17,10 +19,12 @@ import {
   StartCheckinRoundRequestSchema,
   StartCheckinRoundResponseSchema,
   type ActiveCheckinRoundResponse,
+  type CreateDispatcherRequest,
   type CreateDriverRequest,
   type DeskMessage,
   type DeskQueueResponse,
   type DeskThreadResponse,
+  type Dispatcher,
   type DispatcherListResponse,
   type Driver,
   type DriverRosterResponse,
@@ -98,6 +102,12 @@ export class DeskClient extends HttpClient {
   async listDispatchers(): Promise<DispatcherListResponse> {
     const data = await this.requestJson('GET', '/v1/desk/dispatchers');
     return DispatcherListResponseSchema.parse(data);
+  }
+
+  async createDispatcher(input: CreateDispatcherRequest): Promise<Dispatcher> {
+    const validated = CreateDispatcherRequestSchema.parse(input);
+    const data = await this.requestJson('POST', '/v1/desk/dispatchers', validated);
+    return DispatcherSchema.parse(data);
   }
 
   async setDispatcherShift(

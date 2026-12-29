@@ -73,6 +73,13 @@ export const DriverRosterResponseSchema = z.object({
 });
 export type DriverRosterResponse = z.infer<typeof DriverRosterResponseSchema>;
 
+export const CreateDispatcherRequestSchema = z.object({
+  display_name: z.string().trim().min(1).max(80),
+  user_key: z.string().trim().min(1).max(80).optional(),
+  lane_set: z.array(z.string().trim().min(1)).optional(),
+});
+export type CreateDispatcherRequest = z.infer<typeof CreateDispatcherRequestSchema>;
+
 export const DispatcherListResponseSchema = z.object({
   dispatchers: z.array(DispatcherSchema),
 });

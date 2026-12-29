@@ -141,9 +141,12 @@ function DeskLayout({
             linesCount={browserLines.lines.length}
             activeRound={desk.activeRound}
             dispatchers={desk.dispatchers}
+            activeDispatcher={desk.activeDispatcher}
             busy={desk.busy}
             theme={theme}
             onToggleTheme={toggleTheme}
+            onSelectDispatcher={desk.selectDispatcher}
+            onCreateDispatcher={desk.createDispatcher}
             onToggleShift={(dispatcherId, state) => {
               void desk.toggleShift(dispatcherId, state);
             }}

@@ -30,7 +30,10 @@ export interface DeskController {
   readonly joinBusy: boolean;
   readonly canJoinSelected: boolean;
   readonly canLeaveSelected: boolean;
+  readonly activeDispatcher: Dispatcher | null;
   readonly onShiftDispatcher: Dispatcher | null;
+  readonly selectDispatcher: (dispatcherId: string) => void;
+  readonly createDispatcher: (displayName: string) => Promise<void>;
   readonly refresh: () => Promise<void>;
   readonly selectItem: (itemId: string) => void;
   readonly startRound: (driverIds?: readonly string[]) => Promise<void>;
@@ -64,9 +67,23 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+const ACTIVE_DISPATCHER_STORAGE_KEY = 'swarm-voice-active-dispatcher';
+
+function readStoredDispatcherId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(ACTIVE_DISPATCHER_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export function useDesk(): DeskController {
   const [queue, setQueue] = useState<DeskQueueResponse | null>(null);
   const [dispatchers, setDispatchers] = useState<readonly Dispatcher[]>([]);
+  const [activeDispatcherId, setActiveDispatcherId] = useState<string | null>(
+    readStoredDispatcherId,
+  );
   const [drivers, setDrivers] = useState<readonly Driver[]>([]);
   const [activeRound, setActiveRound] = useState<CheckinRound | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -167,7 +184,23 @@ export function useDesk(): DeskController {
   }, [loadOnce, refresh, setWaking]);
 
   const selectedItem = queue?.items.find((item) => item.id === selectedItemId) ?? null;
-  const onShiftDispatcher = dispatchers.find((d) => d.shift_state === 'ON_SHIFT') ?? null;
+  const activeDispatcher =
+    dispatchers.find((d) => d.id === activeDispatcherId) ??
+    dispatchers[0] ??
+    null;
+  const onShiftDispatcher =
+    activeDispatcher !== null && activeDispatcher.shift_state === 'ON_SHIFT'
+      ? activeDispatcher
+      : null;
+
+  const selectDispatcher = useCallback((dispatcherId: string) => {
+    setActiveDispatcherId(dispatcherId);
+    try {
+      window.localStorage.setItem(ACTIVE_DISPATCHER_STORAGE_KEY, dispatcherId);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, []);
 
   const loadThread = useCallback(async (itemId: string) => {
     try {
@@ -259,6 +292,24 @@ export function useDesk(): DeskController {
     await active.setDispatcherShift(dispatcherId, { state });
   }), [run]);
 
+  const createDispatcher = useCallback(async (displayName: string) => {
+    const trimmed = displayName.trim();
+    if (trimmed.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await client.createDispatcher({ display_name: trimmed });
+      if (mounted.current) {
+        selectDispatcher(created.id);
+      }
+      await refresh();
+    } catch (err: unknown) {
+      if (mounted.current) setError(describeError(err));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }, [client, refresh, selectDispatcher]);
+
   const canJoinSelected = !!selectedItem && !!onShiftDispatcher && selectedItem.state !== 'CLOSED'
     && voice.joinedItemId !== selectedItem.id && (!selectedItem.claimed_by || selectedItem.claimed_by === onShiftDispatcher.id);
   const canLeaveSelected = !!selectedItem && !!onShiftDispatcher && voice.joinedItemId === selectedItem.id;
@@ -279,7 +330,10 @@ export function useDesk(): DeskController {
     joinBusy: voice.joinBusy,
     canJoinSelected,
     canLeaveSelected,
+    activeDispatcher,
     onShiftDispatcher,
+    selectDispatcher,
+    createDispatcher,
     refresh,
     selectItem,
     startRound,
