@@ -118,7 +118,7 @@ async function runLiveEvals(): Promise<EvalResultRow[]> {
           },
           { role: 'user', content: scenario.driverUtterance },
         ],
-        maxOutputTokens: 120,
+        maxOutputTokens: 512,
       })) {
         if (chunk.text.length > 0) {
           spoken += chunk.text;
