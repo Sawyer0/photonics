@@ -1,5 +1,6 @@
 import { CheckCircle2 } from 'lucide-react';
 import type { EscalationQueueItem } from '@swarm-voice/contracts';
+import { severityDotClass, severityLabel } from './EscalationSeverityBadge';
 import { formatDurationSeconds } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -9,14 +10,6 @@ export interface DeskQueueProps {
   readonly onSelect: (itemId: string) => void;
   readonly onStartRound?: () => void;
   readonly busy?: boolean;
-}
-
-function severityDotClass(severity: EscalationQueueItem['severity']): string {
-  return severity === 'RED' ? 'bg-danger' : 'bg-warning';
-}
-
-function severityLabel(severity: EscalationQueueItem['severity']): string {
-  return severity === 'RED' ? UI_STRINGS.deskSeverityUrgent : UI_STRINGS.deskSeverityReview;
 }
 
 export function DeskQueue({

@@ -193,6 +193,7 @@ function DeskLayout({
             linesCount={browserLines.lines.length}
             followupsCount={pendingFollowupsCount}
             activeRound={desk.activeRound}
+            liveCallCount={liveCallCount}
             dispatchers={desk.dispatchers}
             activeDispatcher={desk.activeDispatcher}
             busy={desk.busy}
@@ -200,6 +201,9 @@ function DeskLayout({
             onToggleTheme={toggleTheme}
             onClockIn={desk.createDispatcher}
             onToggleShift={(dispatcherId, state) => {
+              if (state === 'OFF_SHIFT') {
+                browserLines.clearLines();
+              }
               void desk.toggleShift(dispatcherId, state);
             }}
             walkthroughActive={walkthroughActive}
@@ -350,6 +354,7 @@ function DeskLayout({
                       className={`${mobileDetailOpen ? 'block' : 'hidden lg:block'} min-w-0`}
                     >
                       <DeskThreadPanel
+                        key={desk.selectedItem?.id ?? 'none'}
                         item={desk.selectedItem}
                         messages={desk.thread}
                         canJoin={desk.canJoinSelected}

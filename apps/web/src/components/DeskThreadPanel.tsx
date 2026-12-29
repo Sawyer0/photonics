@@ -5,6 +5,7 @@ import type {
   DeskMessageDelivery,
   EscalationQueueItem,
 } from '@swarm-voice/contracts';
+import { EscalationSeverityBadge } from './EscalationSeverityBadge';
 import { formatDurationSeconds, formatTimeShort } from '../lib/formatters';
 import { UI_STRINGS } from '../strings';
 
@@ -20,20 +21,6 @@ export interface DeskThreadPanelProps {
   readonly onPostNote: (body: string) => Promise<DeskMessageDelivery | void>;
   readonly onBack?: () => void;
   readonly sidebarCollapsed?: boolean;
-}
-
-function severityPillClass(severity: EscalationQueueItem['severity']): string {
-  return severity === 'RED'
-    ? 'bg-danger-soft text-danger'
-    : 'bg-warning-soft text-warning';
-}
-
-function severityDotClass(severity: EscalationQueueItem['severity']): string {
-  return severity === 'RED' ? 'bg-danger' : 'bg-warning';
-}
-
-function severityLabel(severity: EscalationQueueItem['severity']): string {
-  return severity === 'RED' ? UI_STRINGS.deskSeverityUrgent : UI_STRINGS.deskSeverityReview;
 }
 
 export function DeskThreadPanel({
@@ -109,15 +96,7 @@ export function DeskThreadPanel({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="truncate text-base font-semibold text-ink">{displayName}</h3>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${severityPillClass(item.severity)}`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${severityDotClass(item.severity)}`}
-                    aria-hidden="true"
-                  />
-                  {severityLabel(item.severity)}
-                </span>
+                <EscalationSeverityBadge severity={item.severity} />
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                 {item.load_id && <span className="tabular-nums">{item.load_id}</span>}

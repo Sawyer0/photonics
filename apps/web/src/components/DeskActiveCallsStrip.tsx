@@ -1,51 +1,10 @@
 import { useId, useState, type FormEvent } from 'react';
 import { PhoneOff, Send } from 'lucide-react';
-import type { CallStatus, CheckinRound } from '@swarm-voice/contracts';
+import type { CheckinRound } from '@swarm-voice/contracts';
+import { CallStatusBadge, TERMINAL_CALL_STATUSES } from './CallStatusBadge';
 import { UI_STRINGS } from '../strings';
 
-const CALL_STATUS_DOT_CLASS: Readonly<Record<CallStatus, string>> = {
-  QUEUED: 'bg-ink-muted',
-  DIALING: 'bg-accent desk-live-dot',
-  RINGING: 'bg-accent desk-live-dot',
-  IN_PROGRESS: 'bg-ok desk-live-dot',
-  ON_HOLD: 'bg-warning',
-  ON_REMOTE_HOLD: 'bg-warning',
-  OFFER_EXTRACTED: 'bg-ok',
-  AWAITING_USER_INFO: 'bg-warning',
-  CALLBACK_SCHEDULED: 'bg-warning',
-  COMPLETED: 'bg-ok',
-  DECLINED: 'bg-danger',
-  FAILED: 'bg-danger',
-  ABORTED: 'bg-danger',
-};
-
-const CALL_STATUS_BADGE_CLASS: Readonly<Record<CallStatus, string>> = {
-  QUEUED: 'bg-raised text-ink-muted',
-  DIALING: 'bg-accent-quiet text-accent',
-  RINGING: 'bg-accent-quiet text-accent',
-  IN_PROGRESS: 'bg-ok-soft text-ok',
-  ON_HOLD: 'bg-warning-soft text-warning',
-  ON_REMOTE_HOLD: 'bg-warning-soft text-warning',
-  OFFER_EXTRACTED: 'bg-ok-soft text-ok',
-  AWAITING_USER_INFO: 'bg-warning-soft text-warning',
-  CALLBACK_SCHEDULED: 'bg-warning-soft text-warning',
-  COMPLETED: 'bg-ok-soft text-ok',
-  DECLINED: 'bg-danger-soft text-danger',
-  FAILED: 'bg-danger-soft text-danger',
-  ABORTED: 'bg-danger-soft text-danger',
-};
-
-export const TERMINAL_CALL_STATUSES: ReadonlySet<CallStatus> = new Set([
-  'COMPLETED',
-  'DECLINED',
-  'FAILED',
-  'ABORTED',
-  'CALLBACK_SCHEDULED',
-]);
-
-function formatCallStatus(status: CallStatus): string {
-  return status.replaceAll('_', ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
-}
+export { TERMINAL_CALL_STATUSES } from './CallStatusBadge';
 
 export interface DeskActiveCallsStripProps {
   readonly activeRound: CheckinRound;
@@ -142,15 +101,7 @@ export function DeskActiveCallsStrip({
               </label>
 
               <div className="flex shrink-0 items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${CALL_STATUS_BADGE_CLASS[target.call_status]}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${CALL_STATUS_DOT_CLASS[target.call_status]}`}
-                  />
-                  <span>{formatCallStatus(target.call_status)}</span>
-                </span>
+                <CallStatusBadge status={target.call_status} />
                 <button
                   type="button"
                   disabled={busy}

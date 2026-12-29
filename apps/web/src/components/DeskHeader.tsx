@@ -13,6 +13,7 @@ export interface DeskHeaderProps {
   readonly linesCount: number;
   readonly followupsCount?: number;
   readonly activeRound: CheckinRound | null;
+  readonly liveCallCount?: number;
   readonly dispatchers: readonly Dispatcher[];
   readonly activeDispatcher: Dispatcher | null;
   readonly busy: boolean;
@@ -40,6 +41,7 @@ export function DeskHeader({
   linesCount,
   followupsCount = 0,
   activeRound,
+  liveCallCount,
   dispatchers,
   activeDispatcher,
   busy,
@@ -85,19 +87,25 @@ export function DeskHeader({
               {UI_STRINGS.deskTitle}
             </h1>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
-              <span
-                aria-hidden="true"
-                className={
-                  activeRound !== null
-                    ? 'desk-live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-ok'
-                    : 'h-1.5 w-1.5 shrink-0 rounded-full bg-ink-muted'
-                }
-              />
-              <span className="truncate tabular-nums">
-                {activeRound !== null
-                  ? UI_STRINGS.deskRoundActiveCount(activeRound.targets.length)
-                  : UI_STRINGS.deskRoundIdle}
-              </span>
+              {(() => {
+                const count = liveCallCount ?? activeRound?.targets.length ?? 0;
+                const isLive = activeRound !== null && count > 0;
+                return (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className={
+                        isLive
+                          ? 'desk-live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-ok'
+                          : 'h-1.5 w-1.5 shrink-0 rounded-full bg-ink-muted'
+                      }
+                    />
+                    <span className="truncate tabular-nums">
+                      {isLive ? UI_STRINGS.deskRoundActiveCount(count) : UI_STRINGS.deskRoundIdle}
+                    </span>
+                  </>
+                );
+              })()}
             </p>
           </div>
         </div>

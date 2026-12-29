@@ -13,6 +13,7 @@ import type {
 import { SwarmApiError, type SwarmClient } from '@swarm-voice/sdk';
 import { createSwarmClient, getStoredApiKey } from '../lib/swarm-client';
 import { UI_STRINGS } from '../strings';
+import { TERMINAL_CALL_STATUSES } from '../components/CallStatusBadge';
 import type { DriverDraft } from '../components/DriverRosterPanel';
 import { useDeskVoiceConnection } from './use-desk-voice-connection';
 
@@ -163,6 +164,9 @@ export function useDesk(): DeskController {
     }
   }, [loadOnce]);
 
+  const activeDispatcherIdRef = useRef<string | null>(activeDispatcherId);
+  activeDispatcherIdRef.current = activeDispatcherId;
+
   useEffect(() => {
     let cancelled = false;
     let intervalId: number | undefined;
@@ -206,7 +210,13 @@ export function useDesk(): DeskController {
       }
     };
     void runInitialLoad().finally(() => {
-      if (!cancelled) intervalId = window.setInterval(() => { void refresh(); }, 4000);
+      if (!cancelled) {
+        intervalId = window.setInterval(() => {
+          if (activeDispatcherIdRef.current !== null) {
+            void refresh();
+          }
+        }, 4000);
+      }
     });
     return () => {
       cancelled = true;
@@ -390,9 +400,51 @@ export function useDesk(): DeskController {
   }, [client, refresh]);
 
   const removeDriver = useCallback((driverId: string) => run(async (active) => { await active.removeDriver(driverId); }), [run]);
-  const toggleShift = useCallback((dispatcherId: string, state: DispatcherShiftState) => run(async (active) => {
-    await active.setDispatcherShift(dispatcherId, { state });
-  }), [run]);
+  const toggleShift = useCallback(
+    async (dispatcherId: string, state: DispatcherShiftState): Promise<void> => {
+      if (state !== 'OFF_SHIFT') {
+        await run(async (active) => {
+          await active.setDispatcherShift(dispatcherId, { state });
+        });
+        return;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        if (voice.joinedItemId !== null) {
+          await voice.leaveSelected();
+        }
+        const liveTargets =
+          activeRound?.targets.filter(
+            (target) => !TERMINAL_CALL_STATUSES.has(target.call_status),
+          ) ?? [];
+        if (liveTargets.length > 0) {
+          await Promise.allSettled(
+            liveTargets.map((target) => client.endRoundCall(target.target_call_id)),
+          );
+        }
+        await client.setDispatcherShift(dispatcherId, { state: 'OFF_SHIFT' });
+        try {
+          window.localStorage.removeItem(ACTIVE_DISPATCHER_STORAGE_KEY);
+        } catch {
+          // Ignore storage access errors.
+        }
+        if (mounted.current) {
+          selectedItemIdRef.current = null;
+          setSelectedItemId(null);
+          setThread([]);
+          setActiveRound(null);
+          setActiveDispatcherId(null);
+        }
+      } catch (err: unknown) {
+        if (mounted.current) setError(describeError(err));
+      } finally {
+        if (mounted.current) setBusy(false);
+      }
+    },
+    [run, voice, activeRound, client],
+  );
 
   const createDispatcher = useCallback(async (displayName: string): Promise<boolean> => {
     const trimmed = displayName.trim();

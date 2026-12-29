@@ -372,6 +372,11 @@ export function useDevPreviewDesk(initialDispatcherName?: string | null): DeskCo
     setDispatchers((prev) =>
       prev.map((d) => (d.id === dispatcherId ? { ...d, shift_state: state } : d)),
     );
+    if (state === 'OFF_SHIFT') {
+      setJoinedItemId(null);
+      setActiveRound(null);
+      setActiveDispatcherId(null);
+    }
   }, []);
 
   const canJoinSelected =
@@ -488,6 +493,10 @@ export function usePreviewBrowserLines(): BrowserLinesController {
     setLines((prev) => prev.filter((line) => line.id !== lineId));
   }, []);
 
+  const clearLines = useCallback(() => {
+    setLines([]);
+  }, []);
+
   return {
     lines,
     adding: false,
@@ -496,5 +505,6 @@ export function usePreviewBrowserLines(): BrowserLinesController {
     toggleMute,
     hangupLine,
     removeLine,
+    clearLines,
   };
 }
